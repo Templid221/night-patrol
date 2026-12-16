@@ -1,0 +1,518 @@
+import { buildGothamCity } from './city.js';
+import { createVigilanteRig, animateVigilante } from './player.js';
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.15, 900);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+document.body.appendChild(renderer.domElement);
+
+const { colliders, roofPerches, patrols, cars } = buildGothamCity(scene);
+const rig = createVigilanteRig(scene);
+
+const cableGeo = new THREE.CylinderGeometry(0.065, 0.065, 1, 8);
+cableGeo.rotateX(Math.PI / 2);
+const cableMat = new THREE.MeshBasicMaterial({ color: 0x38e8ff });
+const grappleCable = new THREE.Mesh(cableGeo, cableMat);
+grappleCable.visible = false;
+scene.add(grappleCable);
+
+const anchorMarker = new THREE.Mesh(
+  new THREE.OctahedronGeometry(0.42, 0),
+  new THREE.MeshBasicMaterial({ color: 0xf2c14e })
+);
+anchorMarker.visible = false;
+scene.add(anchorMarker);
+
+const playerPos = new THREE.Vector3(0, 52.5, 18);
+const playerVel = new THREE.Vector3(0, 0, 0);
+const PLAYER_RADIUS = 0.45;
+const PLAYER_HEIGHT = 1.9;
+let grounded = false;
+let gliding = false;
+let yaw = 0;
+let pitch = 0.12;
+let smoothedCamDist = 6.2;
+
+let selectedGear = null;
+let deployed = false;
+let grappleActive = false;
+const grappleTarget = new THREE.Vector3();
+let shockCooldown = 0;
+let smokeCooldown = 0;
+let activeSmokeCloud = null;
+
+const keys = new Set();
+
+const hud = document.getElementById('hud');
+const stateReadout = document.getElementById('stateReadout');
+const gadgetReadout = document.getElementById('gadgetReadout');
+const reticle = document.getElementById('reticle');
+const grappleBadge = document.getElementById('grappleBadge');
+const loadoutOverlay = document.getElementById('loadoutOverlay');
+const selectionStatus = document.getElementById('selectionStatus');
+const deployBtn = document.getElementById('deployBtn');
+const cards = Array.from(document.querySelectorAll('.card'));
+
+const gearNames = {
+  grapple: 'Grapple Launcher [E]',
+  shock: 'Shock Gauntlets [F]',
+  smoke: 'Smoke Pellet [Q]'
+};
+
+function updateLoadoutUI() {
+  cards.forEach((card) => {
+    card.classList.toggle('selected', card.dataset.gear === selectedGear);
+  });
+  deployBtn.disabled = !selectedGear;
+  selectionStatus.textContent = selectedGear
+    ? `Ready: ${gearNames[selectedGear]}`
+    : 'Select a gadget to deploy.';
+  gadgetReadout.textContent = selectedGear
+    ? `Equipped: ${gearNames[selectedGear]}`
+    : 'No primary gadget active';
+}
+
+cards.forEach((card) => {
+  card.addEventListener('click', () => {
+    selectedGear = card.dataset.gear;
+    updateLoadoutUI();
+  });
+});
+
+function openMenu() {
+  deployed = false;
+  grappleActive = false;
+  grappleCable.visible = false;
+  anchorMarker.visible = false;
+  loadoutOverlay.classList.remove('hidden');
+  reticle.classList.add('hidden');
+  hud.classList.add('menu-open');
+  if (document.pointerLockElement) {
+    document.exitPointerLock();
+  }
+}
+
+function closeMenuAndLock() {
+  if (!selectedGear) return;
+  loadoutOverlay.classList.add('hidden');
+  reticle.classList.remove('hidden');
+  hud.classList.remove('menu-open');
+  deployed = true;
+  renderer.domElement.requestPointerLock?.();
+}
+
+deployBtn.addEventListener('click', closeMenuAndLock);
+
+renderer.domElement.addEventListener('click', () => {
+  if (deployed && document.pointerLockElement !== renderer.domElement) {
+    renderer.domElement.requestPointerLock?.();
+  }
+});
+
+window.addEventListener('mousemove', (e) => {
+  if (!deployed || document.pointerLockElement !== renderer.domElement) return;
+  const sensitivity = 0.0022;
+  yaw -= e.movementX * sensitivity;
+  pitch = THREE.MathUtils.clamp(pitch + e.movementY * sensitivity, -1.25, 1.25);
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Tab') {
+    e.preventDefault();
+    if (deployed) openMenu();
+    else if (selectedGear) closeMenuAndLock();
+    return;
+  }
+  keys.add(e.code);
+  if (!deployed) return;
+
+  if (e.code === 'Space') {
+    if (grounded) {
+      playerVel.y = 11.5;
+      grounded = false;
+      gliding = false;
+    } else if (!gliding && playerVel.y < 2) {
+      gliding = true;
+    }
+  } else if (e.code === 'KeyE') {
+    triggerGrapple();
+  } else if (e.code === 'KeyF' && shockCooldown <= 0) {
+    triggerShock();
+  } else if (e.code === 'KeyQ' && smokeCooldown <= 0) {
+    triggerSmoke();
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  keys.delete(e.code);
+  if (e.code === 'Space') {
+    gliding = false;
+  }
+});
+
+function findGrappleDestination() {
+  const origin = camera.position.clone();
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+
+  // Check if aiming near a rooftop gargoyle perch first
+  for (let p = 0; p < roofPerches.length; p++) {
+    const perch = roofPerches[p];
+    const toPerch = new THREE.Vector3().subVectors(perch, origin);
+    const dist = toPerch.length();
+    if (dist > 3 && dist < 125) {
+      toPerch.normalize();
+      if (dir.dot(toPerch) > 0.965) {
+        return perch.clone().add(new THREE.Vector3(0, 0.8, 0));
+      }
+    }
+  }
+
+  // Otherwise raycast against building colliders and snap to rooftop surface
+  const maxDist = 115;
+  const step = 0.75;
+  const probe = new THREE.Vector3();
+
+  for (let d = 2.0; d <= maxDist; d += step) {
+    probe.copy(origin).addScaledVector(dir, d);
+    for (let i = 0; i < colliders.length; i++) {
+      const box = colliders[i];
+      if (
+        probe.x >= box.min.x && probe.x <= box.max.x &&
+        probe.y >= box.min.y && probe.y <= box.max.y &&
+        probe.z >= box.min.z && probe.z <= box.max.z
+      ) {
+        const roofY = box.max.y + 1.1;
+        const centerX = THREE.MathUtils.clamp(probe.x, box.min.x + 1.5, box.max.x - 1.5);
+        const centerZ = THREE.MathUtils.clamp(probe.z, box.min.z + 1.5, box.max.z - 1.5);
+        return new THREE.Vector3(centerX, roofY, centerZ);
+      }
+    }
+  }
+  return null;
+}
+
+function triggerGrapple() {
+  const dest = findGrappleDestination();
+  if (!dest) return;
+  grappleTarget.copy(dest);
+  grappleActive = true;
+  grounded = false;
+  gliding = false;
+  anchorMarker.position.copy(grappleTarget);
+  anchorMarker.visible = true;
+}
+
+function triggerShock() {
+  shockCooldown = 2.0;
+  if (!grounded) {
+    playerVel.y = -24;
+  }
+
+  // Stun nearby street patrols within 11 units
+  for (let i = 0; i < patrols.length; i++) {
+    const guard = patrols[i];
+    if (guard.mesh.position.distanceTo(playerPos) < 11) {
+      guard.stunTimer = 4.0;
+    }
+  }
+
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.4, 1.1, 24),
+    new THREE.MeshBasicMaterial({ color: 0x38e8ff, side: THREE.DoubleSide })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(playerPos.x, playerPos.y + 0.2, playerPos.z);
+  scene.add(ring);
+
+  let scale = 1;
+  const expand = setInterval(() => {
+    scale += 1.4;
+    ring.scale.setScalar(scale);
+    if (scale > 9) {
+      clearInterval(expand);
+      scene.remove(ring);
+    }
+  }, 24);
+}
+
+function triggerSmoke() {
+  smokeCooldown = 3.0;
+  const cloud = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(4.2, 1),
+    new THREE.MeshBasicMaterial({ color: 0x1b2436, transparent: true, opacity: 0.75 })
+  );
+  cloud.position.set(playerPos.x, playerPos.y + 1.2, playerPos.z);
+  scene.add(cloud);
+  activeSmokeCloud = cloud;
+
+  for (let i = 0; i < patrols.length; i++) {
+    const guard = patrols[i];
+    if (guard.mesh.position.distanceTo(playerPos) < 15) {
+      guard.blindTimer = 4.5;
+    }
+  }
+
+  setTimeout(() => {
+    scene.remove(cloud);
+    if (activeSmokeCloud === cloud) activeSmokeCloud = null;
+  }, 3400);
+}
+
+function updatePatrolsAndCars(dt) {
+  for (let i = 0; i < patrols.length; i++) {
+    const guard = patrols[i];
+    if (guard.stunTimer > 0) guard.stunTimer = Math.max(0, guard.stunTimer - dt);
+    if (guard.blindTimer > 0) guard.blindTimer = Math.max(0, guard.blindTimer - dt);
+
+    if (guard.stunTimer <= 0) {
+      guard.mesh.position.x += guard.dir * guard.speed * dt;
+      if (guard.mesh.position.x > guard.maxX) {
+        guard.mesh.position.x = guard.maxX;
+        guard.dir = -1;
+      } else if (guard.mesh.position.x < guard.minX) {
+        guard.mesh.position.x = guard.minX;
+        guard.dir = 1;
+      }
+      guard.mesh.rotation.y = guard.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+    }
+  }
+
+  for (let c = 0; c < cars.length; c++) {
+    const car = cars[c];
+    car.mesh.position.x += car.dir * car.speed * dt;
+    if (car.mesh.position.x > car.maxBound) {
+      car.mesh.position.x = car.minBound;
+    }
+  }
+}
+
+function getDynamicColliders() {
+  const dynamicBoxes = colliders.slice();
+  for (let c = 0; c < cars.length; c++) {
+    const car = cars[c];
+    const cx = car.mesh.position.x;
+    const cz = car.mesh.position.z;
+    dynamicBoxes.push(
+      new THREE.Box3(
+        new THREE.Vector3(cx - car.halfW, 0, cz - car.halfD),
+        new THREE.Vector3(cx + car.halfW, car.height, cz + car.halfD)
+      )
+    );
+  }
+  return dynamicBoxes;
+}
+
+function resolveCollisions(pos, vel, activeColliders) {
+  grounded = false;
+
+  pos.x += vel.x * lastDt;
+  for (let i = 0; i < activeColliders.length; i++) {
+    const b = activeColliders[i];
+    if (
+      pos.y + PLAYER_HEIGHT > b.min.y &&
+      pos.y < b.max.y &&
+      pos.z + PLAYER_RADIUS > b.min.z &&
+      pos.z - PLAYER_RADIUS < b.max.z
+    ) {
+      if (vel.x > 0 && pos.x + PLAYER_RADIUS > b.min.x && pos.x - PLAYER_RADIUS < b.min.x) {
+        pos.x = b.min.x - PLAYER_RADIUS;
+        vel.x = 0;
+      } else if (vel.x < 0 && pos.x - PLAYER_RADIUS < b.max.x && pos.x + PLAYER_RADIUS > b.max.x) {
+        pos.x = b.max.x + PLAYER_RADIUS;
+        vel.x = 0;
+      }
+    }
+  }
+
+  pos.z += vel.z * lastDt;
+  for (let i = 0; i < activeColliders.length; i++) {
+    const b = activeColliders[i];
+    if (
+      pos.y + PLAYER_HEIGHT > b.min.y &&
+      pos.y < b.max.y &&
+      pos.x + PLAYER_RADIUS > b.min.x &&
+      pos.x - PLAYER_RADIUS < b.max.x
+    ) {
+      if (vel.z > 0 && pos.z + PLAYER_RADIUS > b.min.z && pos.z - PLAYER_RADIUS < b.min.z) {
+        pos.z = b.min.z - PLAYER_RADIUS;
+        vel.z = 0;
+      } else if (vel.z < 0 && pos.z - PLAYER_RADIUS < b.max.z && pos.z + PLAYER_RADIUS > b.max.z) {
+        pos.z = b.max.z + PLAYER_RADIUS;
+        vel.z = 0;
+      }
+    }
+  }
+
+  pos.y += vel.y * lastDt;
+  for (let i = 0; i < activeColliders.length; i++) {
+    const b = activeColliders[i];
+    if (
+      pos.x + PLAYER_RADIUS > b.min.x &&
+      pos.x - PLAYER_RADIUS < b.max.x &&
+      pos.z + PLAYER_RADIUS > b.min.z &&
+      pos.z - PLAYER_RADIUS < b.max.z
+    ) {
+      if (vel.y <= 0 && pos.y <= b.max.y && pos.y >= b.min.y) {
+        pos.y = b.max.y;
+        vel.y = 0;
+        grounded = true;
+        gliding = false;
+      } else if (vel.y > 0 && pos.y + PLAYER_HEIGHT >= b.min.y && pos.y < b.min.y) {
+        pos.y = b.min.y - PLAYER_HEIGHT;
+        vel.y = 0;
+      }
+    }
+  }
+}
+
+function updateCableVisual() {
+  if (!grappleActive) {
+    grappleCable.visible = false;
+    return;
+  }
+  const start = new THREE.Vector3(playerPos.x, playerPos.y + 1.45, playerPos.z);
+  const delta = new THREE.Vector3().subVectors(grappleTarget, start);
+  const len = delta.length();
+  if (len < 1.8) {
+    grappleActive = false;
+    grappleCable.visible = false;
+    anchorMarker.visible = false;
+    const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+    playerVel.x = fwd.x * 13;
+    playerVel.z = fwd.z * 13;
+    playerVel.y = 4.5;
+    return;
+  }
+
+  grappleCable.visible = true;
+  grappleCable.position.copy(start).addScaledVector(delta, 0.5);
+  grappleCable.scale.set(1, 1, len);
+  grappleCable.lookAt(grappleTarget);
+
+  const dirToAnchor = delta.normalize();
+  playerVel.copy(dirToAnchor).multiplyScalar(28);
+}
+
+function updateSimulation(dt) {
+  updatePatrolsAndCars(dt);
+  const activeColliders = getDynamicColliders();
+
+  const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+  const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+
+  if (deployed) {
+    let moveF = 0;
+    let moveR = 0;
+    if (keys.has('KeyW')) moveF += 1;
+    if (keys.has('KeyS')) moveF -= 1;
+    if (keys.has('KeyD')) moveR += 1;
+    if (keys.has('KeyA')) moveR -= 1;
+
+    const wish = new THREE.Vector3()
+      .addScaledVector(forward, moveF)
+      .addScaledVector(right, moveR);
+    if (wish.lengthSq() > 0) wish.normalize();
+
+    const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 15.5 : 10.5;
+    if (!grappleActive) {
+      const accel = grounded ? 14 : gliding ? 6.5 : 8.5;
+      playerVel.x = THREE.MathUtils.lerp(playerVel.x, wish.x * speed, Math.min(1, accel * dt));
+      playerVel.z = THREE.MathUtils.lerp(playerVel.z, wish.z * speed, Math.min(1, accel * dt));
+
+      if (!grounded) {
+        if (gliding) {
+          playerVel.y = Math.max(playerVel.y - 4.5 * dt, -2.6);
+          playerVel.x += forward.x * 5.0 * dt;
+          playerVel.z += forward.z * 5.0 * dt;
+        } else {
+          playerVel.y -= 26 * dt;
+        }
+      }
+    }
+  }
+
+  resolveCollisions(playerPos, playerVel, activeColliders);
+  updateCableVisual();
+
+  rig.root.position.copy(playerPos);
+  if (playerVel.x * playerVel.x + playerVel.z * playerVel.z > 0.4) {
+    const faceAngle = Math.atan2(-playerVel.x, -playerVel.z);
+    rig.root.rotation.y = faceAngle;
+  }
+
+  const horizSpeed = Math.hypot(playerVel.x, playerVel.z);
+  animateVigilante(rig, {
+    speed: horizSpeed,
+    grounded,
+    gliding,
+    time: clock.elapsedTime
+  });
+
+  const pivot = new THREE.Vector3(playerPos.x, playerPos.y + 1.85, playerPos.z);
+  const camOffset = new THREE.Vector3(
+    Math.sin(yaw) * Math.cos(pitch),
+    Math.sin(pitch),
+    Math.cos(yaw) * Math.cos(pitch)
+  ).multiplyScalar(6.2);
+
+  let targetDist = 6.2;
+  const probeDir = camOffset.clone().normalize();
+  for (let d = 1.0; d <= 6.2; d += 0.35) {
+    const p = pivot.clone().addScaledVector(probeDir, d);
+    const hit = activeColliders.some((b) => b.containsPoint(p));
+    if (hit) {
+      targetDist = Math.max(1.2, d - 0.35);
+      break;
+    }
+  }
+
+  smoothedCamDist = THREE.MathUtils.lerp(smoothedCamDist, targetDist, Math.min(1, 14 * dt));
+  camera.position.copy(pivot).addScaledVector(probeDir, smoothedCamDist);
+  camera.lookAt(pivot);
+
+  const canGrapple = deployed && Boolean(findGrappleDestination());
+  grappleBadge.classList.toggle('active', canGrapple);
+
+  if (!deployed) {
+    stateReadout.textContent = 'LOADOUT STANDBY';
+  } else if (grappleActive) {
+    stateReadout.textContent = 'GRAPPLING TO ROOFTOP';
+  } else if (gliding) {
+    stateReadout.textContent = 'CAPE GLIDE';
+  } else if (!grounded) {
+    stateReadout.textContent = 'AIRBORNE';
+  } else {
+    stateReadout.textContent = 'PATROL ACTIVE';
+  }
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+const clock = new THREE.Clock();
+let lastDt = 0.016;
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  lastDt = dt;
+
+  if (shockCooldown > 0) shockCooldown = Math.max(0, shockCooldown - dt);
+  if (smokeCooldown > 0) smokeCooldown = Math.max(0, smokeCooldown - dt);
+
+  updateSimulation(dt);
+  renderer.render(scene, camera);
+}
+
+updateLoadoutUI();
+animate();
