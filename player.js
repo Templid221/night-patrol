@@ -2,97 +2,268 @@ export function createVigilanteRig(scene) {
   const root = new THREE.Group();
   scene.add(root);
 
-  const suitMat = new THREE.MeshStandardMaterial({
-    color: 0x0d121d,
-    roughness: 0.48,
+  // Carbon-weave tactical undersuit
+  const undersuitMat = new THREE.MeshStandardMaterial({
+    color: 0x161c28,
+    roughness: 0.52,
     metalness: 0.35
   });
+
+  // Matte-satin kevlar armor plates
   const armorMat = new THREE.MeshStandardMaterial({
-    color: 0x2a3447,
-    roughness: 0.34,
-    metalness: 0.72
+    color: 0x263042,
+    roughness: 0.32,
+    metalness: 0.78
   });
+
+  // Dark cowl, gloves, boots & cape
+  const cowlMat = new THREE.MeshStandardMaterial({
+    color: 0x090c14,
+    roughness: 0.38,
+    metalness: 0.45
+  });
+
+  // Gold utility belt & chest emblem accent
   const goldMat = new THREE.MeshStandardMaterial({
     color: 0xf2c14e,
     emissive: 0x5c3d00,
-    emissiveIntensity: 0.55,
-    roughness: 0.28,
-    metalness: 0.65
+    emissiveIntensity: 0.5,
+    roughness: 0.25,
+    metalness: 0.82
   });
+
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xe8f9ff });
+
   const capeMat = new THREE.MeshStandardMaterial({
-    color: 0x070a12,
-    roughness: 0.85,
-    metalness: 0.1,
+    color: 0x070a11,
+    roughness: 0.78,
+    metalness: 0.15,
     side: THREE.DoubleSide
   });
 
-  // Torso & armor plating
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.82, 0.38), suitMat);
-  torso.position.y = 1.25;
-  root.add(torso);
+  // Pelvis / hips
+  const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.21, 0.24, 14), undersuitMat);
+  pelvis.scale.set(1.18, 1, 0.78);
+  pelvis.position.y = 0.86;
+  root.add(pelvis);
 
-  const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.42, 0.42), armorMat);
-  chestPlate.position.set(0, 1.42, 0.02);
-  root.add(chestPlate);
-
-  const belt = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.14, 0.41), goldMat);
-  belt.position.y = 0.86;
+  // Utility belt with tactical pouches
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.265, 0.265, 0.11, 16), goldMat);
+  belt.scale.set(1.18, 1, 0.82);
+  belt.position.y = 0.96;
   root.add(belt);
 
-  // Head & cowl ears
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.08), goldMat);
+  buckle.position.set(0, 0.96, 0.21);
+  root.add(buckle);
+
+  for (let p = -2; p <= 2; p++) {
+    if (p === 0) continue;
+    const angle = p * 0.42;
+    const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.11, 0.07), armorMat);
+    pouch.position.set(Math.sin(angle) * 0.29, 0.95, Math.cos(angle) * 0.21);
+    pouch.rotation.y = angle;
+    root.add(pouch);
+  }
+
+  // Tapered V-torso + segmented abdominal plates + sculpted pectoral chest armor
+  const abdomen = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.23, 0.34, 14), undersuitMat);
+  abdomen.scale.set(1.15, 1, 0.75);
+  abdomen.position.y = 1.13;
+  root.add(abdomen);
+
+  for (let row = 0; row < 3; row++) {
+    const abPlate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32 - row * 0.02, 0.08, 0.06),
+      armorMat
+    );
+    abPlate.position.set(0, 1.24 - row * 0.095, 0.185);
+    root.add(abPlate);
+  }
+
+  const upperTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.28, 0.42, 16), armorMat);
+  upperTorso.scale.set(1.22, 1, 0.78);
+  upperTorso.position.y = 1.46;
+  root.add(upperTorso);
+
+  // Pectoral plates
+  const pecL = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.22, 0.12), armorMat);
+  pecL.position.set(-0.14, 1.5, 0.21);
+  pecL.rotation.set(-0.08, 0.14, 0.05);
+  root.add(pecL);
+
+  const pecR = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.22, 0.12), armorMat);
+  pecR.position.set(0.14, 1.5, 0.21);
+  pecR.rotation.set(-0.08, -0.14, -0.05);
+  root.add(pecR);
+
+  // Raised bat chest emblem
+  const batShape = new THREE.Shape();
+  batShape.moveTo(-0.22, 0.04);
+  batShape.lineTo(-0.34, 0.14);
+  batShape.lineTo(-0.31, 0.0);
+  batShape.lineTo(-0.16, 0.06);
+  batShape.lineTo(-0.07, -0.02);
+  batShape.lineTo(0, 0.05);
+  batShape.lineTo(0.07, -0.02);
+  batShape.lineTo(0.16, 0.06);
+  batShape.lineTo(0.31, 0.0);
+  batShape.lineTo(0.34, 0.14);
+  batShape.lineTo(0.22, 0.04);
+  batShape.lineTo(0.11, 0.1);
+  batShape.lineTo(0, 0.02);
+  batShape.lineTo(-0.11, 0.1);
+  batShape.closePath();
+
+  const emblem = new THREE.Mesh(
+    new THREE.ExtrudeGeometry(batShape, { depth: 0.025, bevelEnabled: false }),
+    goldMat
+  );
+  emblem.position.set(0, 1.48, 0.265);
+  root.add(emblem);
+
+  // Neck & sculpted Batman Cowl
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.16, 12), cowlMat);
+  neck.position.y = 1.71;
+  root.add(neck);
+
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 1.86, 0);
+  headGroup.position.set(0, 1.88, 0.01);
   root.add(headGroup);
 
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.4, 0.36), suitMat);
-  headGroup.add(head);
+  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.19, 18, 16), cowlMat);
+  cranium.scale.set(0.92, 1.14, 1.04);
+  headGroup.add(cranium);
 
-  const earGeo = new THREE.ConeGeometry(0.06, 0.28, 4);
-  const earL = new THREE.Mesh(earGeo, suitMat);
-  earL.position.set(-0.11, 0.31, -0.02);
-  earL.rotation.z = 0.14;
+  // Brow ridge + white cowl lenses
+  const brow = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.055, 0.14), cowlMat);
+  brow.position.set(0, 0.04, 0.13);
+  brow.rotation.x = 0.16;
+  headGroup.add(brow);
+
+  const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.024, 0.02), eyeMat);
+  eyeL.position.set(-0.068, 0.015, 0.185);
+  eyeL.rotation.z = -0.18;
+  headGroup.add(eyeL);
+
+  const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.024, 0.02), eyeMat);
+  eyeR.position.set(0.068, 0.015, 0.185);
+  eyeR.rotation.z = 0.18;
+  headGroup.add(eyeR);
+
+  // Exposed jawline
+  const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.11, 0.16), new THREE.MeshStandardMaterial({
+    color: 0xc99c82,
+    roughness: 0.65
+  }));
+  jaw.position.set(0, -0.11, 0.09);
+  headGroup.add(jaw);
+
+  // Swept pointed cowl ears
+  const earGeo = new THREE.ConeGeometry(0.042, 0.28, 5);
+  const earL = new THREE.Mesh(earGeo, cowlMat);
+  earL.position.set(-0.125, 0.26, -0.02);
+  earL.rotation.set(-0.08, 0, 0.06);
   headGroup.add(earL);
 
-  const earR = new THREE.Mesh(earGeo, suitMat);
-  earR.position.set(0.11, 0.31, -0.02);
-  earR.rotation.z = -0.14;
+  const earR = new THREE.Mesh(earGeo, cowlMat);
+  earR.position.set(0.125, 0.26, -0.02);
+  earR.rotation.set(-0.08, 0, -0.06);
   headGroup.add(earR);
 
-  // Articulated arms
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-0.46, 1.56, 0);
-  const leftArmMesh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.72, 0.2), suitMat);
-  leftArmMesh.position.y = -0.32;
-  leftArm.add(leftArmMesh);
-  root.add(leftArm);
+  // Articulated Shoulder -> Upper Arm -> Forearm + 3 Gauntlet Fin Blades
+  function buildArm(side) {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(side * 0.45, 1.58, 0);
+    root.add(shoulder);
 
-  const rightArm = new THREE.Group();
-  rightArm.position.set(0.46, 1.56, 0);
-  const rightArmMesh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.72, 0.2), suitMat);
-  rightArmMesh.position.y = -0.32;
-  rightArm.add(rightArmMesh);
-  root.add(rightArm);
+    const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 12), armorMat);
+    pauldron.scale.set(1.05, 1.15, 0.95);
+    shoulder.add(pauldron);
 
-  // Articulated legs
-  const leftLeg = new THREE.Group();
-  leftLeg.position.set(-0.18, 0.82, 0);
-  const leftLegMesh = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.82, 0.24), suitMat);
-  leftLegMesh.position.y = -0.41;
-  leftLeg.add(leftLegMesh);
-  root.add(leftLeg);
+    const bicep = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.092, 0.34, 12), undersuitMat);
+    bicep.position.y = -0.19;
+    shoulder.add(bicep);
 
-  const rightLeg = new THREE.Group();
-  rightLeg.position.set(0.18, 0.82, 0);
-  const rightLegMesh = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.82, 0.24), suitMat);
-  rightLegMesh.position.y = -0.41;
-  rightLeg.add(rightLegMesh);
-  root.add(rightLeg);
+    const elbow = new THREE.Group();
+    elbow.position.y = -0.37;
+    shoulder.add(elbow);
 
-  // Cape
-  const cape = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.35, 4, 4), capeMat);
-  cape.position.set(0, 1.05, -0.24);
-  cape.rotation.x = 0.22;
-  root.add(cape);
+    const gauntlet = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.075, 0.34, 12), cowlMat);
+    gauntlet.position.y = -0.17;
+    elbow.add(gauntlet);
+
+    // Three signature forearm gauntlet fins
+    for (let f = 0; f < 3; f++) {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.075, 0.065), armorMat);
+      fin.position.set(side * 0.085, -0.09 - f * 0.09, -0.04);
+      fin.rotation.z = side * -0.25;
+      elbow.add(fin);
+    }
+
+    const fist = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.11, 0.11), cowlMat);
+    fist.position.y = -0.37;
+    elbow.add(fist);
+
+    return { shoulder, elbow };
+  }
+
+  const leftArm = buildArm(-1);
+  const rightArm = buildArm(1);
+
+  // Articulated Hip -> Thigh -> Shin/Boot
+  function buildLeg(side) {
+    const hip = new THREE.Group();
+    hip.position.set(side * 0.17, 0.82, 0);
+    root.add(hip);
+
+    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.11, 0.42, 12), undersuitMat);
+    thigh.position.y = -0.21;
+    hip.add(thigh);
+
+    const knee = new THREE.Group();
+    knee.position.y = -0.42;
+    hip.add(knee);
+
+    const kneePad = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.11, 0.08), armorMat);
+    kneePad.position.set(0, 0, 0.09);
+    knee.add(kneePad);
+
+    const boot = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.088, 0.42, 12), cowlMat);
+    boot.position.y = -0.21;
+    knee.add(boot);
+
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.09, 0.26), cowlMat);
+    foot.position.set(0, -0.41, 0.06);
+    knee.add(foot);
+
+    return { hip, knee };
+  }
+
+  const leftLeg = buildLeg(-1);
+  const rightLeg = buildLeg(1);
+
+  // Multi-panel scalloped cape that spreads wide during cape glide
+  const capePivot = new THREE.Group();
+  capePivot.position.set(0, 1.63, -0.18);
+  root.add(capePivot);
+
+  const capePanels = [];
+  const panelCount = 5;
+  for (let i = 0; i < panelCount; i++) {
+    const t = (i - (panelCount - 1) / 2) / ((panelCount - 1) / 2);
+    const panelGroup = new THREE.Group();
+    panelGroup.position.set(t * 0.24, 0, 0);
+    panelGroup.rotation.y = t * 0.18;
+
+    const panelGeo = new THREE.PlaneGeometry(0.36, 1.48, 2, 6);
+    panelGeo.translate(0, -0.74, 0);
+    const panelMesh = new THREE.Mesh(panelGeo, capeMat);
+    panelGroup.add(panelMesh);
+
+    capePivot.add(panelGroup);
+    capePanels.push({ group: panelGroup, spreadFactor: t });
+  }
 
   return {
     root,
@@ -100,40 +271,63 @@ export function createVigilanteRig(scene) {
     rightArm,
     leftLeg,
     rightLeg,
-    cape
+    capePivot,
+    capePanels
   };
 }
 
 export function animateVigilante(rig, { speed, grounded, gliding, time }) {
   if (gliding) {
-    rig.leftArm.rotation.x = -1.25;
-    rig.rightArm.rotation.x = -1.25;
-    rig.leftArm.rotation.z = -0.45;
-    rig.rightArm.rotation.z = 0.45;
-    rig.leftLeg.rotation.x = 0.2;
-    rig.rightLeg.rotation.x = 0.1;
-    rig.cape.rotation.x = 1.15 + Math.sin(time * 14) * 0.08;
+    rig.leftArm.shoulder.rotation.set(-0.3, 0, -1.35);
+    rig.rightArm.shoulder.rotation.set(-0.3, 0, 1.35);
+    rig.leftArm.elbow.rotation.x = -0.2;
+    rig.rightArm.elbow.rotation.x = -0.2;
+
+    rig.leftLeg.hip.rotation.x = 0.22;
+    rig.rightLeg.hip.rotation.x = 0.12;
+    rig.leftLeg.knee.rotation.x = 0.15;
+    rig.rightLeg.knee.rotation.x = 0.28;
+
+    // Wide bat-wing cape spread
+    rig.capePivot.rotation.x = 1.25 + Math.sin(time * 14) * 0.06;
+    for (const p of rig.capePanels) {
+      p.group.rotation.z = p.spreadFactor * 0.72;
+    }
     return;
+  }
+
+  // Reset cape spread when not gliding
+  for (const p of rig.capePanels) {
+    p.group.rotation.z = THREE.MathUtils.lerp(p.group.rotation.z, p.spreadFactor * 0.08, 0.2);
   }
 
   if (!grounded) {
-    rig.leftArm.rotation.x = -0.5;
-    rig.rightArm.rotation.x = 0.4;
-    rig.leftArm.rotation.z = 0;
-    rig.rightArm.rotation.z = 0;
-    rig.leftLeg.rotation.x = -0.35;
-    rig.rightLeg.rotation.x = 0.35;
-    rig.cape.rotation.x = 0.65;
+    rig.leftArm.shoulder.rotation.set(-0.55, 0, -0.22);
+    rig.rightArm.shoulder.rotation.set(0.45, 0, 0.22);
+    rig.leftArm.elbow.rotation.x = -0.5;
+    rig.rightArm.elbow.rotation.x = -0.65;
+
+    rig.leftLeg.hip.rotation.x = -0.45;
+    rig.rightLeg.hip.rotation.x = 0.35;
+    rig.leftLeg.knee.rotation.x = 0.65;
+    rig.rightLeg.knee.rotation.x = 0.2;
+
+    rig.capePivot.rotation.x = 0.72 + Math.sin(time * 12) * 0.08;
     return;
   }
 
-  const stride = Math.min(speed / 12, 1.4);
-  const swing = Math.sin(time * 11) * 0.75 * stride;
-  rig.leftLeg.rotation.x = swing;
-  rig.rightLeg.rotation.x = -swing;
-  rig.leftArm.rotation.x = -swing * 0.85;
-  rig.rightArm.rotation.x = swing * 0.85;
-  rig.leftArm.rotation.z = 0;
-  rig.rightArm.rotation.z = 0;
-  rig.cape.rotation.x = 0.22 + stride * 0.45 + Math.sin(time * 9) * 0.05;
+  const stride = Math.min(speed / 12, 1.45);
+  const swing = Math.sin(time * 11) * 0.78 * stride;
+
+  rig.leftLeg.hip.rotation.x = swing;
+  rig.rightLeg.hip.rotation.x = -swing;
+  rig.leftLeg.knee.rotation.x = Math.max(0, -swing * 0.95);
+  rig.rightLeg.knee.rotation.x = Math.max(0, swing * 0.95);
+
+  rig.leftArm.shoulder.rotation.set(-swing * 0.85, 0, -0.1);
+  rig.rightArm.shoulder.rotation.set(swing * 0.85, 0, 0.1);
+  rig.leftArm.elbow.rotation.x = -0.35 - Math.max(0, swing * 0.4);
+  rig.rightArm.elbow.rotation.x = -0.35 - Math.max(0, -swing * 0.4);
+
+  rig.capePivot.rotation.x = 0.18 + stride * 0.42 + Math.sin(time * 9) * 0.04;
 }

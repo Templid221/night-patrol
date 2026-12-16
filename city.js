@@ -8,131 +8,243 @@ function createSeededRandom(seed) {
   };
 }
 
-function createFacadeTexture(rand) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+// Procedural night-sky reflection cubemap so glass towers reflect the city lights & moon
+function createGothamEnvMap() {
+  const faces = [];
+  for (let f = 0; f < 6; f++) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = '#182032';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const grad = ctx.createLinearGradient(0, 0, 0, 128);
+    if (f === 2) {
+      // Top sky
+      grad.addColorStop(0, '#091126');
+      grad.addColorStop(1, '#142447');
+    } else if (f === 3) {
+      // Bottom street bounce
+      grad.addColorStop(0, '#1c1815');
+      grad.addColorStop(1, '#080a12');
+    } else {
+      // Horizon skyline glow
+      grad.addColorStop(0, '#0b152e');
+      grad.addColorStop(0.52, '#1c355e');
+      grad.addColorStop(0.68, '#38e8ff');
+      grad.addColorStop(0.75, '#f2c14e');
+      grad.addColorStop(1, '#090d1a');
+    }
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
 
-  for (let i = 0; i < 650; i++) {
-    const x = rand() * canvas.width;
-    const y = rand() * canvas.height;
-    const w = 2 + rand() * 8;
-    const h = 1 + rand() * 3;
-    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.18)';
-    ctx.fillRect(x, y, w, h);
+    // Horizon city light speckles
+    if (f !== 2 && f !== 3) {
+      for (let i = 0; i < 90; i++) {
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(56,232,255,0.75)' : 'rgba(255,210,125,0.75)';
+        ctx.fillRect((i * 37) % 128, 62 + ((i * 19) % 42), 2, 2);
+      }
+    }
+    faces.push(canvas);
   }
+  const cubeTex = new THREE.CubeTexture(faces);
+  cubeTex.needsUpdate = true;
+  return cubeTex;
+}
+
+function createFacadeTextures(rand) {
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = 256;
+  colorCanvas.height = 512;
+  const ctx = colorCanvas.getContext('2d');
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = 256;
+  roughCanvas.height = 512;
+  const rCtx = roughCanvas.getContext('2d');
+
+  // Dark stone mullions (high roughness = 220)
+  ctx.fillStyle = '#121826';
+  ctx.fillRect(0, 0, 256, 512);
+  rCtx.fillStyle = 'rgb(215, 215, 215)';
+  rCtx.fillRect(0, 0, 256, 512);
 
   const cols = 8;
-  const rows = 20;
-  const padX = 18;
-  const padY = 18;
-  const cellW = (canvas.width - padX * 2) / cols;
-  const cellH = (canvas.height - padY * 2) / rows;
+  const rows = 22;
+  const padX = 14;
+  const padY = 14;
+  const cellW = (256 - padX * 2) / cols;
+  const cellH = (512 - padY * 2) / rows;
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      const wx = padX + c * cellW + 4;
-      const wy = padY + r * cellH + 4;
-      const ww = cellW - 8;
-      const wh = cellH - 8;
+      const wx = padX + c * cellW + 3;
+      const wy = padY + r * cellH + 3;
+      const ww = cellW - 6;
+      const wh = cellH - 6;
       const roll = rand();
-      if (roll < 0.14) {
-        ctx.fillStyle = '#ffd27d';
-      } else if (roll < 0.22) {
-        ctx.fillStyle = '#4ad8ff';
+
+      // Mirror-smooth glass panes (low roughness = 18)
+      rCtx.fillStyle = 'rgb(18, 18, 18)';
+      rCtx.fillRect(wx, wy, ww, wh);
+
+      if (roll < 0.13) {
+        ctx.fillStyle = '#ffcf70';
+      } else if (roll < 0.21) {
+        ctx.fillStyle = '#38e8ff';
+      } else if (roll < 0.55) {
+        ctx.fillStyle = '#1c3354';
       } else {
-        ctx.fillStyle = '#0b101d';
+        ctx.fillStyle = '#0e1b30';
       }
       ctx.fillRect(wx, wy, ww, wh);
+
+      // Subtle diagonal glass reflection streak
+      ctx.fillStyle = 'rgba(180, 235, 255, 0.14)';
+      ctx.fillRect(wx + 2, wy + 2, ww * 0.35, wh - 4);
     }
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.encoding = THREE.sRGBEncoding;
-  return tex;
+  const map = new THREE.CanvasTexture(colorCanvas);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.encoding = THREE.sRGBEncoding;
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+
+  return { map, roughnessMap };
 }
 
 export function buildGothamCity(scene) {
-  const rand = createSeededRandom(2026);
+  const rand = createSeededRandom(4099);
   const colliders = [];
   const roofPerches = [];
 
-  scene.background = new THREE.Color(0x070a18);
-  scene.fog = new THREE.FogExp2(0x0c1226, 0.0032);
+  const envMap = createGothamEnvMap();
+  scene.environment = envMap;
+  scene.background = new THREE.Color(0x060916);
+  scene.fog = new THREE.FogExp2(0x0b1226, 0.0021);
 
-  scene.add(new THREE.HemisphereLight(0x7c98d8, 0x181326, 0.95));
+  scene.add(new THREE.HemisphereLight(0x88a6e8, 0x161224, 1.0));
 
-  const moonLight = new THREE.DirectionalLight(0xc9daff, 1.45);
-  moonLight.position.set(-90, 140, 75);
+  const moonLight = new THREE.DirectionalLight(0xd4e2ff, 1.55);
+  moonLight.position.set(-140, 220, 110);
   scene.add(moonLight);
 
-  const rimLight = new THREE.DirectionalLight(0x28d8ff, 0.45);
-  rimLight.position.set(110, 60, -85);
-  scene.add(rimLight);
+  const cityBounceLight = new THREE.DirectionalLight(0x38e8ff, 0.55);
+  cityBounceLight.position.set(160, 80, -130);
+  scene.add(cityBounceLight);
 
+  // Expanded Gotham ground (1600 x 1600)
   const streetMat = new THREE.MeshStandardMaterial({
-    color: 0x121622,
-    roughness: 0.45,
-    metalness: 0.35
+    color: 0x0f131f,
+    roughness: 0.32,
+    metalness: 0.45,
+    envMap,
+    envMapIntensity: 0.6
   });
-  const streetMesh = new THREE.Mesh(new THREE.PlaneGeometry(1100, 1100), streetMat);
+  const streetMesh = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), streetMat);
   streetMesh.rotation.x = -Math.PI / 2;
   streetMesh.position.y = 0;
   scene.add(streetMesh);
 
   colliders.push(
     new THREE.Box3(
-      new THREE.Vector3(-550, -5, -550),
-      new THREE.Vector3(550, 0, 550)
+      new THREE.Vector3(-800, -5, -800),
+      new THREE.Vector3(800, 0, 800)
     )
   );
 
-  const baseTexture = createFacadeTexture(rand);
-  const stoneMat = new THREE.MeshStandardMaterial({
-    map: baseTexture,
-    roughness: 0.68,
-    metalness: 0.22
-  });
-  const ledgeMat = new THREE.MeshStandardMaterial({
-    color: 0x2c364b,
-    roughness: 0.45,
-    metalness: 0.65
-  });
-  const goldAccentMat = new THREE.MeshStandardMaterial({
-    color: 0xd9a738,
-    roughness: 0.35,
-    metalness: 0.72
-  });
-  const gargoyleMat = new THREE.MeshStandardMaterial({
-    color: 0x3a465e,
-    roughness: 0.55,
-    metalness: 0.5
+  const { map: facadeMap, roughnessMap: facadeRough } = createFacadeTextures(rand);
+
+  const glassTowerMat = new THREE.MeshStandardMaterial({
+    map: facadeMap,
+    roughnessMap: facadeRough,
+    roughness: 0.25,
+    metalness: 0.82,
+    envMap,
+    envMapIntensity: 1.45
   });
 
-  function addSolidBox(cx, cz, w, d, y0, h, mat, addLedge = false) {
-    const geo = new THREE.BoxGeometry(w, h, d);
-    const mesh = new THREE.Mesh(geo, mat);
+  const gothicStoneMat = new THREE.MeshStandardMaterial({
+    map: facadeMap,
+    roughness: 0.62,
+    metalness: 0.32,
+    envMap,
+    envMapIntensity: 0.55
+  });
+
+  const roofDeckMat = new THREE.MeshStandardMaterial({
+    color: 0x1e2638,
+    roughness: 0.78,
+    metalness: 0.25,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1
+  });
+
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0x33415c,
+    roughness: 0.38,
+    metalness: 0.75,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2
+  });
+
+  const goldAccentMat = new THREE.MeshStandardMaterial({
+    color: 0xe6b445,
+    roughness: 0.28,
+    metalness: 0.85,
+    envMap,
+    envMapIntensity: 1.2
+  });
+
+  const gargoyleMat = new THREE.MeshStandardMaterial({
+    color: 0x424f69,
+    roughness: 0.5,
+    metalness: 0.55
+  });
+
+  // Zero-Z-fighting solid building tier with separated roof cap & cornice trim
+  function addSolidBox(cx, cz, w, d, y0, h, mat, addRoofCap = false) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     mesh.position.set(cx, y0 + h / 2, cz);
     scene.add(mesh);
 
-    if (addLedge) {
-      const ledge = new THREE.Mesh(new THREE.BoxGeometry(w + 0.7, 0.5, d + 0.7), ledgeMat);
-      ledge.position.set(cx, y0 + h - 0.25, cz);
-      scene.add(ledge);
+    let topY = y0 + h;
+
+    if (addRoofCap) {
+      // Cornice collar sits strictly below topY so it never shares the top face
+      const collarH = 0.55;
+      const collar = new THREE.Mesh(
+        new THREE.BoxGeometry(w + 0.65, collarH, d + 0.65),
+        trimMat
+      );
+      collar.position.set(cx, topY - collarH / 2 - 0.05, cz);
+      scene.add(collar);
+
+      // Dedicated solid roof deck slab sitting cleanly ON TOP of the tower
+      const deckH = 0.22;
+      const deck = new THREE.Mesh(
+        new THREE.BoxGeometry(w - 0.15, deckH, d - 0.15),
+        roofDeckMat
+      );
+      deck.position.set(cx, topY + deckH / 2, cz);
+      scene.add(deck);
+
+      topY += deckH;
     }
 
     colliders.push(
       new THREE.Box3(
         new THREE.Vector3(cx - w / 2, y0, cz - d / 2),
-        new THREE.Vector3(cx + w / 2, y0 + h, cz + d / 2)
+        new THREE.Vector3(cx + w / 2, topY, cz + d / 2)
       )
     );
+
+    return topY;
   }
 
   function addRooftopGargoyle(cx, cz, roofY) {
@@ -148,49 +260,83 @@ export function buildGothamCity(scene) {
     roofPerches.push(new THREE.Vector3(cx, roofY + 1.6, cz));
   }
 
-  // Central Gotham Clock Tower
-  addSolidBox(0, 0, 26, 26, 0, 22, stoneMat, true);
-  addSolidBox(0, 0, 20, 20, 22, 16, stoneMat, true);
-  addSolidBox(0, 0, 14, 14, 38, 12, goldAccentMat, true);
-  addRooftopGargoyle(0, 7.5, 50);
+  // Central Wayne / Gotham Clock Tower (Tall landmark)
+  let ctY = addSolidBox(0, 0, 28, 28, 0, 34, gothicStoneMat, true);
+  ctY = addSolidBox(0, 0, 22, 22, ctY, 28, glassTowerMat, true);
+  ctY = addSolidBox(0, 0, 15, 15, ctY, 22, goldAccentMat, true);
+  addRooftopGargoyle(0, 8, ctY);
 
-  const blockSpacing = 56;
-  for (let gx = -3; gx <= 3; gx++) {
-    for (let gz = -3; gz <= 3; gz++) {
+  // Expanded 11x11 Gotham District (-5 to +5) with wide height variation
+  const blockSpacing = 58;
+  for (let gx = -5; gx <= 5; gx++) {
+    for (let gz = -5; gz <= 5; gz++) {
       if (gx === 0 && gz === 0) continue;
       const cx = gx * blockSpacing;
       const cz = gz * blockSpacing;
 
-      addSolidBox(cx, cz, 40, 40, 0, 0.4, ledgeMat, false);
+      // Sidewalk base
+      let currentY = addSolidBox(cx, cz, 42, 42, 0, 0.42, trimMat, false);
 
-      const tiers = 2 + Math.floor(rand() * 3);
-      let currentY = 0.4;
-      let width = 24 + Math.floor(rand() * 10);
-      let depth = 24 + Math.floor(rand() * 10);
+      // Height archetypes: 0 = low warehouse/brownstone, 1 = mid-rise, 2 = supertall skyscraper
+      const archetypeRoll = rand();
+      const isGlass = rand() > 0.38;
+      const buildingMat = isGlass ? glassTowerMat : gothicStoneMat;
 
-      for (let t = 0; t < tiers; t++) {
-        const tierH = 14 + rand() * 22;
-        addSolidBox(cx, cz, width, depth, currentY, tierH, stoneMat, true);
-        currentY += tierH;
-        width = Math.max(8, width - 5);
-        depth = Math.max(8, depth - 5);
+      let tiers;
+      let baseMinH;
+      let baseRangeH;
+      if (archetypeRoll < 0.28) {
+        // Low-rise Gotham block (16m - 34m)
+        tiers = 1 + Math.floor(rand() * 2);
+        baseMinH = 14;
+        baseRangeH = 14;
+      } else if (archetypeRoll < 0.72) {
+        // Mid-rise tower (42m - 88m)
+        tiers = 2 + Math.floor(rand() * 2);
+        baseMinH = 22;
+        baseRangeH = 24;
+      } else {
+        // Supertall Gotham skyscraper (95m - 165m)
+        tiers = 3 + Math.floor(rand() * 2);
+        baseMinH = 30;
+        baseRangeH = 32;
       }
 
-      addSolidBox(cx, cz, Math.max(5, width - 2), Math.max(5, depth - 2), currentY, 2.2, goldAccentMat, false);
-      addRooftopGargoyle(cx, cz + Math.max(2.5, depth * 0.35), currentY + 2.2);
+      let width = 24 + Math.floor(rand() * 12);
+      let depth = 24 + Math.floor(rand() * 12);
+
+      for (let t = 0; t < tiers; t++) {
+        const tierH = baseMinH + rand() * baseRangeH;
+        currentY = addSolidBox(cx, cz, width, depth, currentY, tierH, buildingMat, true);
+        width = Math.max(9, width - (4 + Math.floor(rand() * 3)));
+        depth = Math.max(9, depth - (4 + Math.floor(rand() * 3)));
+      }
+
+      // Penthouse / spire crown
+      const crownY = addSolidBox(
+        cx,
+        cz,
+        Math.max(5.5, width - 2.5),
+        Math.max(5.5, depth - 2.5),
+        currentY,
+        2.6 + rand() * 3.5,
+        goldAccentMat,
+        true
+      );
+      addRooftopGargoyle(cx, cz + Math.max(2.6, depth * 0.34), crownY);
     }
   }
 
-  // Street patrol guards along sidewalks (z = 24 and x = 24)
+  // Street patrol guards across expanded avenues
   const patrols = [];
   const guardBodyMat = new THREE.MeshStandardMaterial({ color: 0x394359, roughness: 0.6 });
   const guardVisorMat = new THREE.MeshBasicMaterial({ color: 0xff5a5f });
 
-  for (let i = -2; i <= 2; i++) {
+  for (let i = -4; i <= 4; i++) {
     const group = new THREE.Group();
     const startX = i * blockSpacing + 12;
-    const startZ = 24;
-    group.position.set(startX, 0.4, startZ);
+    const startZ = (i % 2 === 0 ? 1 : -1) * 25;
+    group.position.set(startX, 0.42, startZ);
 
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.75, 0.42), guardBodyMat);
     body.position.y = 0.875;
@@ -203,33 +349,38 @@ export function buildGothamCity(scene) {
     scene.add(group);
     patrols.push({
       mesh: group,
-      minX: startX - 10,
-      maxX: startX + 10,
+      minX: startX - 12,
+      maxX: startX + 12,
       dir: i % 2 === 0 ? 1 : -1,
-      speed: 2.8,
+      speed: 2.9,
       stunTimer: 0,
       blindTimer: 0
     });
   }
 
-  // Moving street cars along East-West and North-South avenues
+  // Moving Gotham traffic across expanded avenues
   const cars = [];
-  const carBodyMat = new THREE.MeshStandardMaterial({ color: 0x1d2638, roughness: 0.3, metalness: 0.7 });
+  const carBodyMat = new THREE.MeshStandardMaterial({
+    color: 0x161e2e,
+    roughness: 0.22,
+    metalness: 0.82,
+    envMap,
+    envMapIntensity: 1.1
+  });
   const headlightMat = new THREE.MeshBasicMaterial({ color: 0xfff1b8 });
 
-  for (let lane = -2; lane <= 2; lane++) {
-    // East-West car
+  for (let lane = -4; lane <= 4; lane++) {
     const ewCar = new THREE.Group();
-    const ewZ = lane * blockSpacing + 25.5;
-    const ewX = -160 + (lane + 2) * 65;
+    const ewZ = lane * blockSpacing + 27;
+    const ewX = -260 + (lane + 4) * 65;
     ewCar.position.set(ewX, 0, ewZ);
 
-    const hullEW = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.35, 2.0), carBodyMat);
+    const hullEW = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.35, 2.05), carBodyMat);
     hullEW.position.y = 0.75;
     ewCar.add(hullEW);
 
     const lightR = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.22, 0.36), headlightMat);
-    lightR.position.set(2.12, 0.72, 0.65);
+    lightR.position.set(2.22, 0.72, 0.65);
     const lightL = lightR.clone();
     lightL.position.z = -0.65;
     ewCar.add(lightR, lightL);
@@ -239,11 +390,11 @@ export function buildGothamCity(scene) {
       mesh: ewCar,
       axis: 'x',
       dir: 1,
-      speed: 14 + Math.abs(lane) * 2,
-      minBound: -195,
-      maxBound: 195,
-      halfW: 2.1,
-      halfD: 1.0,
+      speed: 15 + Math.abs(lane) * 1.8,
+      minBound: -310,
+      maxBound: 310,
+      halfW: 2.2,
+      halfD: 1.02,
       height: 1.45
     });
   }

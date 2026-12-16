@@ -9,6 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 </head>
 <body>
   <div id="hud" class="menu-open">
@@ -57,7 +58,33 @@
 
       <div class="footer-row">
         <span id="selectionStatus">Select a gadget to deploy.</span>
-        <button type="button" id="deployBtn" disabled>DEPLOY TO GOTHAM</button>
+        <div class="footer-actions">
+          <button type="button" id="creditsBtn">CREDITS</button>
+          <button type="button" id="deployBtn" disabled>DEPLOY TO GOTHAM</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="creditsModal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="creditsTitle">
+    <div class="credits-card">
+      <div class="eyebrow">Attribution &amp; Licenses</div>
+      <h2 id="creditsTitle">Credits</h2>
+      <ul class="credits-list">
+        <li>
+          <strong>3D Character Model:</strong>
+          <a href="https://sketchfab.com/3d-models/batman-b539ef1fdbb14ec0bf91ec4239fc6103" target="_blank" rel="noopener noreferrer">Batman</a>
+          by <span>[3D Resource]</span> on Sketchfab (Creative Commons Attribution).
+        </li>
+        <li>
+          <strong>Engine &amp; City Systems:</strong> Three.js (r128), procedural Gotham architecture &amp; traversal mechanics by Sridhar Rajasekar.
+        </li>
+        <li>
+          <strong>Disclaimer:</strong> Non-commercial fan prototype inspired by Batman; not affiliated with DC or Warner Bros.
+        </li>
+      </ul>
+      <div class="credits-actions">
+        <button type="button" id="closeCreditsBtn">CLOSE</button>
       </div>
     </div>
   </div>

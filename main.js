@@ -29,7 +29,7 @@ const anchorMarker = new THREE.Mesh(
 anchorMarker.visible = false;
 scene.add(anchorMarker);
 
-const playerPos = new THREE.Vector3(0, 52.5, 18);
+const playerPos = new THREE.Vector3(0, 86.0, 10);
 const playerVel = new THREE.Vector3(0, 0, 0);
 const PLAYER_RADIUS = 0.45;
 const PLAYER_HEIGHT = 1.9;
