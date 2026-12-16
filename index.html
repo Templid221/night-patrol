@@ -152,7 +152,7 @@
   scene.background = new THREE.Color(0x080923);
   scene.fog = new THREE.FogExp2(0x11102e, 0.0042);
   const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 800);
-  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.35));
   renderer.setSize(innerWidth, innerHeight);
   renderer.outputEncoding = THREE.sRGBEncoding;
@@ -206,6 +206,26 @@
   );
   moon.position.set(-260, 300, -320);
   scene.add(moon);
+
+  (function makeEnvironment() {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+    const g = c.getContext('2d');
+    const sky = g.createLinearGradient(0, 0, 0, 256);
+    sky.addColorStop(0, '#060818'); sky.addColorStop(0.35, '#1a2457'); sky.addColorStop(0.5, '#e0a050'); sky.addColorStop(0.56, '#2a2250'); sky.addColorStop(1, '#0a0c1c');
+    g.fillStyle = sky; g.fillRect(0, 0, 512, 256);
+    const glow = g.createRadialGradient(150, 70, 2, 150, 70, 60);
+    glow.addColorStop(0, '#ffffff'); glow.addColorStop(1, 'rgba(160,190,255,0)');
+    g.fillStyle = glow; g.fillRect(60, 0, 180, 150);
+    for (let i = 0; i < 70; i++) {
+      g.fillStyle = Math.random() < 0.5 ? '#ffd58a' : '#58f0ff';
+      g.fillRect(Math.random() * 512, 118 + Math.random() * 22, 3 + Math.random() * 14, 2 + Math.random() * 3);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    tex.encoding = THREE.sRGBEncoding;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromEquirectangular(tex).texture;
+  })();
 
   function mulberry32(a) {
     return () => {
@@ -271,6 +291,7 @@
     return mesh;
   }
 
+  let currentBlock = '0,0';
   const windowBatches = new Map();
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
   const windowDummy = new THREE.Object3D();
@@ -301,28 +322,22 @@
     else if (face === 'back') { parentPos = { x: along, y, z: depth }; rotationY = Math.PI; }
     else if (face === 'right') { parentPos = { x: depth, y, z: along }; rotationY = Math.PI/2; }
     else { parentPos = { x: depth, y, z: along }; rotationY = -Math.PI/2; }
-
     const paneKey = lit ? 'pane0' : 'pane' + (1 + Math.floor(rand()*3));
-    queueWindowBox('cavity', [width+0.22, height+0.22, 0.10], [0,0,0.015], parentPos, rotationY);
-    queueWindowBox(paneKey, [width-0.12, height-0.12, 0.075], [0,0,0.105], parentPos, rotationY);
-    const bars = [
-      [[width+0.08,0.09,0.16],[0,height/2,0.12]],
-      [[width+0.08,0.09,0.16],[0,-height/2,0.12]],
-      [[0.09,height+0.08,0.16],[-width/2,0,0.12]],
-      [[0.09,height+0.08,0.16],[width/2,0,0.12]],
-      [[0.045,height-0.16,0.13],[0,0,0.17]]
-    ];
-    for (const [dims,pos] of bars) queueWindowBox('frame', dims, pos, parentPos, rotationY);
-    queueWindowBox('glint', [Math.max(0.035,width*0.12),height*0.62,0.018],
-      [-width*0.24,0,0.16], parentPos, rotationY);
+    // Two pieces per window: a gold frame slab, with the glass pane standing in front of it.
+    queueWindowBox(currentBlock + '|frame', [width+0.2, height+0.2, 0.09], [0,0,0.02], parentPos, rotationY);
+    queueWindowBox(currentBlock + '|' + paneKey, [width-0.1, height-0.1, 0.07], [0,0,0.09], parentPos, rotationY);
   }
 
   function buildWindowBatches() {
     for (const [key, matrices] of windowBatches) {
-      const mesh = new THREE.InstancedMesh(unitBox, windowMaterials[key], matrices.length);
+      const [blk, matKey] = key.split('|');
+      const [bx, bz] = blk.split(',').map(Number);
+      const geo = unitBox.clone();
+      geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(bx, 30, bz), 75);   // lets Three.js skip blocks that are off-screen
+      const mesh = new THREE.InstancedMesh(geo, windowMaterials[matKey], matrices.length);
       for (let i=0; i<matrices.length; i++) mesh.setMatrixAt(i, matrices[i]);
       mesh.instanceMatrix.needsUpdate = true;
-      mesh.frustumCulled = false;
+      mesh.frustumCulled = true;   // r128 turns this off for instanced meshes, so switch it back on
       scene.add(mesh);
     }
     windowBatches.clear();
@@ -330,9 +345,9 @@
 
   function addFacadeWindows(cx, cz, size, y0, h) {
     const margin = 1.05;
-    const spacing = 2.25;
+    const spacing = 2.8;
     const cols = Math.max(2, Math.floor((size - 2*margin) / spacing));
-    const rows = Math.max(1, Math.floor((h - 2.1) / 3.2));
+    const rows = Math.max(1, Math.floor((h - 2.1) / 3.6));
     const winW = Math.min(1.25, (size - 2*margin) / cols * 0.58);
     const winH = Math.min(1.75, Math.max(0.95, (h - 2.1) / rows * 0.58));
     const faceDepth = size/2 + 0.035;
@@ -361,11 +376,25 @@
     body.material = facadeMat;
     addFacadeWindows(cx, cz, size, y0, h);
 
-    const cornice = new THREE.Mesh(
-      new THREE.BoxGeometry(size+0.65, 0.42, size+0.65), gold
-    );
-        cornice.position.set(cx, y0+h, cz);
-    scene.add(cornice);
+    // Dark stone rooftop edge instead of bright yellow trim.
+const cornice = new THREE.Mesh(
+  new THREE.BoxGeometry(size+0.65, 0.42, size+0.65),
+  roofMat
+);
+cornice.position.set(cx, y0+h, cz);
+scene.add(cornice);
+
+// Subtle metallic edge beneath the rooftop.
+const roofEdge = new THREE.Mesh(
+  new THREE.BoxGeometry(size+0.72, 0.09, size+0.72),
+  new THREE.MeshStandardMaterial({
+    color: 0x39445c,
+    metalness: 0.65,
+    roughness: 0.4
+  })
+);
+roofEdge.position.set(cx, y0+h-0.24, cz);
+scene.add(roofEdge);
 
     addGoldCollider(
       cx, cz,
@@ -399,8 +428,9 @@
     }
     const crownW = Math.max(2.2, size*.8);
         const crown = new THREE.Mesh(
-      new THREE.BoxGeometry(crownW, 1.1, crownW), gold
-    );
+  new THREE.BoxGeometry(crownW, 1.1, crownW),
+  roofMat
+);
     crown.position.set(cx, y + .55, cz);
     scene.add(crown);
 
@@ -411,7 +441,14 @@
     );
     for (let fin=0; fin<4; fin++) {
       const angle=fin*Math.PI/2;
-      const rib=new THREE.Mesh(new THREE.BoxGeometry(.28, 4+rand()*5, .28), gold);
+      const rib=new THREE.Mesh(
+  new THREE.BoxGeometry(.28, 4+rand()*5, .28),
+  new THREE.MeshStandardMaterial({
+    color: 0x30394d,
+    metalness: 0.8,
+    roughness: 0.35
+  })
+);
             const ribX = cx + Math.cos(angle) * Math.max(1, size * .3);
       const ribZ = cz + Math.sin(angle) * Math.max(1, size * .3);
       const ribHeight = rib.geometry.parameters.height;
@@ -427,7 +464,7 @@
       );
     }
     const spire = new THREE.Mesh(
-      new THREE.ConeGeometry(Math.max(1,size*.25), 10+rand()*10, 4), gold
+      new THREE.ConeGeometry(Math.max(1,size*.25), 10+rand()*10, 4), roofMat
     );
         const spireHeight = spire.geometry.parameters.height;
 
@@ -435,18 +472,12 @@
     spire.rotation.y = Math.PI / 4;
     scene.add(spire);
 
-    addGoldCollider(
-      cx, cz,
-      Math.max(1, size * .5),
-      Math.max(1, size * .5),
-      y + 6 - spireHeight / 2,
-      spireHeight
-    );
+    
   }
 
   const road = new THREE.Mesh(
     new THREE.PlaneGeometry(900,900),
-    new THREE.MeshStandardMaterial({ color: 0x10112b, roughness: 1 })
+    new THREE.MeshStandardMaterial({ color: 0x10112b, roughness: 0.5, metalness: 0.4 })
   );
   road.rotation.x = -Math.PI/2;
   scene.add(road);
@@ -455,6 +486,7 @@
   for (let i=-3; i<=3; i++) {
     for (let j=-3; j<=3; j++) {
       const cx=i*54, cz=j*54;
+      currentBlock = cx + ',' + cz;
       addBox(cx,cz,42,42,0,.4,slabMat);
       if (rand()<.5) {
         [[-10,-10],[10,-10],[-10,10],[10,10]].forEach(([dx,dz]) => tower(cx+dx,cz+dz,16));
@@ -466,59 +498,177 @@
 
   buildWindowBatches();
 
-  const player = new THREE.Group();
-  scene.add(player);
-  const suit = new THREE.MeshStandardMaterial({ color: 0x080b13, roughness: .48, metalness: .48 });
-  const armor = new THREE.MeshStandardMaterial({ color: 0x171d2b, roughness: .42, metalness: .62 });
-  const capeMat = new THREE.MeshStandardMaterial({ color: 0x05070d, roughness: .82, side: THREE.DoubleSide });
-  const yellow = new THREE.MeshStandardMaterial({ color: 0xffca24, emissive: 0x6a3d00, emissiveIntensity: .65, metalness: .58, roughness: .3 });
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffe65b });
-  function part(geo, mat, x, y, z, parent=player) {
-    const mesh = new THREE.Mesh(geo,mat); mesh.position.set(x,y,z); parent.add(mesh); return mesh;
+  
+const player = new THREE.Group();
+scene.add(player);
+
+// ----- Character materials -----
+const suit = new THREE.MeshStandardMaterial({
+  color: 0x090d18, roughness: .42, metalness: .55
+});
+const armor = new THREE.MeshStandardMaterial({
+  color: 0x252e40, roughness: .35, metalness: .72
+});
+const capeMat = new THREE.MeshStandardMaterial({
+  color: 0x03050b, roughness: .9, side: THREE.DoubleSide
+});
+const yellow = new THREE.MeshStandardMaterial({
+  color: 0xc69b43, metalness: .65, roughness: .38
+});
+const eyeMat = new THREE.MeshBasicMaterial({ color: 0xe5f7ff });
+
+function part(geo, mat, x, y, z, parent=player) {
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x,y,z);
+  parent.add(mesh);
+  return mesh;
+}
+
+// ----- Torso and armor -----
+part(new THREE.BoxGeometry(.88,1.02,.43), suit, 0,1.36,0);
+part(new THREE.BoxGeometry(.69,.69,.14), armor, 0,1.43,.245);
+
+// Shoulder armor
+part(new THREE.SphereGeometry(.27,14,10), armor, -.51,1.72,0);
+part(new THREE.SphereGeometry(.27,14,10), armor, .51,1.72,0);
+
+// Chest emblem
+const batShape = new THREE.Shape();
+batShape.moveTo(-.32,.07);
+batShape.lineTo(-.52,.22);
+batShape.lineTo(-.49,.02);
+batShape.lineTo(-.27,.10);
+batShape.lineTo(-.12,-.02);
+batShape.lineTo(0,.08);
+batShape.lineTo(.12,-.02);
+batShape.lineTo(.27,.10);
+batShape.lineTo(.49,.02);
+batShape.lineTo(.52,.22);
+batShape.lineTo(.32,.07);
+batShape.lineTo(.18,.16);
+batShape.lineTo(0,.04);
+batShape.lineTo(-.18,.16);
+batShape.closePath();
+
+const batMark = new THREE.Mesh(
+  new THREE.ShapeGeometry(batShape),
+  yellow
+);
+batMark.position.set(0,1.48,.326);
+player.add(batMark);
+
+// Chest armor plates
+part(new THREE.BoxGeometry(.13,.48,.035), armor, -.24,1.38,.32);
+part(new THREE.BoxGeometry(.13,.48,.035), armor, .24,1.38,.32);
+
+// ----- Utility belt -----
+part(new THREE.BoxGeometry(.91,.15,.49), yellow, 0,.91,0);
+
+for(let i=-2;i<=2;i++){
+  const pouch=part(
+    new THREE.BoxGeometry(.13,.16,.12),
+    armor,
+    i*.16,.91,.27
+  );
+}
+
+// ----- Cowl and head -----
+part(new THREE.SphereGeometry(.29,18,14), suit, 0,2.05,0);
+
+// Angular lower face / mask
+part(new THREE.BoxGeometry(.32,.22,.28), armor, 0,1.91,.12);
+
+// Tall pointed ears
+const earGeo = new THREE.ConeGeometry(.12,.52,5);
+const earL=part(earGeo,suit,-.19,2.42,0);
+const earR=part(earGeo,suit,.19,2.42,0);
+earL.rotation.z=.13;
+earR.rotation.z=-.13;
+
+// Bright white-blue eyes
+part(new THREE.BoxGeometry(.16,.055,.035),eyeMat,-.11,2.075,.267);
+part(new THREE.BoxGeometry(.16,.055,.035),eyeMat,.11,2.075,.267);
+
+// Brow ridge
+part(new THREE.BoxGeometry(.23,.055,.07), suit, -.11,2.13,.26);
+part(new THREE.BoxGeometry(.23,.055,.07), suit, .11,2.13,.26);
+
+// ----- Arms -----
+function limb(x, isArm=false) {
+  const pivot=new THREE.Group();
+  pivot.position.set(x,isArm?1.72:.88,0);
+  player.add(pivot);
+
+  if(isArm){
+    // Upper arm
+    part(new THREE.BoxGeometry(.29,.53,.32),suit,0,-.27,0,pivot);
+
+    // Forearm pivot for a separate gauntlet
+    const elbow=new THREE.Group();
+    elbow.position.set(0,-.53,0);
+    pivot.add(elbow);
+
+    part(new THREE.BoxGeometry(.27,.46,.3),armor,0,-.22,.015,elbow);
+
+    // Dark metallic gauntlet instead of bright yellow gloves
+    part(new THREE.BoxGeometry(.3,.18,.34),yellow,0,-.44,.035,elbow);
+
+    pivot.userData.elbow=elbow;
+  } else {
+    // Upper thigh
+    part(new THREE.BoxGeometry(.34,.53,.35),suit,0,-.27,0,pivot);
+
+    // Hinged knee and lower leg
+    const knee=new THREE.Group();
+    knee.position.set(0,-.53,0);
+    pivot.add(knee);
+
+    part(new THREE.BoxGeometry(.32,.52,.32),armor,0,-.26,0,knee);
+
+    // Heavy armored boot
+    part(new THREE.BoxGeometry(.37,.18,.53),suit,0,-.52,.105,knee);
+
+    // Knee armor
+    part(new THREE.BoxGeometry(.34,.15,.35),armor,0,-.06,.17,knee);
+
+    pivot.userData.knee=knee;
   }
-  part(new THREE.BoxGeometry(.78,.92,.42), suit, 0,1.35,0);
-  part(new THREE.BoxGeometry(.62,.62,.13), armor, 0,1.43,.235);
-  part(new THREE.SphereGeometry(.24,12,8), armor, -.48,1.68,0);
-  part(new THREE.SphereGeometry(.24,12,8), armor, .48,1.68,0);
-  part(new THREE.BoxGeometry(.82,.12,.48), yellow, 0,.91,0);
 
-  const batShape = new THREE.Shape();
-  batShape.moveTo(-.32,.07); batShape.lineTo(-.52,.22); batShape.lineTo(-.49,.02);
-  batShape.lineTo(-.27,.10); batShape.lineTo(-.12,-.02); batShape.lineTo(0,.08);
-  batShape.lineTo(.12,-.02); batShape.lineTo(.27,.10); batShape.lineTo(.49,.02);
-  batShape.lineTo(.52,.22); batShape.lineTo(.32,.07); batShape.lineTo(.18,.16);
-  batShape.lineTo(0,.04); batShape.lineTo(-.18,.16); batShape.closePath();
-  const batMark = new THREE.Mesh(new THREE.ShapeGeometry(batShape), yellow);
-  batMark.position.set(0,1.48,.31); player.add(batMark);
+  return pivot;
+}
 
-  part(new THREE.SphereGeometry(.29,16,12), suit, 0,2.02,0);
-  const earGeo = new THREE.ConeGeometry(.105,.43,5);
-  const earL=part(earGeo,suit,-.19,2.36,0); earL.rotation.z=.12;
-  const earR=part(earGeo,suit,.19,2.36,0); earR.rotation.z=-.12;
+const armL=limb(-.55,true);
+const armR=limb(.55,true);
+const legL=limb(-.2);
+const legR=limb(.2);
 
-  part(new THREE.BoxGeometry(.16,.055,.035),eyeMat,-.105,2.04,.255);
-  part(new THREE.BoxGeometry(.16,.055,.035),eyeMat,.105,2.04,.255);
+// ----- Large scalloped cape -----
+const cape = new THREE.Group();
+cape.position.set(0,1.85,-.34);
+player.add(cape);
 
-  function limb(x, isArm=false) {
-    const pivot=new THREE.Group(); pivot.position.set(x,isArm?1.68:.9,0); player.add(pivot);
-    part(new THREE.BoxGeometry(isArm?.25:.29,isArm?.78:.9,.3),suit,0,isArm?-.39:-.45,0,pivot);
-    if (isArm) part(new THREE.BoxGeometry(.29,.23,.34),yellow,0,-.69,.015,pivot);
-    else part(new THREE.BoxGeometry(.34,.17,.48),armor,0,-.91,.04,pivot);
-    return pivot;
-  }
-  const armL=limb(-.53,true), armR=limb(.53,true);
-  const legL=limb(-.19), legR=limb(.19);
+const capeShape=new THREE.Shape();
+capeShape.moveTo(-.32,.12);
+capeShape.lineTo(.32,.12);
+capeShape.lineTo(.61,-.42);
+capeShape.lineTo(.55,-1.05);
+capeShape.lineTo(.43,-1.32);
+capeShape.lineTo(.25,-1.17);
+capeShape.lineTo(.08,-1.42);
+capeShape.lineTo(-.08,-1.2);
+capeShape.lineTo(-.27,-1.4);
+capeShape.lineTo(-.46,-1.2);
+capeShape.lineTo(-.57,-.45);
+capeShape.closePath();
 
-  // Keep the cape anchored behind the shoulders, on the character's -Z side.
-  const cape = new THREE.Group(); cape.position.set(0,1.82,-.36); player.add(cape);
-  const capeShape=new THREE.Shape();
-  capeShape.moveTo(-.32,.12); capeShape.lineTo(.32,.12); capeShape.lineTo(.58,-.45);
-  capeShape.lineTo(.47,-1.28); capeShape.lineTo(.25,-1.15); capeShape.lineTo(.05,-1.34);
-  capeShape.lineTo(-.12,-1.15); capeShape.lineTo(-.34,-1.32); capeShape.lineTo(-.52,-.48); capeShape.closePath();
-  const capeMesh=new THREE.Mesh(new THREE.ShapeGeometry(capeShape),capeMat);
-  capeMesh.position.z=0; cape.add(capeMesh);
+const capeMesh=new THREE.Mesh(
+  new THREE.ShapeGeometry(capeShape,8),
+  capeMat
+);
+cape.add(capeMesh);
 
-  for (let i=-2;i<=2;i++) part(new THREE.BoxGeometry(.12,.12,.08),yellow,i*.14,.91,.25);
+// Cape shoulder attachment
+part(new THREE.BoxGeometry(.82,.12,.16),armor,0,1.82,-.27);
 
   const loadout = document.getElementById('loadout');
   const deployButton = document.getElementById('deploy');
@@ -538,6 +688,7 @@
   };
   let selectedGear = null;
   let patrolStarted = false;
+  let paused = false;
   const actionInfo = document.getElementById('actionInfo');
   let grappleState = null;
   let smokeUntil = 0;
@@ -610,6 +761,7 @@
 
   function openLoadout() {
     loadout.classList.remove('hidden');
+    paused = true;
     document.getElementById('hud').classList.add('menu-hidden');
     if (document.pointerLockElement) document.exitPointerLock();
     hint.textContent = 'Choose a primary gadget system.';
@@ -617,6 +769,7 @@
   }
   function closeLoadout() {
     loadout.classList.add('hidden');
+    paused = false;
     document.getElementById('hud').classList.remove('menu-hidden');
     patrolStarted = true;
     hint.textContent = 'WASD move · Space jump · E grapple · F shock · Q smoke · Tab gear';
@@ -727,7 +880,7 @@
   }
 
   function activateGadget() {
-    if(!patrolStarted || !selectedGear)return;
+    if(!patrolStarted || paused || !selectedGear)return;
     if(selectedGear==='grapple')fireGrapple();
     else if(selectedGear==='shock')useShock();
     else if(selectedGear==='smoke')useSmoke();
@@ -773,7 +926,8 @@
     for (const b of boxes) {
       const inside=x>b.x0+R*.35 && x<b.x1-R*.35 && z>b.z0+R*.35 && z<b.z1-R*.35;
       const crossedTop=previousY>=b.y1-.06 && feetY<=b.y1+.08;
-      if (inside && crossedTop) ground=Math.max(ground,b.y1);
+      const steppable = b.y1 <= 0.6 && feetY >= b.y1 - STEP;   // curbs and sidewalks
+      if (inside && (crossedTop || steppable)) ground=Math.max(ground,b.y1);
     }
     return ground;
   }
@@ -800,6 +954,7 @@
       camera.lookAt(27,8,30);
       return;
     }
+    if (paused) return;
 
     if (grappleState) {
       const g=grappleState; g.elapsed+=dt;
@@ -882,8 +1037,16 @@
       }
 
       // Negative X rotation pushes the cape backward instead of over the chest.
-      cape.rotation.x=-(.12+Math.min(.42,Math.hypot(vx,vz)*.045)+
-        (P.ground?0:.18)+Math.sin(performance.now()/300)*.025);
+      const runningSpeed = Math.hypot(vx,vz);
+
+cape.rotation.x = -(
+  .12 +
+  Math.min(.55,runningSpeed*.055) +
+  (P.ground ? 0 : .22) +
+  Math.sin(performance.now()/180)*.045
+);
+
+cape.rotation.z = Math.sin(stride*.5)*.035;
 
       const D=6.5, cp=Math.cos(pitch);
       const tx=P.x+Math.sin(yaw)*cp*D;
@@ -909,39 +1072,78 @@ if (patrolStarted && !grappleState) {
     legR.rotation.x = 0;
   }
 }
-        // ----- Batman arm animation (central update) -----
-    if (patrolStarted && !grappleState) {
-      const moving =
-        keys.KeyW || keys.KeyA || keys.KeyS || keys.KeyD;
+    
+// ----- Full Batman movement animation -----
+if (patrolStarted && !grappleState) {
+  const moving =
+    keys.KeyW || keys.KeyA || keys.KeyS || keys.KeyD;
 
-      const sprinting =
-        keys.ShiftLeft || keys.ShiftRight;
+  const sprinting =
+    keys.ShiftLeft || keys.ShiftRight;
 
-      if (moving && P.ground) {
-        // Larger swing so the movement is clearly visible.
-        const armMotion = Math.sin(stride) * (sprinting ? 1.0 : 0.8);
+  if (moving && P.ground) {
+    const intensity = sprinting ? 1.0 : 0.72;
+    const cycle = stride;
 
-        armL.rotation.x = -armMotion;
-        armR.rotation.x = armMotion;
+    // Opposing leg swings
+    const leftSwing = Math.sin(cycle) * intensity;
+    const rightSwing = Math.sin(cycle + Math.PI) * intensity;
 
-        armL.rotation.z = -0.08;
-        armR.rotation.z = 0.08;
-      } else if (!P.ground) {
-        // Arms lift while jumping or falling.
-        armL.rotation.x = -0.65;
-        armR.rotation.x = -0.65;
+    legL.rotation.x = leftSwing;
+    legR.rotation.x = rightSwing;
 
-        armL.rotation.z = -0.12;
-        armR.rotation.z = 0.12;
-      } else {
-        // Return arms to their relaxed position when standing.
-        armL.rotation.x = 0;
-        armR.rotation.x = 0;
+    // Bend the knees as each leg moves backward
+    legL.userData.knee.rotation.x =
+      Math.max(0, -leftSwing) * (sprinting ? 1.0 : .65);
 
-        armL.rotation.z = 0;
-        armR.rotation.z = 0;
-      }
-    }
+    legR.userData.knee.rotation.x =
+      Math.max(0, -rightSwing) * (sprinting ? 1.0 : .65);
+
+    // Arms swing opposite to the legs
+    armL.rotation.x = -leftSwing * .9;
+    armR.rotation.x = -rightSwing * .9;
+
+    // Slight elbow bend while sprinting
+    armL.userData.elbow.rotation.x = sprinting ? -.45 : -.2;
+    armR.userData.elbow.rotation.x = sprinting ? -.45 : -.2;
+
+    // Slight outward arm movement
+    armL.rotation.z = -.10;
+    armR.rotation.z = .10;
+
+  } else if (!P.ground) {
+    // Jumping / falling pose
+    legL.rotation.x = -.25;
+    legR.rotation.x = .35;
+
+    legL.userData.knee.rotation.x = .45;
+    legR.userData.knee.rotation.x = .2;
+
+    armL.rotation.x = -.65;
+    armR.rotation.x = -.65;
+
+    armL.userData.elbow.rotation.x = -.35;
+    armR.userData.elbow.rotation.x = -.35;
+
+  } else {
+    // Standing pose
+    legL.rotation.x = 0;
+    legR.rotation.x = 0;
+
+    legL.userData.knee.rotation.x = 0;
+    legR.userData.knee.rotation.x = 0;
+
+    armL.rotation.x = 0;
+    armR.rotation.x = 0;
+
+    armL.rotation.z = 0;
+    armR.rotation.z = 0;
+
+    armL.userData.elbow.rotation.x = 0;
+    armR.userData.elbow.rotation.x = 0;
+  }
+}
+      
     if(shockRings.some(r=>r.visible)){
       const remain=Math.max(0,(shockUntil-performance.now())/950);
       shockRings.forEach((ring,i)=>{
