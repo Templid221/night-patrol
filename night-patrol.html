@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Night Patrol (prototype)</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#060912;font-family:system-ui,sans-serif}
+canvas{display:block}
+#hud{position:fixed;left:14px;top:12px;color:#e9e2c8;font-size:13px;line-height:1.55;text-shadow:0 1px 3px #000;pointer-events:none}
+#hud b{color:#d4af37;font-size:15px;letter-spacing:.1em}
+#hint{position:fixed;left:0;right:0;bottom:16px;text-align:center;color:#9fb3c8;font-size:13px;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="hud"><b>NIGHT PATROL</b> prototype v0.1<br>WASD move, Shift sprint, Space jump<br>Mouse (click to capture) or arrow keys to look<br><span id="info"></span></div>
+<div id="hint">Click the screen to capture the mouse. Esc releases it.</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ---- Scene, camera, renderer ------------------------------------------------
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0e1c);
+scene.fog = new THREE.FogExp2(0x0a0e1c, 0.006);
+const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 700);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
+});
+
+// ---- Night lighting, stars, moon ----------------------------------------------
+scene.add(new THREE.HemisphereLight(0x5b6c9a, 0x151a2c, 0.7));
+const moonLight = new THREE.DirectionalLight(0x9db7ff, 0.6);
+moonLight.position.set(-80, 120, 60); scene.add(moonLight);
+[[27, 27], [-27, 27], [27, -27]].forEach(([x, z]) => {      // a few warm street lamps
+  const l = new THREE.PointLight(0xffc766, 0.9, 60); l.position.set(x, 7, z); scene.add(l);
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffd98a }));
+  bulb.position.set(x, 7, z); scene.add(bulb);
+});
+const starPts = [];
+for (let i = 0; i < 700; i++) {
+  const a = Math.random() * 6.283, e = 0.15 + Math.random() * 1.3, r = 500;
+  starPts.push(Math.cos(a) * Math.cos(e) * r, Math.sin(e) * r, Math.sin(a) * Math.cos(e) * r);
+}
+const starGeo = new THREE.BufferGeometry();
+starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPts, 3));
+scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false })));
+const moon = new THREE.Mesh(new THREE.SphereGeometry(16, 24, 16), new THREE.MeshBasicMaterial({ color: 0xe8efff, fog: false }));
+moon.position.set(-260, 300, -320); scene.add(moon);
+
+// ---- Art deco city: stepped towers with gold trim, lit windows, teal neon bands ------
+function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const rand = mulberry32(7);
+
+function windowTexture() {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 128;
+  const g = c.getContext('2d'); g.fillStyle = '#10162a'; g.fillRect(0, 0, 64, 128);
+  for (let y = 4; y < 128; y += 12) for (let x = 4; x < 64; x += 12) {
+    g.fillStyle = Math.random() < 0.45 ? (Math.random() < 0.8 ? '#ffcf70' : '#7ff3e4') : '#1b2442';
+    g.fillRect(x, y, 6, 8);
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.NearestFilter; return t;
+}
+const WTEX = windowTexture();
+const gold = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.8, roughness: 0.35, emissive: 0x4a3a08 });
+const teal = new THREE.MeshStandardMaterial({ color: 0x3ad6c4, emissive: 0x3ad6c4, emissiveIntensity: 1.2 });
+const roof = new THREE.MeshStandardMaterial({ color: 0x151b30, roughness: 0.9 });
+const boxes = [];   // solid boxes the player collides with and can stand on
+
+function addBox(cx, cz, w, d, y0, h, mats) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mats);
+  m.position.set(cx, y0 + h / 2, cz); scene.add(m);
+  boxes.push({ x0: cx - w / 2, x1: cx + w / 2, z0: cz - d / 2, z1: cz + d / 2, y0, y1: y0 + h });
+}
+function tier(cx, cz, size, y0, h) {
+  const t = WTEX.clone(); t.needsUpdate = true; t.repeat.set(Math.max(1, size / 5), Math.max(1, h / 10));
+  const side = new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0.9, color: 0x7f89b0, roughness: 0.85 });
+  addBox(cx, cz, size, size, y0, h, [side, side, roof, roof, side, side]);
+  const trim = new THREE.Mesh(new THREE.BoxGeometry(size + 0.6, 0.5, size + 0.6), gold);
+  trim.position.set(cx, y0 + h, cz); scene.add(trim);
+  return y0 + h;
+}
+function tower(cx, cz, size) {
+  let y = 0; const n = 2 + Math.floor(rand() * 3);
+  for (let i = 0; i < n; i++) {
+    y = tier(cx, cz, size, y, 8 + rand() * (i ? 18 : 10));
+    if (i === 1) { const band = new THREE.Mesh(new THREE.BoxGeometry(size + 0.8, 0.35, size + 0.8), teal); band.position.set(cx, y - 1.5, cz); scene.add(band); }
+    size -= Math.max(3, size * 0.2);
+  }
+  const spire = new THREE.Mesh(new THREE.ConeGeometry(Math.max(1, size * 0.25), 10 + rand() * 10, 4), gold);
+  spire.position.set(cx, y + 6, cz); spire.rotation.y = Math.PI / 4; scene.add(spire);
+}
+const road = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshStandardMaterial({ color: 0x0c1020, roughness: 1 }));
+road.rotation.x = -Math.PI / 2; scene.add(road);
+const slabMat = new THREE.MeshStandardMaterial({ color: 0x232a44, roughness: 0.9 });
+for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
+  const cx = i * 54, cz = j * 54;
+  addBox(cx, cz, 42, 42, 0, 0.4, slabMat);                       // sidewalk slab
+  if (rand() < 0.5) [[-10, -10], [10, -10], [-10, 10], [10, 10]].forEach(([dx, dz]) => tower(cx + dx, cz + dz, 16));
+  else tower(cx, cz, 34);
+}
+
+// ---- Player character (simple primitives; a placeholder for a real model later) ------
+const player = new THREE.Group(); scene.add(player);
+const suit = new THREE.MeshStandardMaterial({ color: 0x1c2233, roughness: 0.6, metalness: 0.3 });
+function part(geo, mat, x, y, z, parent) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); (parent || player).add(m); return m; }
+part(new THREE.BoxGeometry(0.7, 0.9, 0.4), suit, 0, 1.35, 0);
+part(new THREE.BoxGeometry(0.3, 0.3, 0.05), gold, 0, 1.4, 0.22);
+part(new THREE.BoxGeometry(0.44, 0.44, 0.44), suit, 0, 2.0, 0);
+part(new THREE.BoxGeometry(0.34, 0.08, 0.05), teal, 0, 2.02, 0.23);
+function limb(x) { const p = new THREE.Group(); p.position.set(x, 0.9, 0); player.add(p); part(new THREE.BoxGeometry(0.28, 0.9, 0.3), suit, 0, -0.45, 0, p); return p; }
+const legL = limb(-0.18), legR = limb(0.18);
+const cape = new THREE.Group(); cape.position.set(0, 1.78, -0.22); player.add(cape);
+part(new THREE.BoxGeometry(0.8, 1.3, 0.05), new THREE.MeshStandardMaterial({ color: 0x0e1220, roughness: 1 }), 0, -0.65, 0, cape);
+
+// ---- Input ------------------------------------------------------------------
+const keys = {};
+addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Space') e.preventDefault(); });
+addEventListener('keyup', e => { keys[e.code] = false; });
+renderer.domElement.addEventListener('click', () => renderer.domElement.requestPointerLock && renderer.domElement.requestPointerLock());
+addEventListener('mousemove', e => {
+  if (document.pointerLockElement !== renderer.domElement) return;
+  yaw -= e.movementX * 0.0025; pitch = Math.min(1.2, Math.max(-0.2, pitch + e.movementY * 0.0025));
+});
+
+// ---- Movement, collision, camera --------------------------------------------------
+const P = { x: 27, y: 0, z: 30, vy: 0, ground: true };
+const R = 0.4, STEP = 0.5;          // player radius; height the player can step or mantle up
+let yaw = 0, pitch = 0.3, stride = 0;
+
+function groundAt(x, z, feetY) {
+  let g = 0;
+  for (const b of boxes) if (x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && feetY >= b.y1 - STEP) g = Math.max(g, b.y1);
+  return g;
+}
+function collide() {
+  for (const b of boxes) {
+    if (P.y >= b.y1 - STEP || P.y + 1.9 <= b.y0) continue;       // above it (can stand) or below it
+    if (P.x + R > b.x0 && P.x - R < b.x1 && P.z + R > b.z0 && P.z - R < b.z1) {
+      const ox = Math.min(P.x + R - b.x0, b.x1 - (P.x - R)), oz = Math.min(P.z + R - b.z0, b.z1 - (P.z - R));
+      if (ox < oz) P.x += P.x < (b.x0 + b.x1) / 2 ? -ox : ox; else P.z += P.z < (b.z0 + b.z1) / 2 ? -oz : oz;
+    }
+  }
+}
+function update(dt) {
+  if (keys.ArrowLeft) yaw += 1.8 * dt; if (keys.ArrowRight) yaw -= 1.8 * dt;
+  if (keys.ArrowUp) pitch = Math.max(-0.2, pitch - 1.2 * dt); if (keys.ArrowDown) pitch = Math.min(1.2, pitch + 1.2 * dt);
+  const ix = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0), iz = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
+  const sp = keys.ShiftLeft || keys.ShiftRight ? 10 : 6;
+  let vx = 0, vz = 0;
+  if (ix || iz) {
+    const len = Math.hypot(ix, iz), fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    vx = (fx * iz + rx * ix) / len * sp; vz = (fz * iz + rz * ix) / len * sp;
+  }
+  P.x += vx * dt; P.z += vz * dt; collide();
+  if (keys.Space && P.ground) { P.vy = 9.5; P.ground = false; }
+  P.vy -= 28 * dt; P.y += P.vy * dt;
+  const g = groundAt(P.x, P.z, P.y);
+  if (P.y <= g) { P.y = g; P.vy = 0; P.ground = true; } else P.ground = false;
+
+  player.position.set(P.x, P.y, P.z);
+  const moving = vx || vz;
+  if (moving) {
+    let d = Math.atan2(vx, vz) - player.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
+    player.rotation.y += d * Math.min(1, 12 * dt); stride += dt * sp * 1.1;
+  }
+  const swing = moving && P.ground ? Math.sin(stride) * 0.7 : 0;
+  legL.rotation.x = swing; legR.rotation.x = -swing;
+  cape.rotation.x = 0.15 + Math.min(0.9, Math.hypot(vx, vz) * 0.08) + (P.ground ? 0 : 0.3) + Math.sin(performance.now() / 300) * 0.03;
+
+  const D = 6.5, cp = Math.cos(pitch);
+  const tx = P.x + Math.sin(yaw) * cp * D, ty = P.y + 1.8 + Math.sin(pitch) * D, tz = P.z + Math.cos(yaw) * cp * D;
+  camera.position.lerp(new THREE.Vector3(tx, ty, tz), 1 - Math.exp(-12 * dt));
+  camera.lookAt(P.x, P.y + 1.6, P.z);
+  document.getElementById('info').textContent = 'height ' + P.y.toFixed(1) + ' m';
+}
+
+let last = performance.now();
+function loop(now) {
+  update(Math.min(0.05, (now - last) / 1000)); last = now;
+  renderer.render(scene, camera); requestAnimationFrame(loop);
+}
+camera.position.set(27, 4, 37);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
