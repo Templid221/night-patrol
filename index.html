@@ -251,6 +251,17 @@
     roughness: 0.28, metalness: 0.25
   });
   const boxes = [];
+    // Collision boundaries for decorative gold building pieces.
+  function addGoldCollider(cx, cz, w, d, y0, h) {
+    boxes.push({
+      x0: cx - w / 2,
+      x1: cx + w / 2,
+      z0: cz - d / 2,
+      z1: cz + d / 2,
+      y0,
+      y1: y0 + h
+    });
+  }
 
   function addBox(cx, cz, w, d, y0, h, material) {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
@@ -353,8 +364,14 @@
     const cornice = new THREE.Mesh(
       new THREE.BoxGeometry(size+0.65, 0.42, size+0.65), gold
     );
-    cornice.position.set(cx, y0+h, cz);
+        cornice.position.set(cx, y0+h, cz);
     scene.add(cornice);
+
+    addGoldCollider(
+      cx, cz,
+      size + 0.65, size + 0.65,
+      y0 + h - 0.21, 0.42
+    );
 
     const ledge = new THREE.Mesh(
       new THREE.BoxGeometry(size+0.28, 0.16, size+0.28),
@@ -381,20 +398,50 @@
       size -= Math.max(2.4, size*.19);
     }
     const crownW = Math.max(2.2, size*.8);
-    const crown = new THREE.Mesh(new THREE.BoxGeometry(crownW, 1.1, crownW), gold);
-    crown.position.set(cx, y+.55, cz); scene.add(crown);
+        const crown = new THREE.Mesh(
+      new THREE.BoxGeometry(crownW, 1.1, crownW), gold
+    );
+    crown.position.set(cx, y + .55, cz);
+    scene.add(crown);
+
+    addGoldCollider(
+      cx, cz,
+      crownW, crownW,
+      y, 1.1
+    );
     for (let fin=0; fin<4; fin++) {
       const angle=fin*Math.PI/2;
       const rib=new THREE.Mesh(new THREE.BoxGeometry(.28, 4+rand()*5, .28), gold);
-      rib.position.set(cx+Math.cos(angle)*Math.max(1,size*.3), y+2.5, cz+Math.sin(angle)*Math.max(1,size*.3));
+            const ribX = cx + Math.cos(angle) * Math.max(1, size * .3);
+      const ribZ = cz + Math.sin(angle) * Math.max(1, size * .3);
+      const ribHeight = rib.geometry.parameters.height;
+
+      rib.position.set(ribX, y + 2.5, ribZ);
       scene.add(rib);
+
+      addGoldCollider(
+        ribX, ribZ,
+        .28, .28,
+        y + 2.5 - ribHeight / 2,
+        ribHeight
+      );
     }
     const spire = new THREE.Mesh(
       new THREE.ConeGeometry(Math.max(1,size*.25), 10+rand()*10, 4), gold
     );
-    spire.position.set(cx, y+6, cz);
-    spire.rotation.y = Math.PI/4;
+        const spireHeight = spire.geometry.parameters.height;
+
+    spire.position.set(cx, y + 6, cz);
+    spire.rotation.y = Math.PI / 4;
     scene.add(spire);
+
+    addGoldCollider(
+      cx, cz,
+      Math.max(1, size * .5),
+      Math.max(1, size * .5),
+      y + 6 - spireHeight / 2,
+      spireHeight
+    );
   }
 
   const road = new THREE.Mesh(
@@ -768,6 +815,11 @@
       } else {
         P.x=nextX;P.y=nextY;P.z=nextZ;
         player.position.set(P.x,P.y,P.z);
+                // Raise both arms while Batman is being pulled by the grapple.
+        armL.rotation.x = -1.0;
+        armR.rotation.x = -1.0;
+        armL.rotation.z = -.18;
+        armR.rotation.z = .18;
         positionCable({x:P.x,y:P.y+1.45,z:P.z},{x:g.target.x,y:g.target.y+1,z:g.target.z});
         const D=6.5, cp=Math.cos(pitch);
         gameplayCameraTarget.set(P.x+Math.sin(yaw)*cp*D,P.y+1.8+Math.sin(pitch)*D,P.z+Math.cos(yaw)*cp*D);
@@ -829,10 +881,6 @@
         stride+=dt*speed*1.1;
       }
 
-      const swing=moving&&P.ground?Math.sin(stride)*.7:0;
-      legL.rotation.x=swing;
-      legR.rotation.x=-swing;
-
       // Negative X rotation pushes the cape backward instead of over the chest.
       cape.rotation.x=-(.12+Math.min(.42,Math.hypot(vx,vz)*.045)+
         (P.ground?0:.18)+Math.sin(performance.now()/300)*.025);
@@ -847,7 +895,53 @@
 
       info.textContent='height '+P.y.toFixed(1)+' m';
     }
+    // ----- Batman leg animation -----
+if (patrolStarted && !grappleState) {
+  const moving =
+    keys.KeyW || keys.KeyA || keys.KeyS || keys.KeyD;
 
+  if (moving && P.ground) {
+    const legMotion = Math.sin(stride) * 0.7;
+    legL.rotation.x = legMotion;
+    legR.rotation.x = -legMotion;
+  } else {
+    legL.rotation.x = 0;
+    legR.rotation.x = 0;
+  }
+}
+        // ----- Batman arm animation (central update) -----
+    if (patrolStarted && !grappleState) {
+      const moving =
+        keys.KeyW || keys.KeyA || keys.KeyS || keys.KeyD;
+
+      const sprinting =
+        keys.ShiftLeft || keys.ShiftRight;
+
+      if (moving && P.ground) {
+        // Larger swing so the movement is clearly visible.
+        const armMotion = Math.sin(stride) * (sprinting ? 1.0 : 0.8);
+
+        armL.rotation.x = -armMotion;
+        armR.rotation.x = armMotion;
+
+        armL.rotation.z = -0.08;
+        armR.rotation.z = 0.08;
+      } else if (!P.ground) {
+        // Arms lift while jumping or falling.
+        armL.rotation.x = -0.65;
+        armR.rotation.x = -0.65;
+
+        armL.rotation.z = -0.12;
+        armR.rotation.z = 0.12;
+      } else {
+        // Return arms to their relaxed position when standing.
+        armL.rotation.x = 0;
+        armR.rotation.x = 0;
+
+        armL.rotation.z = 0;
+        armR.rotation.z = 0;
+      }
+    }
     if(shockRings.some(r=>r.visible)){
       const remain=Math.max(0,(shockUntil-performance.now())/950);
       shockRings.forEach((ring,i)=>{
