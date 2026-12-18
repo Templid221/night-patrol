@@ -57,6 +57,9 @@ const grappleBadge = document.getElementById('grappleBadge');
 const loadoutOverlay = document.getElementById('loadoutOverlay');
 const selectionStatus = document.getElementById('selectionStatus');
 const deployBtn = document.getElementById('deployBtn');
+const creditsBtn = document.getElementById('creditsBtn');
+const creditsModal = document.getElementById('creditsModal');
+const closeCreditsBtn = document.getElementById('closeCreditsBtn');
 const cards = Array.from(document.querySelectorAll('.card'));
 
 const gearNames = {
@@ -64,6 +67,23 @@ const gearNames = {
   shock: 'Shock Gauntlets [F]',
   smoke: 'Smoke Pellet [Q]'
 };
+
+function openCredits() {
+  creditsModal.classList.remove('hidden');
+}
+
+function closeCredits() {
+  creditsModal.classList.add('hidden');
+}
+
+creditsBtn.addEventListener('click', openCredits);
+closeCreditsBtn.addEventListener('click', closeCredits);
+
+creditsModal.addEventListener('click', (e) => {
+  if (e.target === creditsModal) {
+    closeCredits();
+  }
+});
 
 function updateLoadoutUI() {
   cards.forEach((card) => {
@@ -100,6 +120,7 @@ function openMenu() {
 
 function closeMenuAndLock() {
   if (!selectedGear) return;
+  closeCredits();
   loadoutOverlay.classList.add('hidden');
   reticle.classList.remove('hidden');
   hud.classList.remove('menu-open');
@@ -123,8 +144,17 @@ window.addEventListener('mousemove', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && !creditsModal.classList.contains('hidden')) {
+    e.preventDefault();
+    closeCredits();
+    return;
+  }
   if (e.code === 'Tab') {
     e.preventDefault();
+    if (!creditsModal.classList.contains('hidden')) {
+      closeCredits();
+      return;
+    }
     if (deployed) openMenu();
     else if (selectedGear) closeMenuAndLock();
     return;
@@ -161,12 +191,11 @@ function findGrappleDestination() {
   const dir = new THREE.Vector3();
   camera.getWorldDirection(dir);
 
-  // Check if aiming near a rooftop gargoyle perch first
   for (let p = 0; p < roofPerches.length; p++) {
     const perch = roofPerches[p];
     const toPerch = new THREE.Vector3().subVectors(perch, origin);
     const dist = toPerch.length();
-    if (dist > 3 && dist < 125) {
+    if (dist > 3 && dist < 135) {
       toPerch.normalize();
       if (dir.dot(toPerch) > 0.965) {
         return perch.clone().add(new THREE.Vector3(0, 0.8, 0));
@@ -174,8 +203,7 @@ function findGrappleDestination() {
     }
   }
 
-  // Otherwise raycast against building colliders and snap to rooftop surface
-  const maxDist = 115;
+  const maxDist = 130;
   const step = 0.75;
   const probe = new THREE.Vector3();
 
@@ -215,7 +243,6 @@ function triggerShock() {
     playerVel.y = -24;
   }
 
-  // Stun nearby street patrols within 11 units
   for (let i = 0; i < patrols.length; i++) {
     const guard = patrols[i];
     if (guard.mesh.position.distanceTo(playerPos) < 11) {
@@ -452,7 +479,8 @@ function updateSimulation(dt) {
     speed: horizSpeed,
     grounded,
     gliding,
-    time: clock.elapsedTime
+    time: clock.elapsedTime,
+    dt
   });
 
   const pivot = new THREE.Vector3(playerPos.x, playerPos.y + 1.85, playerPos.z);
