@@ -8,7 +8,6 @@ function createSeededRandom(seed) {
   };
 }
 
-// Procedural night-sky reflection cubemap so glass towers reflect the city lights & moon
 function createGothamEnvMap() {
   const faces = [];
   for (let f = 0; f < 6; f++) {
@@ -19,15 +18,12 @@ function createGothamEnvMap() {
 
     const grad = ctx.createLinearGradient(0, 0, 0, 128);
     if (f === 2) {
-      // Top sky
       grad.addColorStop(0, '#091126');
       grad.addColorStop(1, '#142447');
     } else if (f === 3) {
-      // Bottom street bounce
       grad.addColorStop(0, '#1c1815');
       grad.addColorStop(1, '#080a12');
     } else {
-      // Horizon skyline glow
       grad.addColorStop(0, '#0b152e');
       grad.addColorStop(0.52, '#1c355e');
       grad.addColorStop(0.68, '#38e8ff');
@@ -37,7 +33,6 @@ function createGothamEnvMap() {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 128, 128);
 
-    // Horizon city light speckles
     if (f !== 2 && f !== 3) {
       for (let i = 0; i < 90; i++) {
         ctx.fillStyle = i % 3 === 0 ? 'rgba(56,232,255,0.75)' : 'rgba(255,210,125,0.75)';
@@ -62,7 +57,6 @@ function createFacadeTextures(rand) {
   roughCanvas.height = 512;
   const rCtx = roughCanvas.getContext('2d');
 
-  // Dark stone mullions (high roughness = 220)
   ctx.fillStyle = '#121826';
   ctx.fillRect(0, 0, 256, 512);
   rCtx.fillStyle = 'rgb(215, 215, 215)';
@@ -83,7 +77,6 @@ function createFacadeTextures(rand) {
       const wh = cellH - 6;
       const roll = rand();
 
-      // Mirror-smooth glass panes (low roughness = 18)
       rCtx.fillStyle = 'rgb(18, 18, 18)';
       rCtx.fillRect(wx, wy, ww, wh);
 
@@ -98,7 +91,6 @@ function createFacadeTextures(rand) {
       }
       ctx.fillRect(wx, wy, ww, wh);
 
-      // Subtle diagonal glass reflection streak
       ctx.fillStyle = 'rgba(180, 235, 255, 0.14)';
       ctx.fillRect(wx + 2, wy + 2, ww * 0.35, wh - 4);
     }
@@ -136,7 +128,6 @@ export function buildGothamCity(scene) {
   cityBounceLight.position.set(160, 80, -130);
   scene.add(cityBounceLight);
 
-  // Expanded Gotham ground (1600 x 1600)
   const streetMat = new THREE.MeshStandardMaterial({
     color: 0x0f131f,
     roughness: 0.32,
@@ -207,7 +198,6 @@ export function buildGothamCity(scene) {
     metalness: 0.55
   });
 
-  // Zero-Z-fighting solid building tier with separated roof cap & cornice trim
   function addSolidBox(cx, cz, w, d, y0, h, mat, addRoofCap = false) {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     mesh.position.set(cx, y0 + h / 2, cz);
@@ -216,7 +206,6 @@ export function buildGothamCity(scene) {
     let topY = y0 + h;
 
     if (addRoofCap) {
-      // Cornice collar sits strictly below topY so it never shares the top face
       const collarH = 0.55;
       const collar = new THREE.Mesh(
         new THREE.BoxGeometry(w + 0.65, collarH, d + 0.65),
@@ -225,7 +214,6 @@ export function buildGothamCity(scene) {
       collar.position.set(cx, topY - collarH / 2 - 0.05, cz);
       scene.add(collar);
 
-      // Dedicated solid roof deck slab sitting cleanly ON TOP of the tower
       const deckH = 0.22;
       const deck = new THREE.Mesh(
         new THREE.BoxGeometry(w - 0.15, deckH, d - 0.15),
@@ -260,13 +248,11 @@ export function buildGothamCity(scene) {
     roofPerches.push(new THREE.Vector3(cx, roofY + 1.6, cz));
   }
 
-  // Central Wayne / Gotham Clock Tower (Tall landmark)
   let ctY = addSolidBox(0, 0, 28, 28, 0, 34, gothicStoneMat, true);
   ctY = addSolidBox(0, 0, 22, 22, ctY, 28, glassTowerMat, true);
   ctY = addSolidBox(0, 0, 15, 15, ctY, 22, goldAccentMat, true);
   addRooftopGargoyle(0, 8, ctY);
 
-  // Expanded 11x11 Gotham District (-5 to +5) with wide height variation
   const blockSpacing = 58;
   for (let gx = -5; gx <= 5; gx++) {
     for (let gz = -5; gz <= 5; gz++) {
@@ -274,10 +260,8 @@ export function buildGothamCity(scene) {
       const cx = gx * blockSpacing;
       const cz = gz * blockSpacing;
 
-      // Sidewalk base
       let currentY = addSolidBox(cx, cz, 42, 42, 0, 0.42, trimMat, false);
 
-      // Height archetypes: 0 = low warehouse/brownstone, 1 = mid-rise, 2 = supertall skyscraper
       const archetypeRoll = rand();
       const isGlass = rand() > 0.38;
       const buildingMat = isGlass ? glassTowerMat : gothicStoneMat;
@@ -286,17 +270,14 @@ export function buildGothamCity(scene) {
       let baseMinH;
       let baseRangeH;
       if (archetypeRoll < 0.28) {
-        // Low-rise Gotham block (16m - 34m)
         tiers = 1 + Math.floor(rand() * 2);
         baseMinH = 14;
         baseRangeH = 14;
       } else if (archetypeRoll < 0.72) {
-        // Mid-rise tower (42m - 88m)
         tiers = 2 + Math.floor(rand() * 2);
         baseMinH = 22;
         baseRangeH = 24;
       } else {
-        // Supertall Gotham skyscraper (95m - 165m)
         tiers = 3 + Math.floor(rand() * 2);
         baseMinH = 30;
         baseRangeH = 32;
@@ -312,7 +293,6 @@ export function buildGothamCity(scene) {
         depth = Math.max(9, depth - (4 + Math.floor(rand() * 3)));
       }
 
-      // Penthouse / spire crown
       const crownY = addSolidBox(
         cx,
         cz,
@@ -327,7 +307,6 @@ export function buildGothamCity(scene) {
     }
   }
 
-  // Street patrol guards across expanded avenues
   const patrols = [];
   const guardBodyMat = new THREE.MeshStandardMaterial({ color: 0x394359, roughness: 0.6 });
   const guardVisorMat = new THREE.MeshBasicMaterial({ color: 0xff5a5f });
@@ -358,7 +337,6 @@ export function buildGothamCity(scene) {
     });
   }
 
-  // Moving Gotham traffic across expanded avenues
   const cars = [];
   const carBodyMat = new THREE.MeshStandardMaterial({
     color: 0x161e2e,
