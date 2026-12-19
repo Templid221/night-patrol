@@ -1,0 +1,71 @@
+// batmanRig.js
+// batman.glb is a single static mesh. This gives it a skeleton at load time, with smooth "skin weights"
+// worked out from each vertex's distance to the arm, leg, torso and head bones, so the limbs can move
+// and the skin and cape bend with them instead of tearing.
+// Coordinates are in the model's own units (about 2.24 tall, feet at y = 0, front is +z).
+
+const SEGMENTS = [
+  { b: 0, a: [0, 0.92, 0], c: [0, 1.2, 0] },              // hips
+  { b: 1, a: [0, 1.2, 0], c: [0, 1.72, 0] },              // chest
+  { b: 2, a: [0, 1.78, 0.02], c: [0, 2.2, 0.02] },        // head
+  { b: 3, a: [0.42, 1.75, 0], c: [0.68, 1.5, 0.08] },     // upper arm  (+x)
+  { b: 4, a: [-0.42, 1.75, 0], c: [-0.68, 1.5, 0.08] },   // upper arm  (-x)
+  { b: 5, a: [0.68, 1.5, 0.08], c: [0.95, 1.27, 0.15] },  // forearm    (+x)
+  { b: 6, a: [-0.68, 1.5, 0.08], c: [-0.95, 1.27, 0.15] },// forearm    (-x)
+  { b: 7, a: [0.14, 0.98, 0], c: [0.14, 0.52, 0.03] },    // thigh      (+x)
+  { b: 8, a: [-0.14, 0.98, 0], c: [-0.14, 0.52, 0.03] },  // thigh      (-x)
+  { b: 9, a: [0.14, 0.52, 0.03], c: [0.14, 0, 0.05] },    // shin       (+x)
+  { b: 10, a: [-0.14, 0.52, 0.03], c: [-0.14, 0, 0.05] }  // shin       (-x)
+];
+const ARM_BONES = [3, 4, 5, 6], LEG_BONES = [7, 8, 9, 10];
+
+function distToSegment(px, py, pz, a, c) {
+  const abx = c[0] - a[0], aby = c[1] - a[1], abz = c[2] - a[2];
+  const t = Math.max(0, Math.min(1, ((px - a[0]) * abx + (py - a[1]) * aby + (pz - a[2]) * abz) / (abx * abx + aby * aby + abz * abz)));
+  return Math.hypot(px - (a[0] + abx * t), py - (a[1] + aby * t), pz - (a[2] + abz * t));
+}
+
+export function computeSkinData(pos) {
+  const n = pos.length / 3;
+  const skinIndex = new Uint16Array(n * 4), skinWeight = new Float32Array(n * 4);
+  for (let v = 0; v < n; v++) {
+    const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
+    const isCape = z < -0.28;                                   // the cape sheet hangs behind the body
+    const ws = SEGMENTS.map((s) => {
+      const d = distToSegment(x, y, z, s.a, s.c);
+      let w = 1 / Math.pow(d + 0.035, 3);
+      if (isCape) {
+        if (LEG_BONES.includes(s.b) || s.b === 2) w = 0;        // the cape never follows the legs or head
+        else if (ARM_BONES.includes(s.b)) w *= Math.pow(Math.max(0, 1 - d / 0.4), 2);   // only the part near an arm follows it
+      }
+      return { b: s.b, w };
+    }).sort((p, q) => q.w - p.w).slice(0, 4);
+    const total = ws.reduce((sum, e) => sum + e.w, 0) || 1;
+    ws.forEach((e, k) => { skinIndex[v * 4 + k] = e.b; skinWeight[v * 4 + k] = e.w / total; });
+  }
+  return { skinIndex, skinWeight };
+}
+
+export function buildRiggedBatman(geometry, material) {
+  const { skinIndex, skinWeight } = computeSkinData(geometry.attributes.position.array);
+  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndex, 4));
+  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeight, 4));
+  const bone = (name, x, y, z, parent) => { const b = new THREE.Bone(); b.name = name; b.position.set(x, y, z); if (parent) parent.add(b); return b; };
+  const hips = bone('hips', 0, 1.0, 0);
+  const chest = bone('chest', 0, 0.2, 0, hips);
+  const head = bone('head', 0, 0.58, 0.02, chest);
+  const uaP = bone('upperArm+', 0.42, 0.55, 0, chest), uaN = bone('upperArm-', -0.42, 0.55, 0, chest);
+  const faP = bone('forearm+', 0.26, -0.25, 0.08, uaP), faN = bone('forearm-', -0.26, -0.25, 0.08, uaN);
+  const thP = bone('thigh+', 0.14, -0.02, 0, hips), thN = bone('thigh-', -0.14, -0.02, 0, hips);
+  const shP = bone('shin+', 0, -0.46, 0.03, thP), shN = bone('shin-', 0, -0.46, 0.03, thN);
+  const list = [hips, chest, head, uaP, uaN, faP, faN, thP, thN, shP, shN];
+  const mat = material.clone();
+  mat.skinning = true;
+  mat.side = THREE.DoubleSide;
+  const mesh = new THREE.SkinnedMesh(geometry, mat);
+  mesh.add(hips);
+  mesh.updateMatrixWorld(true);
+  mesh.bind(new THREE.Skeleton(list));
+  mesh.frustumCulled = false;
+  return { mesh, bones: { hips, chest, head, uaP, uaN, faP, faN, thP, thN, shP, shN } };
+}
