@@ -1,6 +1,6 @@
 :root {
   --bg-void: #060813;
-  --panel-bg: rgba(10, 15, 29, 0.88);
+  --panel-bg: rgba(10, 15, 29, 0.86);
   --panel-border: rgba(148, 176, 214, 0.22);
   --gold: #f2c14e;
   --cyan: #38e8ff;
@@ -250,36 +250,9 @@ h1 {
   flex-wrap: wrap;
 }
 
-.footer-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
 #selectionStatus {
   font-size: 13px;
   color: var(--text-muted);
-}
-
-#creditsBtn,
-#closeCreditsBtn {
-  padding: 12px 16px;
-  border-radius: 8px;
-  border: 1px solid rgba(148, 176, 214, 0.35);
-  background: rgba(15, 23, 42, 0.9);
-  color: var(--text-main);
-  font-family: 'JetBrains Mono', monospace;
-  font-weight: 700;
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-#creditsBtn:hover,
-#closeCreditsBtn:hover {
-  border-color: var(--cyan);
-  background: rgba(24, 36, 66, 0.95);
 }
 
 #deployBtn {
@@ -300,67 +273,46 @@ h1 {
   cursor: not-allowed;
 }
 
-#creditsModal {
-  position: fixed;
-  inset: 0;
-  z-index: 20;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: rgba(3, 5, 13, 0.78);
-  backdrop-filter: blur(6px);
-}
-
-#creditsModal.hidden {
-  display: none;
-}
-
-.credits-card {
-  width: min(540px, 100%);
-  padding: 24px;
-  border-radius: 12px;
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
-}
-
-.credits-card h2 {
-  margin: 6px 0 14px;
-  font-size: 24px;
-  color: var(--gold);
-}
-
-.credits-list {
-  margin: 0;
-  padding-left: 18px;
-  color: var(--text-muted);
-  font-size: 13px;
-  line-height: 1.65;
-}
-
-.credits-list li + li {
-  margin-top: 8px;
-}
-
-.credits-list a {
-  color: var(--cyan);
-  text-decoration: none;
-}
-
-.credits-list a:hover {
-  text-decoration: underline;
-}
-
-.credits-actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 20px;
-  padding-top: 14px;
-  border-top: 1px solid rgba(148, 176, 214, 0.16);
-}
-
 @media (max-width: 720px) {
   .cards {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---- Credits modal ---- */
+#creditsModal {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(3, 5, 12, 0.8);
+}
+#creditsModal.hidden { display: none; }
+.credits-card {
+  width: min(560px, 100%);
+  padding: 26px 28px;
+  color: #e8edf3;
+  background: linear-gradient(145deg, rgba(13, 29, 53, 0.96), rgba(10, 9, 32, 0.96));
+  border: 1px solid rgba(169, 190, 207, 0.3);
+  border-top: 2px solid #38e8ff;
+}
+.credits-card h2 { margin: 6px 0 14px; font-size: 24px; }
+.credits-list { margin: 0; padding-left: 18px; line-height: 1.6; font-size: 14px; color: #c4d0dc; }
+.credits-list li { margin-bottom: 10px; }
+.credits-list a { color: #38e8ff; }
+.credits-actions { display: flex; justify-content: flex-end; margin-top: 18px; }
+#creditsBtn, #closeCreditsBtn {
+  padding: 12px 18px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #e8edf3;
+  background: transparent;
+  border: 1px solid rgba(169, 190, 207, 0.5);
+  cursor: pointer;
+}
+#creditsBtn:hover, #closeCreditsBtn:hover { border-color: #38e8ff; color: #38e8ff; }

@@ -15,6 +15,73 @@ document.body.appendChild(renderer.domElement);
 const { colliders, roofPerches, patrols, cars } = buildGothamCity(scene);
 const rig = createVigilanteRig(scene);
 
+// ---- Batman GLB model: one static mesh (no skeleton), so the whole body is animated as a single piece ----
+const visual = new THREE.Group();               // pivots at the hips so leaning looks natural
+visual.rotation.order = 'YXZ';
+scene.add(visual);
+visual.visible = false;
+let batModel = null;
+let useGLB = false;
+let facing = Math.PI;                           // the model's front is +z; start facing away from the camera
+const MODEL_HEIGHT = 1.95;
+
+function setModelMode(glb) {
+  useGLB = glb && Boolean(batModel);
+  rig.root.visible = !useGLB;
+  visual.visible = useGLB;
+}
+
+new THREE.GLTFLoader().load(
+  'batman.glb',
+  (gltf) => {
+    batModel = gltf.scene;
+    const box = new THREE.Box3().setFromObject(batModel);
+    const s = MODEL_HEIGHT / (box.max.y - box.min.y);
+    batModel.scale.setScalar(s);
+    batModel.position.y = -box.min.y * s - 1.0;   // feet sit 1 m below the hip pivot
+    batModel.traverse((o) => {
+      if (o.isMesh && o.material) {
+        o.material.side = THREE.DoubleSide;       // the cape is a single sheet
+        o.material.envMapIntensity = 0.7;
+      }
+    });
+    visual.add(batModel);
+    setModelMode(true);
+  },
+  undefined,
+  (err) => console.warn('batman.glb could not load, using the built-in character instead.', err)
+);
+
+let smLean = 0;
+let stridePhase = 0;
+let landKick = 0;
+let prevGrounded = true;
+let maxFall = 0;
+
+function animateModel(dt, speed) {
+  const t = clock.elapsedTime;
+  if (!grounded) maxFall = Math.min(maxFall, playerVel.y);
+  else if (!prevGrounded) { if (maxFall < -8) landKick = 1; maxFall = 0; }
+  prevGrounded = grounded;
+  landKick = Math.max(0, landKick - dt * 4.5);
+  stridePhase += dt * speed * 0.9;
+
+  const run = grounded ? Math.min(1, speed / 10) : 0;
+  const sprint = speed > 13 ? 1 : 0;
+  let lean = Math.sin(t * 1.6) * 0.03 + run * (0.16 + 0.14 * sprint);
+  let stretch = 1 + Math.sin(t * 1.6) * 0.006;
+  if (grappleActive) { lean = 0.55; stretch = 1.04; }
+  else if (gliding) { lean = 1.15 + Math.sin(t * 10) * 0.03; }          // dive-glide with the cape spread
+  else if (!grounded) { lean = playerVel.y > 0 ? 0.12 : -0.08; stretch = playerVel.y > 0 ? 1.05 : 1.0; }
+  stretch -= landKick * 0.14;                                           // squash on a hard landing
+
+  smLean += (lean - smLean) * (1 - Math.exp(-14 * dt));
+  const bob = Math.abs(Math.sin(stridePhase)) * 0.06 * run;
+  visual.rotation.set(smLean, facing + Math.sin(stridePhase) * 0.1 * run, Math.sin(stridePhase) * 0.07 * run);
+  visual.scale.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
+  visual.position.set(playerPos.x, playerPos.y + 1.0 + bob - landKick * 0.12, playerPos.z);
+}
+
 const cableGeo = new THREE.CylinderGeometry(0.065, 0.065, 1, 8);
 cableGeo.rotateX(Math.PI / 2);
 const cableMat = new THREE.MeshBasicMaterial({ color: 0x38e8ff });
@@ -33,6 +100,7 @@ const playerPos = new THREE.Vector3(0, 86.0, 10);
 const playerVel = new THREE.Vector3(0, 0, 0);
 const PLAYER_RADIUS = 0.45;
 const PLAYER_HEIGHT = 1.9;
+const STEP_HEIGHT = 0.5;      // ledges and curbs lower than this are stepped onto instead of blocking
 let grounded = false;
 let gliding = false;
 let yaw = 0;
@@ -57,9 +125,6 @@ const grappleBadge = document.getElementById('grappleBadge');
 const loadoutOverlay = document.getElementById('loadoutOverlay');
 const selectionStatus = document.getElementById('selectionStatus');
 const deployBtn = document.getElementById('deployBtn');
-const creditsBtn = document.getElementById('creditsBtn');
-const creditsModal = document.getElementById('creditsModal');
-const closeCreditsBtn = document.getElementById('closeCreditsBtn');
 const cards = Array.from(document.querySelectorAll('.card'));
 
 const gearNames = {
@@ -67,23 +132,6 @@ const gearNames = {
   shock: 'Shock Gauntlets [F]',
   smoke: 'Smoke Pellet [Q]'
 };
-
-function openCredits() {
-  creditsModal.classList.remove('hidden');
-}
-
-function closeCredits() {
-  creditsModal.classList.add('hidden');
-}
-
-creditsBtn.addEventListener('click', openCredits);
-closeCreditsBtn.addEventListener('click', closeCredits);
-
-creditsModal.addEventListener('click', (e) => {
-  if (e.target === creditsModal) {
-    closeCredits();
-  }
-});
 
 function updateLoadoutUI() {
   cards.forEach((card) => {
@@ -120,7 +168,6 @@ function openMenu() {
 
 function closeMenuAndLock() {
   if (!selectedGear) return;
-  closeCredits();
   loadoutOverlay.classList.add('hidden');
   reticle.classList.remove('hidden');
   hud.classList.remove('menu-open');
@@ -129,6 +176,10 @@ function closeMenuAndLock() {
 }
 
 deployBtn.addEventListener('click', closeMenuAndLock);
+
+const creditsModal = document.getElementById('creditsModal');
+document.getElementById('creditsBtn').addEventListener('click', () => creditsModal.classList.remove('hidden'));
+document.getElementById('closeCreditsBtn').addEventListener('click', () => creditsModal.classList.add('hidden'));
 
 renderer.domElement.addEventListener('click', () => {
   if (deployed && document.pointerLockElement !== renderer.domElement) {
@@ -144,22 +195,15 @@ window.addEventListener('mousemove', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Escape' && !creditsModal.classList.contains('hidden')) {
-    e.preventDefault();
-    closeCredits();
-    return;
-  }
+  if (e.code === 'Escape') creditsModal.classList.add('hidden');
   if (e.code === 'Tab') {
     e.preventDefault();
-    if (!creditsModal.classList.contains('hidden')) {
-      closeCredits();
-      return;
-    }
     if (deployed) openMenu();
     else if (selectedGear) closeMenuAndLock();
     return;
   }
   keys.add(e.code);
+  if (e.code === 'KeyV' && batModel) setModelMode(!useGLB);     // switch between the Batman model and the built-in character
   if (!deployed) return;
 
   if (e.code === 'Space') {
@@ -191,11 +235,12 @@ function findGrappleDestination() {
   const dir = new THREE.Vector3();
   camera.getWorldDirection(dir);
 
+  // Check if aiming near a rooftop gargoyle perch first
   for (let p = 0; p < roofPerches.length; p++) {
     const perch = roofPerches[p];
     const toPerch = new THREE.Vector3().subVectors(perch, origin);
     const dist = toPerch.length();
-    if (dist > 3 && dist < 135) {
+    if (dist > 3 && dist < 125) {
       toPerch.normalize();
       if (dir.dot(toPerch) > 0.965) {
         return perch.clone().add(new THREE.Vector3(0, 0.8, 0));
@@ -203,7 +248,8 @@ function findGrappleDestination() {
     }
   }
 
-  const maxDist = 130;
+  // Otherwise raycast against building colliders and snap to rooftop surface
+  const maxDist = 115;
   const step = 0.75;
   const probe = new THREE.Vector3();
 
@@ -243,6 +289,7 @@ function triggerShock() {
     playerVel.y = -24;
   }
 
+  // Stun nearby street patrols within 11 units
   for (let i = 0; i < patrols.length; i++) {
     const guard = patrols[i];
     if (guard.mesh.position.distanceTo(playerPos) < 11) {
@@ -344,7 +391,7 @@ function resolveCollisions(pos, vel, activeColliders) {
     const b = activeColliders[i];
     if (
       pos.y + PLAYER_HEIGHT > b.min.y &&
-      pos.y < b.max.y &&
+      pos.y < b.max.y - STEP_HEIGHT &&
       pos.z + PLAYER_RADIUS > b.min.z &&
       pos.z - PLAYER_RADIUS < b.max.z
     ) {
@@ -363,7 +410,7 @@ function resolveCollisions(pos, vel, activeColliders) {
     const b = activeColliders[i];
     if (
       pos.y + PLAYER_HEIGHT > b.min.y &&
-      pos.y < b.max.y &&
+      pos.y < b.max.y - STEP_HEIGHT &&
       pos.x + PLAYER_RADIUS > b.min.x &&
       pos.x - PLAYER_RADIUS < b.max.x
     ) {
@@ -465,23 +512,23 @@ function updateSimulation(dt) {
     }
   }
 
-  resolveCollisions(playerPos, playerVel, activeColliders);
+  if (deployed) resolveCollisions(playerPos, playerVel, activeColliders);   // frozen while the gear menu is open
   updateCableVisual();
 
-  rig.root.position.copy(playerPos);
-  if (playerVel.x * playerVel.x + playerVel.z * playerVel.z > 0.4) {
-    const faceAngle = Math.atan2(-playerVel.x, -playerVel.z);
-    rig.root.rotation.y = faceAngle;
-  }
-
   const horizSpeed = Math.hypot(playerVel.x, playerVel.z);
-  animateVigilante(rig, {
-    speed: horizSpeed,
-    grounded,
-    gliding,
-    time: clock.elapsedTime,
-    dt
-  });
+  if (horizSpeed > 0.6) {                      // the model's front is +z, so turn it toward the direction of travel
+    const target = Math.atan2(playerVel.x, playerVel.z);
+    let diff = target - facing;
+    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+    facing += diff * Math.min(1, 14 * dt);
+  }
+  rig.root.position.copy(playerPos);
+  rig.root.rotation.y = facing;
+  if (useGLB) {
+    animateModel(dt, horizSpeed);
+  } else {
+    animateVigilante(rig, { speed: horizSpeed, grounded, gliding, time: clock.elapsedTime });
+  }
 
   const pivot = new THREE.Vector3(playerPos.x, playerPos.y + 1.85, playerPos.z);
   const camOffset = new THREE.Vector3(
