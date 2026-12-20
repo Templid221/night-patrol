@@ -25,10 +25,10 @@ let batModel = null;
 let batRig = null;                               // bones, once the model has been given a skeleton
 let useGLB = false;
 let facing = Math.PI;                           // the model's front is +z; start facing away from the camera
-const HERO_SCALE = 1.2;                         // make the hero bigger or smaller here
+const HERO_SCALE = 1.5;                         // make the hero bigger or smaller here
 const MODEL_HEIGHT = 1.95 * HERO_SCALE;
 const HIP = 1.0 * HERO_SCALE;                   // height of the hip pivot above the feet
-const CAM_DIST = 6.2 * HERO_SCALE;
+const CAM_DIST = 6.2;
 rig.root.scale.setScalar(HERO_SCALE);           // the built-in character grows too
 
 function setModelMode(glb) {
