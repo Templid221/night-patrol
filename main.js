@@ -1,5 +1,6 @@
 import { buildGothamCity } from './city.js';
 import { createVigilanteRig, animateVigilante } from './player.js';
+import { buildRiggedBatman } from './batmanRig.js';
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.15, 900);
@@ -21,6 +22,7 @@ visual.rotation.order = 'YXZ';
 scene.add(visual);
 visual.visible = false;
 let batModel = null;
+let batRig = null;                               // bones, once the model has been given a skeleton
 let useGLB = false;
 let facing = Math.PI;                           // the model's front is +z; start facing away from the camera
 const MODEL_HEIGHT = 1.95;
@@ -34,7 +36,19 @@ function setModelMode(glb) {
 new THREE.GLTFLoader().load(
   'batman.glb',
   (gltf) => {
-    batModel = gltf.scene;
+    try {                                         // give the static mesh a skeleton so the arms and legs can move
+      let src = null;
+      gltf.scene.updateMatrixWorld(true);
+      gltf.scene.traverse((o) => { if (o.isMesh && !src) src = o; });
+      const geo = src.geometry.clone();
+      geo.applyMatrix4(src.matrixWorld);          // bake the file's Z-up rotation into the vertices
+      const rigged = buildRiggedBatman(geo, src.material);
+      batModel = rigged.mesh;
+      batRig = rigged.bones;
+    } catch (err) {
+      console.warn('Could not rig the model; using it as one solid piece.', err);
+      batModel = gltf.scene;
+    }
     const box = new THREE.Box3().setFromObject(batModel);
     const s = MODEL_HEIGHT / (box.max.y - box.min.y);
     batModel.scale.setScalar(s);
@@ -77,9 +91,36 @@ function animateModel(dt, speed) {
 
   smLean += (lean - smLean) * (1 - Math.exp(-14 * dt));
   const bob = Math.abs(Math.sin(stridePhase)) * 0.06 * run;
-  visual.rotation.set(smLean, facing + Math.sin(stridePhase) * 0.1 * run, Math.sin(stridePhase) * 0.07 * run);
+  const sway = batRig ? 0.4 : 1;                // the limbs do the work once the model is rigged
+  visual.rotation.set(smLean, facing + Math.sin(stridePhase) * 0.1 * run * sway, Math.sin(stridePhase) * 0.07 * run * sway);
   visual.scale.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
   visual.position.set(playerPos.x, playerPos.y + 1.0 + bob - landKick * 0.12, playerPos.z);
+  if (batRig) animateBones(dt, speed, run, sprint, t);
+}
+
+// Arms and legs. Positive x rotation swings a hanging limb backward; negative swings it forward.
+function animateBones(dt, speed, run, sprint, t) {
+  const R = batRig, k = 1 - Math.exp(-16 * dt);
+  const s = Math.sin(stridePhase), c = Math.cos(stridePhase);
+  let thP = 0, thN = 0, knP = 0, knN = 0, swP = 0, swN = 0, elP = -0.15, elN = -0.15, adduct = 0.15 + Math.sin(t * 1.6) * 0.02;
+  if (grappleActive) {                                        // one arm thrown up toward the anchor, legs tucked
+    swP = -2.4; elP = -0.3; swN = -0.6; adduct = 0.1; thP = -0.3; knP = 0.9; thN = 0.2; knN = 0.5;
+  } else if (gliding) {                                       // arms stay spread to hold the cape out
+    adduct = 0; elP = elN = 0; thP = thN = 0.18; knP = knN = 0.1;
+  } else if (!grounded) {
+    adduct = 0.25; swP = swN = -0.9; elP = elN = -0.4;
+    if (playerVel.y > 0) { thP = -0.9; knP = 1.2; thN = 0.2; knN = 0.5; }   // rising: one knee driven up
+    else { thP = -0.4; knP = 0.6; thN = 0.3; knN = 0.3; }                  // falling: legs reaching for the ground
+  } else if (speed > 0.5) {                                   // run cycle: opposite arm and leg swing together
+    const aH = 0.55 + 0.3 * sprint, aK = 0.9 + 0.4 * sprint, aS = 0.5 + 0.3 * sprint;
+    thP = -s * aH; thN = s * aH; knP = Math.max(0, c) * aK; knN = Math.max(0, -c) * aK;
+    swP = s * aS; swN = -s * aS; elP = elN = -(0.5 + 0.4 * sprint); adduct = 0.8;   // arms drop to his sides
+  }
+  if (landKick > 0) { thP = thN = -0.7 * landKick; knP = knN = 1.3 * landKick; }  // crouch on landing
+  const ease = (o, axis, v) => { o.rotation[axis] += (v - o.rotation[axis]) * k; };
+  ease(R.thP, 'x', thP); ease(R.thN, 'x', thN); ease(R.shP, 'x', knP); ease(R.shN, 'x', knN);
+  ease(R.uaP, 'x', swP); ease(R.uaN, 'x', swN); ease(R.faP, 'x', elP); ease(R.faN, 'x', elN);
+  ease(R.uaP, 'z', -adduct); ease(R.uaN, 'z', adduct);
 }
 
 const cableGeo = new THREE.CylinderGeometry(0.065, 0.065, 1, 8);
