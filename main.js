@@ -25,7 +25,11 @@ let batModel = null;
 let batRig = null;                               // bones, once the model has been given a skeleton
 let useGLB = false;
 let facing = Math.PI;                           // the model's front is +z; start facing away from the camera
-const MODEL_HEIGHT = 1.95;
+const HERO_SCALE = 1.2;                         // make the hero bigger or smaller here
+const MODEL_HEIGHT = 1.95 * HERO_SCALE;
+const HIP = 1.0 * HERO_SCALE;                   // height of the hip pivot above the feet
+const CAM_DIST = 6.2 * HERO_SCALE;
+rig.root.scale.setScalar(HERO_SCALE);           // the built-in character grows too
 
 function setModelMode(glb) {
   useGLB = glb && Boolean(batModel);
@@ -52,7 +56,7 @@ new THREE.GLTFLoader().load(
     const box = new THREE.Box3().setFromObject(batModel);
     const s = MODEL_HEIGHT / (box.max.y - box.min.y);
     batModel.scale.setScalar(s);
-    batModel.position.y = -box.min.y * s - 1.0;   // feet sit 1 m below the hip pivot
+    batModel.position.y = -box.min.y * s - HIP;   // feet sit one hip-height below the pivot
     batModel.traverse((o) => {
       if (o.isMesh && o.material) {
         o.material.side = THREE.DoubleSide;       // the cape is a single sheet
@@ -94,7 +98,7 @@ function animateModel(dt, speed) {
   const sway = batRig ? 0.4 : 1;                // the limbs do the work once the model is rigged
   visual.rotation.set(smLean, facing + Math.sin(stridePhase) * 0.1 * run * sway, Math.sin(stridePhase) * 0.07 * run * sway);
   visual.scale.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
-  visual.position.set(playerPos.x, playerPos.y + 1.0 + bob - landKick * 0.12, playerPos.z);
+  visual.position.set(playerPos.x, playerPos.y + HIP + bob - landKick * 0.12, playerPos.z);
   if (batRig) animateBones(dt, speed, run, sprint, t);
 }
 
@@ -139,14 +143,14 @@ scene.add(anchorMarker);
 
 const playerPos = new THREE.Vector3(0, 86.0, 10);
 const playerVel = new THREE.Vector3(0, 0, 0);
-const PLAYER_RADIUS = 0.45;
-const PLAYER_HEIGHT = 1.9;
+const PLAYER_RADIUS = 0.45 * HERO_SCALE;
+const PLAYER_HEIGHT = 1.9 * HERO_SCALE;
 const STEP_HEIGHT = 0.5;      // ledges and curbs lower than this are stepped onto instead of blocking
 let grounded = false;
 let gliding = false;
 let yaw = 0;
 let pitch = 0.12;
-let smoothedCamDist = 6.2;
+let smoothedCamDist = CAM_DIST;
 
 let selectedGear = null;
 let deployed = false;
@@ -298,6 +302,7 @@ function findGrappleDestination() {
     probe.copy(origin).addScaledVector(dir, d);
     for (let i = 0; i < colliders.length; i++) {
       const box = colliders[i];
+      if (box.noGrapple) continue;                  // parked cars are solid but not grapple targets
       if (
         probe.x >= box.min.x && probe.x <= box.max.x &&
         probe.y >= box.min.y && probe.y <= box.max.y &&
@@ -401,10 +406,10 @@ function updatePatrolsAndCars(dt) {
 
   for (let c = 0; c < cars.length; c++) {
     const car = cars[c];
-    car.mesh.position.x += car.dir * car.speed * dt;
-    if (car.mesh.position.x > car.maxBound) {
-      car.mesh.position.x = car.minBound;
-    }
+    const a = car.axis === 'z' ? 'z' : 'x';
+    car.mesh.position[a] += car.dir * car.speed * dt;
+    if (car.dir > 0 && car.mesh.position[a] > car.maxBound) car.mesh.position[a] = car.minBound;
+    else if (car.dir < 0 && car.mesh.position[a] < car.minBound) car.mesh.position[a] = car.maxBound;
   }
 }
 
@@ -414,10 +419,12 @@ function getDynamicColliders() {
     const car = cars[c];
     const cx = car.mesh.position.x;
     const cz = car.mesh.position.z;
+    const hw = car.axis === 'z' ? car.halfD : car.halfW;      // cars driving along z are turned sideways
+    const hd = car.axis === 'z' ? car.halfW : car.halfD;
     dynamicBoxes.push(
       new THREE.Box3(
-        new THREE.Vector3(cx - car.halfW, 0, cz - car.halfD),
-        new THREE.Vector3(cx + car.halfW, car.height, cz + car.halfD)
+        new THREE.Vector3(cx - hw, 0, cz - hd),
+        new THREE.Vector3(cx + hw, car.height, cz + hd)
       )
     );
   }
@@ -571,16 +578,16 @@ function updateSimulation(dt) {
     animateVigilante(rig, { speed: horizSpeed, grounded, gliding, time: clock.elapsedTime });
   }
 
-  const pivot = new THREE.Vector3(playerPos.x, playerPos.y + 1.85, playerPos.z);
+  const pivot = new THREE.Vector3(playerPos.x, playerPos.y + 1.85 * HERO_SCALE, playerPos.z);
   const camOffset = new THREE.Vector3(
     Math.sin(yaw) * Math.cos(pitch),
     Math.sin(pitch),
     Math.cos(yaw) * Math.cos(pitch)
-  ).multiplyScalar(6.2);
+  ).multiplyScalar(CAM_DIST);
 
-  let targetDist = 6.2;
+  let targetDist = CAM_DIST;
   const probeDir = camOffset.clone().normalize();
-  for (let d = 1.0; d <= 6.2; d += 0.35) {
+  for (let d = 1.0; d <= CAM_DIST; d += 0.35) {
     const p = pivot.clone().addScaledVector(probeDir, d);
     const hit = activeColliders.some((b) => b.containsPoint(p));
     if (hit) {
