@@ -13,7 +13,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
 document.body.appendChild(renderer.domElement);
 
-const { colliders, roofPerches, patrols, cars } = buildGothamCity(scene);
+const { colliders, roofPerches, patrols, cars, updatePedestrians } = buildGothamCity(scene);
 const rig = createVigilanteRig(scene);
 
 // ---- Batman GLB model: one static mesh (no skeleton), so the whole body is animated as a single piece ----
@@ -386,6 +386,7 @@ function triggerSmoke() {
 }
 
 function updatePatrolsAndCars(dt) {
+  updatePedestrians(clock.elapsedTime);
   for (let i = 0; i < patrols.length; i++) {
     const guard = patrols[i];
     if (guard.stunTimer > 0) guard.stunTimer = Math.max(0, guard.stunTimer - dt);

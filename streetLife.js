@@ -217,13 +217,13 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
   const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true });
   const paintMats = PAINTS.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.3, metalness: 0.7, envMap, envMapIntensity: 1.0 }));
 
-  // moving traffic: two lanes on every street, in both directions
+  // moving traffic: four cars in each lane and direction on every street
   const cars = [];
   for (let g = -6; g <= 5; g++) {
     const c = g * blockSpacing + 29;
     for (const axis of ['x', 'z']) {
       for (const dir of [1, -1]) {
-        for (let i = 0; i < 2; i++) {
+        for (let i = 0; i < 4; i++) {
           const mesh = new THREE.Group();
           mesh.add(new THREE.Mesh(carBody, pick(paintMats)), new THREE.Mesh(carDark, darkMat), new THREE.Mesh(carLights, lightMat));
           const lane = c + (axis === 'x' ? 1 : -1) * dir * 3.2;                                   // drive on the right
@@ -236,6 +236,58 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
       }
     }
   }
+
+  // Sidewalk pedestrians share four instanced meshes, with each walker following a short blockside route.
+  const peopleRand = seeded(9081);
+  const people = [];
+  for (let gx = -8; gx <= 8; gx++) for (let gz = -8; gz <= 8; gz++) {
+    if (gx === 0 && gz === 0) continue;
+    for (let n = 0; n < 2; n++) {
+      const horizontal = peopleRand() < 0.5;
+      const fixed = (horizontal ? gz : gx) * blockSpacing + (peopleRand() < 0.5 ? -20.15 : 20.15);
+      const center = (horizontal ? gx : gz) * blockSpacing;
+      people.push({ horizontal, fixed, center, phase: peopleRand() * Math.PI * 2, speed: 1.0 + peopleRand() * 0.65, size: 0.88 + peopleRand() * 0.2, color: [0x374761, 0x60414b, 0x53634e, 0x77716a, 0x2c3942, 0x7a593c][Math.floor(peopleRand() * 6)] });
+    }
+  }
+  const personGeo = {
+    torso: new THREE.BoxGeometry(0.46, 0.9, 0.28),
+    head: new THREE.SphereGeometry(0.19, 8, 6),
+    leg: new THREE.BoxGeometry(0.17, 0.62, 0.2)
+  };
+  const personMats = {
+    torso: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88 }),
+    head: std(0xb39a82, 0.9),
+    leg: std(0x202630, 0.9)
+  };
+  const personMeshes = {
+    torso: new THREE.InstancedMesh(personGeo.torso, personMats.torso, people.length),
+    head: new THREE.InstancedMesh(personGeo.head, personMats.head, people.length),
+    leftLeg: new THREE.InstancedMesh(personGeo.leg, personMats.leg, people.length),
+    rightLeg: new THREE.InstancedMesh(personGeo.leg, personMats.leg, people.length)
+  };
+  const walkerMatrix = new THREE.Matrix4(), walkerPos = new THREE.Vector3(), walkerScale = new THREE.Vector3(), walkerQuat = new THREE.Quaternion(), walkerEuler = new THREE.Euler();
+  const updatePedestrians = (time) => {
+    people.forEach((person, i) => {
+      const travel = Math.sin(time * person.speed * 0.28 + person.phase) * 17;
+      const swing = Math.sin(time * person.speed * 2.8 + person.phase) * 0.34;
+      const x = person.horizontal ? person.center + travel : person.fixed;
+      const z = person.horizontal ? person.fixed : person.center + travel;
+      const ry = person.horizontal ? (Math.cos(time * person.speed * 0.28 + person.phase) > 0 ? Math.PI / 2 : -Math.PI / 2) : (Math.cos(time * person.speed * 0.28 + person.phase) > 0 ? 0 : Math.PI);
+      const placePart = (mesh, index, px, py, pz, sx, sy, sz, rz = 0) => {
+        walkerPos.set(px, py, pz); walkerScale.set(sx, sy, sz); walkerQuat.setFromEuler(walkerEuler.set(0, ry, rz));
+        walkerMatrix.compose(walkerPos, walkerQuat, walkerScale); mesh.setMatrixAt(index, walkerMatrix);
+      };
+      const s = person.size;
+      placePart(personMeshes.torso, i, x, 1.28 * s, z, s, s, s);
+      personMeshes.torso.setColorAt(i, _c.set(person.color));
+      placePart(personMeshes.head, i, x, 1.9 * s, z, s, s, s);
+      placePart(personMeshes.leftLeg, i, x - 0.13 * s, 0.78 * s, z, s, s, s, swing);
+      placePart(personMeshes.rightLeg, i, x + 0.13 * s, 0.78 * s, z, s, s, s, -swing);
+    });
+    Object.values(personMeshes).forEach((mesh) => { mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; });
+  };
+  Object.values(personMeshes).forEach((mesh) => scene.add(mesh));
+  updatePedestrians(0);
 
   // parked cars along the kerbs (solid, but the grapple ignores them)
   const parked = { paint: new Batch(carBody, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.7, envMap, envMapIntensity: 1.0 })),
@@ -261,5 +313,5 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
   [recess, glass, door, awning, blade, ...fascia, metal, backing, pole, lampHead, tlHead, tlLamp, hydrant, bin, white, yellow,
     parked.paint, parked.dark, parked.lights].forEach((b) => b.build(scene));
 
-  return { cars };
+  return { cars, updatePedestrians };
 }
