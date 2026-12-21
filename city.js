@@ -1,4 +1,4 @@
-import { buildStreetLife } from './streetLife.js?v=sky-balloon-fix-6';
+import { buildStreetLife } from './streetLife.js?v=traffic-loop-recovery-7';
 
 function createSeededRandom(seed) {
   let state = seed >>> 0;

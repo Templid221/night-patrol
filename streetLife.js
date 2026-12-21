@@ -261,5 +261,20 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
   [recess, glass, door, awning, blade, ...fascia, metal, backing, pole, lampHead, tlHead, tlLamp, hydrant, bin, white, yellow,
     parked.paint, parked.dark, parked.lights].forEach((b) => b.build(scene));
 
-  return { cars };
+  function updateTraffic(dt) {
+    for (const car of cars) {
+      const step = car.dir * car.speed * dt;
+      if (car.axis === 'x') {
+        car.mesh.position.x += step;
+        if (car.mesh.position.x > car.maxBound) car.mesh.position.x = car.minBound;
+        else if (car.mesh.position.x < car.minBound) car.mesh.position.x = car.maxBound;
+      } else {
+        car.mesh.position.z += step;
+        if (car.mesh.position.z > car.maxBound) car.mesh.position.z = car.minBound;
+        else if (car.mesh.position.z < car.minBound) car.mesh.position.z = car.maxBound;
+      }
+    }
+  }
+
+  return { cars, updateTraffic };
 }
