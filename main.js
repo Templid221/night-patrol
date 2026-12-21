@@ -413,8 +413,8 @@ function getDynamicColliders() {
   const dynamicBoxes = colliders.slice();
   for (let c = 0; c < cars.length; c++) {
     const car = cars[c];
-    const cx = car.position.x;
-    const cz = car.position.z;
+    const cx = car.mesh.position.x;
+    const cz = car.mesh.position.z;
     const hw = car.axis === 'z' ? car.halfD : car.halfW;      // cars driving along z are turned sideways
     const hd = car.axis === 'z' ? car.halfW : car.halfD;
     dynamicBoxes.push(
