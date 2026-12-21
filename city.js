@@ -1,4 +1,4 @@
-import { buildStreetLife } from './streetLife.js';
+import { buildStreetLife } from './streetLife.js?v=menu-load-fix-1';
 
 function createSeededRandom(seed) {
   let state = seed >>> 0;
@@ -373,6 +373,7 @@ export function buildGothamCity(scene) {
   const distantSidewalks = [];
   const distantSpireMatrices = [], distantDomeMatrices = [];
   const _distantPos = new THREE.Vector3(), _distantScale = new THREE.Vector3(), _distantQuat = new THREE.Quaternion();
+  const distantColor = new THREE.Color();
 
   function addDistantBlock(gx, gz, R) {
     const cx = gx * blockSpacing, cz = gz * blockSpacing;
@@ -417,7 +418,7 @@ export function buildGothamCity(scene) {
     distantStyles.forEach(({ mat, matrices, colors }) => {
       if (!matrices.length) return;
       const mesh = new THREE.InstancedMesh(distantUnit, [mat, mat, roofDeckMat, roofDeckMat, mat, mat], matrices.length);
-      matrices.forEach((matrix, i) => { mesh.setMatrixAt(i, matrix); mesh.setColorAt(i, _c.set(colors[i])); });
+      matrices.forEach((matrix, i) => { mesh.setMatrixAt(i, matrix); mesh.setColorAt(i, distantColor.setHex(colors[i])); });
       mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.frustumCulled = false; scene.add(mesh);
     });

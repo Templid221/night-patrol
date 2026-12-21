@@ -414,7 +414,7 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
   updatePedestrians(0);
 
   // parked cars along the kerbs (solid, but the grapple ignores them)
-  const parked = { paint: carBodies.map((geo) => new Batch(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.21, metalness: 0.82, envMap, envMapIntensity: 1.65 })),
+  const parked = { paint: carBodies.map((geo) => new Batch(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.21, metalness: 0.82, envMap, envMapIntensity: 1.65 }))),
     dark: new Batch(carDark, wheelMat), lights: new Batch(carLights, lightMat) };
   for (const { cx, cz } of grid) {
     for (const [ry, sx, sz] of [[0, 0, 1], [0, 0, -1], [Math.PI / 2, 1, 0], [Math.PI / 2, -1, 0]]) {

@@ -1,4 +1,4 @@
-import { buildGothamCity } from './city.js';
+import { buildGothamCity } from './city.js?v=menu-load-fix-1';
 import { createVigilanteRig, animateVigilante } from './player.js';
 import { buildRiggedBatman } from './batmanRig.js';
 
@@ -13,7 +13,9 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.2;
 document.body.appendChild(renderer.domElement);
 
-const { colliders, roofPerches, patrols, cars, updatePedestrians, updateTraffic } = buildGothamCity(scene);
+let colliders = [], roofPerches = [], patrols = [], cars = [];
+let updatePedestrians = () => {}, updateTraffic = () => {};
+let cityReady = false;
 const rig = createVigilanteRig(scene);
 
 // ---- Batman GLB model: one static mesh (no skeleton), so the whole body is animated as a single piece ----
@@ -184,6 +186,12 @@ function updateLoadoutUI() {
   cards.forEach((card) => {
     card.classList.toggle('selected', card.dataset.gear === selectedGear);
   });
+  if (!cityReady) {
+    deployBtn.disabled = true;
+    selectionStatus.textContent = 'City startup failed. Check the browser console for the scene error.';
+    gadgetReadout.textContent = selectedGear ? `Equipped: ${gearNames[selectedGear]}` : 'No primary gadget active';
+    return;
+  }
   deployBtn.disabled = !selectedGear;
   selectionStatus.textContent = selectedGear
     ? `Ready: ${gearNames[selectedGear]}`
@@ -223,7 +231,7 @@ function openMenu() {
 }
 
 function closeMenuAndLock() {
-  if (!selectedGear) return;
+  if (!selectedGear || !cityReady) return;
   loadoutOverlay.classList.add('hidden');
   reticle.classList.remove('hidden');
   hud.classList.remove('menu-open');
@@ -242,6 +250,23 @@ renderer.domElement.addEventListener('click', () => {
     renderer.domElement.requestPointerLock?.();
   }
 });
+
+// Attach the menu controls before building the large city so they remain responsive during startup.
+try {
+  const city = buildGothamCity(scene);
+  colliders = city.colliders;
+  roofPerches = city.roofPerches;
+  patrols = city.patrols;
+  cars = city.cars;
+  updatePedestrians = city.updatePedestrians;
+  updateTraffic = city.updateTraffic;
+  cityReady = true;
+} catch (err) {
+  console.error('Gotham failed to initialize.', err);
+  loadoutOverlay.classList.remove('hidden');
+  selectionStatus.textContent = 'City startup failed. Check the browser console for the scene error.';
+  deployBtn.disabled = true;
+}
 
 window.addEventListener('mousemove', (e) => {
   if (!deployed || document.pointerLockElement !== renderer.domElement) return;
