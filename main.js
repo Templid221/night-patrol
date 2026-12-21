@@ -13,7 +13,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
 document.body.appendChild(renderer.domElement);
 
-const { colliders, roofPerches, patrols, cars, spawnY } = buildGothamCity(scene);
+const { colliders, roofPerches, patrols, cars, updateTraffic, spawnY } = buildGothamCity(scene);
 const rig = createVigilanteRig(scene);
 
 // ---- Batman GLB model: one static mesh (no skeleton), so the whole body is animated as a single piece ----
@@ -407,21 +407,14 @@ function updatePatrolsAndCars(dt) {
     }
   }
 
-  for (let c = 0; c < cars.length; c++) {
-    const car = cars[c];
-    const a = car.axis === 'z' ? 'z' : 'x';
-    car.mesh.position[a] += car.dir * car.speed * dt;
-    if (car.dir > 0 && car.mesh.position[a] > car.maxBound) car.mesh.position[a] = car.minBound;
-    else if (car.dir < 0 && car.mesh.position[a] < car.minBound) car.mesh.position[a] = car.maxBound;
-  }
 }
 
 function getDynamicColliders() {
   const dynamicBoxes = colliders.slice();
   for (let c = 0; c < cars.length; c++) {
     const car = cars[c];
-    const cx = car.mesh.position.x;
-    const cz = car.mesh.position.z;
+    const cx = car.position.x;
+    const cz = car.position.z;
     const hw = car.axis === 'z' ? car.halfD : car.halfW;      // cars driving along z are turned sideways
     const hd = car.axis === 'z' ? car.halfW : car.halfD;
     dynamicBoxes.push(
@@ -527,6 +520,7 @@ function updateCableVisual() {
 
 function updateSimulation(dt) {
   updatePatrolsAndCars(dt);
+  updateTraffic(dt);
   const activeColliders = getDynamicColliders();
 
   const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
