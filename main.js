@@ -1,4 +1,4 @@
-import { buildGothamCity } from './city.js?v=park-balloon-fix-2';
+import { buildGothamCity } from './city.js?v=sky-balloon-fix-3';
 import { createVigilanteRig, animateVigilante } from './player.js';
 import { buildRiggedBatman } from './batmanRig.js';
 
