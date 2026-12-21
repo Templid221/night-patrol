@@ -264,6 +264,12 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
   // Moving cars are instanced by model/material so the expanded street grid adds little draw-call cost.
   const cars = [];
   const carsByLane = new Map();
+  const parkCenter = blockSpacing * 3.5;
+  const parkHalfSize = 50;
+  // Keep traffic out of the park footprint, including its central fountain.
+  const overlapsPark = (x, z, halfW, halfD) =>
+    x + halfW > parkCenter - parkHalfSize && x - halfW < parkCenter + parkHalfSize &&
+    z + halfD > parkCenter - parkHalfSize && z - halfD < parkCenter + parkHalfSize;
   for (let g = -16; g <= 15; g++) {
     const c = g * blockSpacing + 29;
     for (const axis of ['x', 'z']) {
@@ -275,6 +281,15 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
         for (let i = 0; i < 4; i++) {
           const along = -920 + i * 460 + rand() * 18;
           const car = { axis, dir, lane, laneId, speed: 7.5 + rand() * 8.5, position: axis === 'x' ? new THREE.Vector3(along, 0, lane) : new THREE.Vector3(lane, 0, along), minBound: -920, maxBound: 920, halfW: 2.35, halfD: 1.08, height: 1.7, style: Math.floor(rand() * carBodies.length), paint: Math.floor(rand() * paintMats.length) };
+          const hw = axis === 'z' ? car.halfD : car.halfW, hd = axis === 'z' ? car.halfW : car.halfD;
+          // Lanes at the park center cross its block; spawn those cars beyond it.
+          for (let skip = 0; skip < 240 && overlapsPark(car.position.x, car.position.z, hw, hd); skip++) {
+            if (axis === 'x') car.position.x += dir * 8; else car.position.z += dir * 8;
+            if (car.position.x > car.maxBound) car.position.x -= 1840;
+            else if (car.position.x < car.minBound) car.position.x += 1840;
+            if (car.position.z > car.maxBound) car.position.z -= 1840;
+            else if (car.position.z < car.minBound) car.position.z += 1840;
+          }
           cars.push(car); laneCars.push(car);
         }
       }
@@ -328,7 +343,7 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
       else if (along < car.minBound) along += 1840;
       const candidate = car.axis === 'x' ? _trafficCandidate.set(along, 0, car.lane) : _trafficCandidate.set(car.lane, 0, along);
       const halfW = car.axis === 'z' ? car.halfD : car.halfW, halfD = car.axis === 'z' ? car.halfW : car.halfD;
-      let blocked = false;
+      let blocked = overlapsPark(candidate.x, candidate.z, halfW, halfD);
       const cellX = Math.floor(candidate.x / cellSize), cellZ = Math.floor(candidate.z / cellSize);
       for (let dx = -1; dx <= 1 && !blocked; dx++) for (let dz = -1; dz <= 1 && !blocked; dz++) {
         const nearby = cells.get(`${cellX + dx},${cellZ + dz}`) || [];
@@ -367,7 +382,6 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
       addWalker({ horizontal, fixed, center, groundY: 0.42 });
     }
   }
-  const parkCenter = blockSpacing * 3.5;
   for (let n = 0; n < 38; n++) {
     const horizontal = peopleRand() < 0.5, sign = peopleRand() < 0.5 ? -1 : 1;
     const side = peopleRand() < 0.5 ? -1 : 1;

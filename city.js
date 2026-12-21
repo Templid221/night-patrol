@@ -1,4 +1,4 @@
-import { buildStreetLife } from './streetLife.js?v=menu-load-fix-1';
+import { buildStreetLife } from './streetLife.js?v=park-balloon-fix-2';
 
 function createSeededRandom(seed) {
   let state = seed >>> 0;
@@ -615,6 +615,45 @@ export function buildGothamCity(scene) {
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 1.8), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(signCanvas), side: THREE.DoubleSide })); sign.position.set(cx + 44.92, 2.25, cz); sign.rotation.y = Math.PI / 2; scene.add(sign);
   }
 
+  function addCreatorBalloon() {
+    const airship = new THREE.Group();
+    airship.position.set(-92, 232, -76);
+    const envelope = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 32, 20),
+      new THREE.MeshStandardMaterial({ color: 0x982d3c, roughness: 0.38, metalness: 0.28, emissive: 0x26080e, emissiveIntensity: 0.32 })
+    );
+    envelope.scale.set(22, 14, 14);
+    airship.add(envelope);
+    const seamMat = new THREE.MeshStandardMaterial({ color: 0xe7b95e, roughness: 0.45, metalness: 0.58, emissive: 0x32200a, emissiveIntensity: 0.25 });
+    for (const x of [-0.58, 0, 0.58]) {
+      const seam = new THREE.Mesh(new THREE.TorusGeometry(1, 0.055, 6, 48), seamMat);
+      seam.scale.set(14, 22, 14); seam.position.x = x * 22; seam.rotation.y = Math.PI / 2; airship.add(seam);
+    }
+
+    const signCanvas = document.createElement('canvas'); signCanvas.width = 1024; signCanvas.height = 256;
+    const ctx = signCanvas.getContext('2d');
+    ctx.fillStyle = '#151522'; ctx.fillRect(0, 0, 1024, 256);
+    ctx.strokeStyle = '#e7bd69'; ctx.lineWidth = 12; ctx.strokeRect(10, 10, 1004, 236);
+    ctx.fillStyle = '#fff4d5'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = '900 70px Arial, sans-serif'; ctx.fillText('MADE BY SRIDHAR RAJASEKAR', 512, 132);
+    const signTexture = new THREE.CanvasTexture(signCanvas); signTexture.colorSpace = THREE.SRGBColorSpace;
+    const signMat = new THREE.MeshBasicMaterial({ map: signTexture, side: THREE.DoubleSide });
+    for (let i = 0; i < 4; i++) {
+      const angle = i * Math.PI / 2;
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(30, 6.7), signMat);
+      panel.position.set(Math.sin(angle) * 12.8, 0, Math.cos(angle) * 12.8); panel.rotation.y = angle; airship.add(panel);
+    }
+
+    const basket = new THREE.Mesh(new THREE.BoxGeometry(5, 2.2, 4), new THREE.MeshStandardMaterial({ color: 0x34313a, roughness: 0.7, metalness: 0.4 }));
+    basket.position.y = -19; airship.add(basket);
+    const ropeMat = new THREE.MeshStandardMaterial({ color: 0xc1a873, roughness: 0.8 });
+    for (const x of [-2, 2]) for (const z of [-1.5, 1.5]) {
+      const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 5, 6), ropeMat);
+      rope.position.set(x, -16.2, z); airship.add(rope);
+    }
+    scene.add(airship);
+  }
+
   // Central Wayne / Gotham Clock Tower (Tall landmark)
   let ctY = addSolidBox(0, 0, 28, 28, 0, 75, gothicStoneMat, true);
   ctY = addSolidBox(0, 0, 22, 22, ctY, 62, glassTowerMat, true);
@@ -746,6 +785,7 @@ export function buildGothamCity(scene) {
   lite = false;
   addDistantInstances();
   addRobinsonPark(blockSpacing * 3.5, blockSpacing * 3.5);
+  addCreatorBalloon();
 
   const jointMesh = new THREE.InstancedMesh(sidewalkJointGeo, sidewalkJointMat, sidewalkJointInstances.length);
   sidewalkJointInstances.forEach((matrix, i) => jointMesh.setMatrixAt(i, matrix));
