@@ -53,92 +53,98 @@ function createGothamEnvMap() {
   return cubeTex;
 }
 
-// Procedural building facades. 'glass' is the original look; the others are stone styles with window surrounds,
-// sills and horizontal bands so the buildings read as brick, limestone or soot-dark Gotham stone.
+// Procedural building facades: gothic pointed and round arches, brick with stone lintels, curtain-wall glass.
+// Each style also makes a 'glow map' so only the lit windows light up at night.
+// Procedural Gotham facade textures (shared by the game and by this preview test)
 function createFacadeTextures(rand, style = 'glass') {
   const S = {
-    glass: { wall: '#121826', lit: ['#ffcf70', '#38e8ff'], dark: ['#1c3354', '#0e1b30'], frame: null, brick: false, rough: 215, glassRough: 18 },
-    brick: { wall: '#4a2a22', lit: ['#ffcf70', '#ffb15c'], dark: ['#0d1118', '#141b27'], frame: '#bdb5a3', brick: true, rough: 235, glassRough: 40 },
-    limestone: { wall: '#6f6d68', lit: ['#ffcf70', '#7fe9ff'], dark: ['#10151f', '#182233'], frame: '#a9a597', brick: false, rough: 225, glassRough: 40 },
-    darkstone: { wall: '#252b3a', lit: ['#ffcf70', '#ff9f5c'], dark: ['#0b1018', '#121a2a'], frame: '#4a5268', brick: false, rough: 225, glassRough: 40 }
+    glass:     { wall: '#10151f', frame: '#222c3f', shape: 'flat',  brick: false, rough: 200, glassRough: 14, curtain: true },
+    brick:     { wall: '#4a2a22', frame: '#c2b9a6', shape: 'flat',  brick: true,  rough: 235, glassRough: 38 },
+    limestone: { wall: '#716f69', frame: '#b0ab9b', shape: 'point', brick: false, rough: 225, glassRough: 38 },
+    darkstone: { wall: '#272d3c', frame: '#566079', shape: 'round', brick: false, rough: 225, glassRough: 38 }
   }[style];
+  const SIZE = 1024, N = 8, C = SIZE / N;                       // an 8 x 8 grid of windows, 128 px each
+  const mk = () => { const c = document.createElement('canvas'); c.width = SIZE; c.height = SIZE; return [c, c.getContext('2d')]; };
+  const [colorCanvas, ctx] = mk(), [roughCanvas, rCtx] = mk(), [emiCanvas, eCtx] = mk();
+  const grey = (v) => `rgb(${v},${v},${v})`;
+  ctx.fillStyle = S.wall; ctx.fillRect(0, 0, SIZE, SIZE);
+  rCtx.fillStyle = grey(S.rough); rCtx.fillRect(0, 0, SIZE, SIZE);
+  eCtx.fillStyle = '#000'; eCtx.fillRect(0, 0, SIZE, SIZE);
 
-  const colorCanvas = document.createElement('canvas');
-  colorCanvas.width = 256;
-  colorCanvas.height = 512;
-  const ctx = colorCanvas.getContext('2d');
-
-  const roughCanvas = document.createElement('canvas');
-  roughCanvas.width = 256;
-  roughCanvas.height = 512;
-  const rCtx = roughCanvas.getContext('2d');
-
-  ctx.fillStyle = S.wall;
-  ctx.fillRect(0, 0, 256, 512);
-  rCtx.fillStyle = `rgb(${S.rough}, ${S.rough}, ${S.rough})`;
-  rCtx.fillRect(0, 0, 256, 512);
-
-  if (S.brick) {                                   // individual bricks with slight colour variation
-    for (let y = 0; y < 512; y += 8) {
-      for (let x = (y / 8) % 2 ? -8 : 0; x < 256; x += 16) {
-        ctx.fillStyle = `rgb(${70 + (Math.random() * 30 | 0)}, ${38 + (Math.random() * 18 | 0)}, ${30 + (Math.random() * 14 | 0)})`;
-        ctx.fillRect(x + 1, y + 1, 14, 6);
+  if (S.brick) {                                                  // individual bricks, slightly different in colour
+    for (let y = 0; y < SIZE; y += 16) {
+      for (let x = (y / 16) % 2 ? -16 : 0; x < SIZE; x += 32) {
+        ctx.fillStyle = `rgb(${72 + (Math.random() * 34 | 0)}, ${38 + (Math.random() * 20 | 0)}, ${30 + (Math.random() * 14 | 0)})`;
+        ctx.fillRect(x + 2, y + 2, 28, 12);
       }
     }
   }
 
-  const cols = 8;
-  const rows = 22;
-  const padX = 14;
-  const padY = 14;
-  const cellW = (256 - padX * 2) / cols;
-  const cellH = (512 - padY * 2) / rows;
+  // outline of a window opening: flat, round-arched or pointed (gothic)
+  function path(c, x0, y0, x1, y1, shape) {
+    const cx = (x0 + x1) / 2, w = x1 - x0;
+    c.beginPath(); c.moveTo(x0, y1);
+    if (shape === 'flat') { c.lineTo(x0, y0); c.lineTo(x1, y0); }
+    else if (shape === 'round') { c.lineTo(x0, y0 + w / 2); c.arc(cx, y0 + w / 2, w / 2, Math.PI, 0); }
+    else { c.lineTo(x0, y0 + w * 0.75); c.quadraticCurveTo(x0, y0 + w * 0.2, cx, y0); c.quadraticCurveTo(x1, y0 + w * 0.2, x1, y0 + w * 0.75); }
+    c.lineTo(x1, y1); c.closePath();
+  }
 
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const wx = padX + c * cellW + 3;
-      const wy = padY + r * cellH + 3;
-      const ww = cellW - 6;
-      const wh = cellH - 6;
-      const roll = rand();
+  for (let r = 0; r < N; r++) {
+    for (let c = 0; c < N; c++) {
+      const ox = c * C, oy = r * C, roll = rand();
+      const curtain = S.curtain;
+      const x0 = ox + (curtain ? 6 : 38), x1 = ox + (curtain ? 122 : 90);
+      const y0 = oy + (curtain ? 10 : 16), y1 = oy + (curtain ? 104 : 112);
+      const shape = S.shape;
 
-      if (S.frame) {                               // stone surround and sill
+      if (!curtain) {                                             // stone surround, lintel and sill
         ctx.fillStyle = S.frame;
-        ctx.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
-        ctx.fillRect(wx - 5, wy + wh, ww + 10, 4);
+        path(ctx, x0 - 7, y0 - 7, x1 + 7, y1, shape); ctx.fill();
+        ctx.fillRect(x0 - 11, y1, x1 - x0 + 22, 8);
+        ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(x0 - 11, y1 + 8, x1 - x0 + 22, 3);
+        if (style === 'brick') { ctx.fillStyle = S.frame; ctx.fillRect(x0 - 12, y0 - 16, x1 - x0 + 24, 10); }
+        rCtx.fillStyle = grey(150); path(rCtx, x0 - 7, y0 - 7, x1 + 7, y1, shape); rCtx.fill();
       }
 
-      rCtx.fillStyle = `rgb(${S.glassRough}, ${S.glassRough}, ${S.glassRough})`;
-      rCtx.fillRect(wx, wy, ww, wh);
+      const lit = roll < 0.13 ? ['#ffe2a0', '#ffb25c'] : roll < 0.18 ? ['#bfe6ff', '#5aa0d8'] : roll < 0.22 ? ['#a8763a', '#6b4420'] : null;
+      const unlit = roll < 0.6 ? ['#0b1220', '#17263f'] : ['#070b14', '#101a2c'];
+      const g = ctx.createLinearGradient(0, y0, 0, y1); const cols = lit || unlit; g.addColorStop(0, cols[0]); g.addColorStop(1, cols[1]);
 
-      if (roll < 0.13) ctx.fillStyle = S.lit[0];
-      else if (roll < 0.21) ctx.fillStyle = S.lit[1];
-      else if (roll < 0.55) ctx.fillStyle = S.dark[0];
-      else ctx.fillStyle = S.dark[1];
-      ctx.fillRect(wx, wy, ww, wh);
-
-      if (style === 'glass') {
-        ctx.fillStyle = 'rgba(180, 235, 255, 0.14)';
-        ctx.fillRect(wx + 2, wy + 2, ww * 0.35, wh - 4);
+      ctx.save(); path(ctx, x0, y0, x1, y1, shape); ctx.clip();
+      ctx.fillStyle = g; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      if (lit) {
+        if (Math.random() < 0.7) { ctx.fillStyle = 'rgba(80,30,20,0.5)'; ctx.fillRect(x0, y0, 9, y1 - y0); ctx.fillRect(x1 - 9, y0, 9, y1 - y0); }   // curtains
+        if (Math.random() < 0.25) { ctx.fillStyle = 'rgba(30,15,8,0.45)'; for (let y = y0; y < y0 + (y1 - y0) * 0.45; y += 7) ctx.fillRect(x0, y, x1 - x0, 3); }   // blinds
+        if (Math.random() < 0.08) { ctx.fillStyle = 'rgba(20,10,6,0.85)'; const mx = (x0 + x1) / 2; ctx.beginPath(); ctx.arc(mx, y1 - 34, 7, 0, 7); ctx.fill(); ctx.fillRect(mx - 9, y1 - 26, 18, 26); }   // someone at the window
+      } else {
+        ctx.fillStyle = 'rgba(170,215,255,0.10)'; ctx.beginPath(); ctx.moveTo(x0, y1); ctx.lineTo(x0 + 26, y0); ctx.lineTo(x0 + 44, y0); ctx.lineTo(x0 + 18, y1); ctx.fill();   // reflection
       }
+      ctx.restore();
+
+      if (lit) {                                                  // the glow map only has the lit windows
+        const eg = eCtx.createLinearGradient(0, y0, 0, y1); eg.addColorStop(0, lit[0]); eg.addColorStop(1, lit[1]);
+        eCtx.save(); path(eCtx, x0, y0, x1, y1, shape); eCtx.clip(); eCtx.fillStyle = eg; eCtx.fillRect(x0, y0, x1 - x0, y1 - y0);
+        eCtx.fillStyle = 'rgba(0,0,0,0.55)'; eCtx.fillRect(x0, y0, 9, y1 - y0); eCtx.fillRect(x1 - 9, y0, 9, y1 - y0); eCtx.restore();
+      }
+      rCtx.fillStyle = grey(S.glassRough); path(rCtx, x0, y0, x1, y1, shape); rCtx.fill();
+
+      // window bars: a vertical bar and a transom (curtain walls get two vertical bars)
+      ctx.fillStyle = curtain ? S.frame : '#0a0d14'; eCtx.fillStyle = '#000';
+      const bars = curtain ? [x0 + (x1 - x0) / 3, x0 + 2 * (x1 - x0) / 3] : [(x0 + x1) / 2];
+      bars.forEach((bx) => { ctx.fillRect(bx - 2, y0, 4, y1 - y0); eCtx.fillRect(bx - 2, y0, 4, y1 - y0); });
+      if (!curtain) { const ty = y0 + (y1 - y0) * 0.36; ctx.fillRect(x0, ty, x1 - x0, 4); eCtx.fillRect(x0, ty, x1 - x0, 4); }
+      if (curtain) { ctx.fillStyle = '#0c1018'; ctx.fillRect(ox, oy + 104, C, 24); }          // spandrel panel under each glass window
     }
-    if (S.frame && r % 4 === 3) {                  // horizontal stone band every few floors
-      ctx.fillStyle = S.frame;
-      ctx.fillRect(0, padY + (r + 1) * cellH - 2, 256, 3);
+    if (!S.curtain && r % 4 === 3) {                              // stone band every few floors
+      ctx.fillStyle = S.frame; ctx.fillRect(0, (r + 1) * C - 6, SIZE, 6);
+      ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(0, (r + 1) * C, SIZE, 3);
     }
   }
+  if (style === 'glass') for (let k = 0; k < 176 - N * N; k++) rand();   // keeps the rest of the city layout identical
 
-  const map = new THREE.CanvasTexture(colorCanvas);
-  map.wrapS = THREE.RepeatWrapping;
-  map.wrapT = THREE.RepeatWrapping;
-  map.encoding = THREE.sRGBEncoding;
-  map.anisotropy = 4;
-
-  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
-  roughnessMap.wrapS = THREE.RepeatWrapping;
-  roughnessMap.wrapT = THREE.RepeatWrapping;
-
-  return { map, roughnessMap };
+  const tex = (cv, srgb) => { const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.encoding = THREE.sRGBEncoding; return t; };
+  return { map: tex(colorCanvas, true), roughnessMap: tex(roughCanvas, false), emissiveMap: tex(emiCanvas, true) };
 }
 
 export function buildGothamCity(scene) {
@@ -198,7 +204,7 @@ export function buildGothamCity(scene) {
   const envMap = createGothamEnvMap();
   scene.environment = envMap;
   scene.background = new THREE.Color(0x060916);
-  scene.fog = new THREE.FogExp2(0x0b1226, 0.0021);
+  scene.fog = new THREE.FogExp2(0x0b1226, 0.0017);
 
   scene.add(new THREE.HemisphereLight(0x88a6e8, 0x161224, 1.0));
 
@@ -218,23 +224,26 @@ export function buildGothamCity(scene) {
     envMap,
     envMapIntensity: 0.6
   });
-  const streetMesh = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), streetMat);
+  const streetMesh = new THREE.Mesh(new THREE.PlaneGeometry(2600, 2600), streetMat);
   streetMesh.rotation.x = -Math.PI / 2;
   streetMesh.position.y = 0;
   scene.add(streetMesh);
 
   colliders.push(
     new THREE.Box3(
-      new THREE.Vector3(-800, -5, -800),
-      new THREE.Vector3(800, 0, 800)
+      new THREE.Vector3(-1300, -5, -1300),
+      new THREE.Vector3(1300, 0, 1300)
     )
   );
 
-  const { map: facadeMap, roughnessMap: facadeRough } = createFacadeTextures(rand);
+  const { map: facadeMap, roughnessMap: facadeRough, emissiveMap: facadeEmi } = createFacadeTextures(rand);
 
   const glassTowerMat = new THREE.MeshStandardMaterial({
     map: facadeMap,
     roughnessMap: facadeRough,
+    emissive: 0xffffff,
+    emissiveMap: facadeEmi,
+    emissiveIntensity: 1.1,
     roughness: 0.25,
     metalness: 0.82,
     envMap,
@@ -249,6 +258,9 @@ export function buildGothamCity(scene) {
     const mat = new THREE.MeshStandardMaterial({
       map: tex.map,
       roughnessMap: tex.roughnessMap,
+      emissive: 0xffffff,
+      emissiveMap: tex.emissiveMap,
+      emissiveIntensity: 0.9,
       roughness: 1,
       metalness: 0.08,
       envMap,
@@ -302,7 +314,7 @@ export function buildGothamCity(scene) {
   // Scale a box's texture coordinates so every window is the same real-world size (about 3.4 m x 3.6 m).
   function scaleFacadeUV(geo, w, d, h) {
     const uv = geo.attributes.uv;
-    const rows = Math.max(1, Math.round(h / 3.6)) / 22;
+    const rows = Math.max(1, Math.round(h / 3.6)) / 8;
     const colsW = Math.max(1, Math.round(w / 3.4)) / 8;
     const colsD = Math.max(1, Math.round(d / 3.4)) / 8;
     for (let i = 0; i < uv.count; i++) {
@@ -311,37 +323,36 @@ export function buildGothamCity(scene) {
     }
   }
 
+  // The outer ring of the city is built 'lite' (no collar, deck or rooftop props) so a much wider city stays smooth.
+  let lite = false;
+
   // Zero-Z-fighting solid building tier with separated roof cap & cornice trim
   function addSolidBox(cx, cz, w, d, y0, h, mat, addRoofCap = false, isTop = false) {
     const geo = new THREE.BoxGeometry(w, h, d);
-    if (mat.userData && mat.userData.facade) scaleFacadeUV(geo, w, d, h);
-    const mesh = new THREE.Mesh(geo, mat);
+    const facade = mat.userData && mat.userData.facade;
+    if (facade) scaleFacadeUV(geo, w, d, h);
+    const material = lite && facade ? [mat, mat, roofDeckMat, roofDeckMat, mat, mat] : mat;   // dark roof, not a window texture
+    const mesh = new THREE.Mesh(geo, material);
     mesh.position.set(cx, y0 + h / 2, cz);
     scene.add(mesh);
 
     let topY = y0 + h;
 
-    if (addRoofCap) {
+    if (addRoofCap && !lite) {
       // Cornice collar sits strictly below topY so it never shares the top face
       const collarH = 0.55;
-      const collar = new THREE.Mesh(
-        new THREE.BoxGeometry(w + 0.65, collarH, d + 0.65),
-        trimMat
-      );
+      const collar = new THREE.Mesh(new THREE.BoxGeometry(w + 0.65, collarH, d + 0.65), trimMat);
       collar.position.set(cx, topY - collarH / 2 - 0.05, cz);
       scene.add(collar);
 
       // Dedicated solid roof deck slab sitting cleanly ON TOP of the tower
       const deckH = 0.22;
-      const deck = new THREE.Mesh(
-        new THREE.BoxGeometry(w - 0.15, deckH, d - 0.15),
-        roofDeckMat
-      );
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(w - 0.15, deckH, d - 0.15), roofDeckMat);
       deck.position.set(cx, topY + deckH / 2, cz);
       scene.add(deck);
 
       topY += deckH;
-    if (addRoofCap) decorateRoof(cx, cz, w, d, topY, isTop);
+      decorateRoof(cx, cz, w, d, topY, isTop);
     }
 
     colliders.push(
@@ -368,77 +379,89 @@ export function buildGothamCity(scene) {
   }
 
   // Central Wayne / Gotham Clock Tower (Tall landmark)
-  let ctY = addSolidBox(0, 0, 28, 28, 0, 34, gothicStoneMat, true);
-  ctY = addSolidBox(0, 0, 22, 22, ctY, 28, glassTowerMat, true);
-  ctY = addSolidBox(0, 0, 15, 15, ctY, 22, gothicStoneMat, true, true);
+  let ctY = addSolidBox(0, 0, 28, 28, 0, 75, gothicStoneMat, true);
+  ctY = addSolidBox(0, 0, 22, 22, ctY, 62, glassTowerMat, true);
+  ctY = addSolidBox(0, 0, 15, 15, ctY, 48, gothicStoneMat, true, true);
   addRooftopGargoyle(0, 8, ctY);
 
-  // Expanded 11x11 Gotham District (-5 to +5) with wide height variation
-  const shopBlocks = [{ cx: 0, cz: 0, w: 28, d: 28, y0: 0, h: 34 }];   // ground floors that get shops and signs
+  // A wide Gotham: a detailed core (-5..5) and a simpler outer ring out to +/-8, with much taller towers
+  const shopBlocks = [{ cx: 0, cz: 0, w: 28, d: 28, y0: 0, h: 75 }];   // ground floors that get shops and signs
   const billboards = [];
   const blockSpacing = 58;
+
+  function buildBlock(gx, gz, R) {
+    const cx = gx * blockSpacing;
+    const cz = gz * blockSpacing;
+
+    // Sidewalk base
+    let currentY = addSolidBox(cx, cz, 42, 42, 0, 0.42, trimMat, false);
+
+    // Height archetypes: 0 = low brownstone block, 1 = mid-rise, 2 = supertall skyscraper
+    const archetypeRoll = R();
+    const isGlass = R() > 0.38;
+    const buildingMat = isGlass ? glassTowerMat : stoneVariants[Math.floor(rand2() * 3)];
+
+    let tiers;
+    let baseMinH;
+    let baseRangeH;
+    if (archetypeRoll < 0.28) {
+      // Low-rise block: one or two tiers of 21 m - 42 m
+      tiers = 1 + Math.floor(R() * 2);
+      baseMinH = 21;
+      baseRangeH = 21;
+    } else if (archetypeRoll < 0.72) {
+      // Mid-rise tower: two or three tiers of 33 m - 69 m (about 65 m - 205 m)
+      tiers = 2 + Math.floor(R() * 2);
+      baseMinH = 33;
+      baseRangeH = 36;
+    } else {
+      // Supertall skyscraper: three or four tiers of 45 m - 93 m (about 135 m - 370 m)
+      tiers = 3 + Math.floor(R() * 2);
+      baseMinH = 45;
+      baseRangeH = 48;
+    }
+
+    let width = 24 + Math.floor(R() * 12);
+    let depth = 24 + Math.floor(R() * 12);
+
+    for (let t = 0; t < tiers; t++) {
+      const tierH = baseMinH + R() * baseRangeH;
+      if (!lite && t === 0) shopBlocks.push({ cx, cz, w: width, d: depth, y0: currentY, h: tierH });
+      currentY = addSolidBox(cx, cz, width, depth, currentY, tierH, buildingMat, true);
+      width = Math.max(9, width - (4 + Math.floor(R() * 3)));
+      depth = Math.max(9, depth - (4 + Math.floor(R() * 3)));
+    }
+
+    if (!lite && archetypeRoll < 0.28) billboards.push({ cx, cz, w: width, d: depth, topY: currentY });
+
+    // Penthouse / spire crown
+    const crownY = addSolidBox(
+      cx,
+      cz,
+      Math.max(5.5, width - 2.5),
+      Math.max(5.5, depth - 2.5),
+      currentY,
+      2.6 + R() * 3.5,
+      copperMat,
+      true,
+      true
+    );
+    if (!lite) addRooftopGargoyle(cx, cz + Math.max(2.6, depth * 0.34), crownY);
+  }
+
   for (let gx = -5; gx <= 5; gx++) {
     for (let gz = -5; gz <= 5; gz++) {
-      if (gx === 0 && gz === 0) continue;
-      const cx = gx * blockSpacing;
-      const cz = gz * blockSpacing;
-
-      // Sidewalk base
-      let currentY = addSolidBox(cx, cz, 42, 42, 0, 0.42, trimMat, false);
-
-      // Height archetypes: 0 = low warehouse/brownstone, 1 = mid-rise, 2 = supertall skyscraper
-      const archetypeRoll = rand();
-      const isGlass = rand() > 0.38;
-      const buildingMat = isGlass ? glassTowerMat : stoneVariants[Math.floor(rand2() * 3)];
-
-      let tiers;
-      let baseMinH;
-      let baseRangeH;
-      if (archetypeRoll < 0.28) {
-        // Low-rise Gotham block (16m - 34m)
-        tiers = 1 + Math.floor(rand() * 2);
-        baseMinH = 14;
-        baseRangeH = 14;
-      } else if (archetypeRoll < 0.72) {
-        // Mid-rise tower (42m - 88m)
-        tiers = 2 + Math.floor(rand() * 2);
-        baseMinH = 22;
-        baseRangeH = 24;
-      } else {
-        // Supertall Gotham skyscraper (95m - 165m)
-        tiers = 3 + Math.floor(rand() * 2);
-        baseMinH = 30;
-        baseRangeH = 32;
-      }
-
-      let width = 24 + Math.floor(rand() * 12);
-      let depth = 24 + Math.floor(rand() * 12);
-
-      for (let t = 0; t < tiers; t++) {
-        const tierH = baseMinH + rand() * baseRangeH;
-        if (t === 0) shopBlocks.push({ cx, cz, w: width, d: depth, y0: currentY, h: tierH });
-        currentY = addSolidBox(cx, cz, width, depth, currentY, tierH, buildingMat, true);
-        width = Math.max(9, width - (4 + Math.floor(rand() * 3)));
-        depth = Math.max(9, depth - (4 + Math.floor(rand() * 3)));
-      }
-
-      if (archetypeRoll < 0.28) billboards.push({ cx, cz, w: width, d: depth, topY: currentY });
-
-      // Penthouse / spire crown
-      const crownY = addSolidBox(
-        cx,
-        cz,
-        Math.max(5.5, width - 2.5),
-        Math.max(5.5, depth - 2.5),
-        currentY,
-        2.6 + rand() * 3.5,
-        copperMat,
-        true,
-        true
-      );
-      addRooftopGargoyle(cx, cz + Math.max(2.6, depth * 0.34), crownY);
+      if (gx !== 0 || gz !== 0) buildBlock(gx, gz, rand);       // the original core keeps its layout
     }
   }
+  lite = true;
+  const rand3 = createSeededRandom(555);
+  for (let gx = -8; gx <= 8; gx++) {
+    for (let gz = -8; gz <= 8; gz++) {
+      if (Math.max(Math.abs(gx), Math.abs(gz)) > 5) buildBlock(gx, gz, rand3);
+    }
+  }
+  lite = false;
 
   const street = buildStreetLife(scene, { blocks: shopBlocks, billboards, blockSpacing, envMap, colliders });
   buildRoofProps();
@@ -477,5 +500,5 @@ export function buildGothamCity(scene) {
   // Traffic (moving cars on every street) comes from streetLife.js
   const cars = street.cars;
 
-  return { colliders, roofPerches, patrols, cars };
+  return { colliders, roofPerches, patrols, cars, spawnY: ctY + 2 };
 }
