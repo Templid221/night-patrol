@@ -1,4 +1,4 @@
-import { buildStreetLife } from './streetLife.js?v=sky-balloon-fix-4';
+import { buildStreetLife } from './streetLife.js?v=sky-balloon-fix-5';
 
 function createSeededRandom(seed) {
   let state = seed >>> 0;
@@ -628,29 +628,31 @@ export function buildGothamCity(scene) {
 
     // Print the lettering on a curved, transparent texture band so it follows
     // the envelope instead of floating as a separate sign in front of it.
-    const signCanvas = document.createElement('canvas'); signCanvas.width = 2048; signCanvas.height = 512;
+    const signCanvas = document.createElement('canvas'); signCanvas.width = 3072; signCanvas.height = 512;
     const ctx = signCanvas.getContext('2d');
     const message = 'MADE BY SRIDHAR RAJASEKAR';
+    ctx.fillStyle = 'rgba(45, 11, 18, 0.96)'; ctx.fillRect(0, 0, signCanvas.width, signCanvas.height);
+    ctx.fillStyle = '#e9bc62'; ctx.fillRect(0, 10, signCanvas.width, 10); ctx.fillRect(0, signCanvas.height - 20, signCanvas.width, 10);
     let fontSize = 220;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     do {
       ctx.font = `900 ${fontSize}px Arial, sans-serif`;
-      if (ctx.measureText(message).width <= 1880) break;
+      if (ctx.measureText(message).width <= 2800) break;
       fontSize -= 4;
     }
     while (fontSize > 100);
     ctx.lineJoin = 'round'; ctx.lineWidth = 20; ctx.strokeStyle = 'rgba(25, 10, 15, 0.96)';
-    ctx.strokeText(message, 1024, 256);
+    ctx.strokeText(message, 1536, 256);
     ctx.fillStyle = '#ffe5a0'; ctx.shadowColor = '#ffd46a'; ctx.shadowBlur = 18;
-    ctx.fillText(message, 1024, 256);
+    ctx.fillText(message, 1536, 256);
     const signTexture = new THREE.CanvasTexture(signCanvas);
     signTexture.colorSpace = THREE.SRGBColorSpace;
     signTexture.wrapS = THREE.RepeatWrapping;
     signTexture.repeat.set(3, 1);
-    const signMat = new THREE.MeshBasicMaterial({ map: signTexture, transparent: true, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
+    const signMat = new THREE.MeshBasicMaterial({ map: signTexture, transparent: true, side: THREE.DoubleSide, depthWrite: true, polygonOffset: true, polygonOffsetFactor: -1 });
     const bandGeo = new THREE.BufferGeometry();
     const bandPositions = [], bandUvs = [], bandIndices = [];
-    const bandSegments = 192, bandY = 8.5, surfaceLift = 1.012;
+    const bandSegments = 256, bandY = 9.5, surfaceLift = 1.06;
     for (let i = 0; i <= bandSegments; i++) {
       const theta = (i / bandSegments) * Math.PI * 2;
       const surface = Math.sqrt(1 - (bandY * bandY) / (24 * 24)) * surfaceLift;
