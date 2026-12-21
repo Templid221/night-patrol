@@ -1,4 +1,4 @@
-import { buildStreetLife } from './streetLife.js?v=sky-balloon-fix-3';
+import { buildStreetLife } from './streetLife.js?v=sky-balloon-fix-4';
 
 function createSeededRandom(seed) {
   let state = seed >>> 0;
@@ -626,19 +626,48 @@ export function buildGothamCity(scene) {
     envelope.scale.set(36, 24, 25);
     airship.add(envelope);
 
-    const signCanvas = document.createElement('canvas'); signCanvas.width = 2048; signCanvas.height = 320;
+    // Print the lettering on a curved, transparent texture band so it follows
+    // the envelope instead of floating as a separate sign in front of it.
+    const signCanvas = document.createElement('canvas'); signCanvas.width = 2048; signCanvas.height = 512;
     const ctx = signCanvas.getContext('2d');
-    ctx.fillStyle = '#151522'; ctx.fillRect(0, 0, 2048, 320);
-    ctx.strokeStyle = '#f0c869'; ctx.lineWidth = 16; ctx.strokeRect(12, 12, 2024, 296);
-    ctx.fillStyle = '#fff4d5'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = '900 112px Arial, sans-serif'; ctx.fillText('MADE BY SRIDHAR RAJASEKAR', 1024, 166);
-    const signTexture = new THREE.CanvasTexture(signCanvas); signTexture.colorSpace = THREE.SRGBColorSpace;
-    const signMat = new THREE.MeshBasicMaterial({ map: signTexture, side: THREE.DoubleSide });
-    for (let i = 0; i < 4; i++) {
-      const angle = i * Math.PI / 2;
-      const panel = new THREE.Mesh(new THREE.PlaneGeometry(58, 10), signMat);
-      panel.position.set(Math.sin(angle) * 33, 0, Math.cos(angle) * 23); panel.rotation.y = angle; airship.add(panel);
+    const message = 'MADE BY SRIDHAR RAJASEKAR';
+    let fontSize = 220;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    do {
+      ctx.font = `900 ${fontSize}px Arial, sans-serif`;
+      if (ctx.measureText(message).width <= 1880) break;
+      fontSize -= 4;
     }
+    while (fontSize > 100);
+    ctx.lineJoin = 'round'; ctx.lineWidth = 20; ctx.strokeStyle = 'rgba(25, 10, 15, 0.96)';
+    ctx.strokeText(message, 1024, 256);
+    ctx.fillStyle = '#ffe5a0'; ctx.shadowColor = '#ffd46a'; ctx.shadowBlur = 18;
+    ctx.fillText(message, 1024, 256);
+    const signTexture = new THREE.CanvasTexture(signCanvas);
+    signTexture.colorSpace = THREE.SRGBColorSpace;
+    signTexture.wrapS = THREE.RepeatWrapping;
+    signTexture.repeat.set(3, 1);
+    const signMat = new THREE.MeshBasicMaterial({ map: signTexture, transparent: true, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
+    const bandGeo = new THREE.BufferGeometry();
+    const bandPositions = [], bandUvs = [], bandIndices = [];
+    const bandSegments = 192, bandY = 8.5, surfaceLift = 1.012;
+    for (let i = 0; i <= bandSegments; i++) {
+      const theta = (i / bandSegments) * Math.PI * 2;
+      const surface = Math.sqrt(1 - (bandY * bandY) / (24 * 24)) * surfaceLift;
+      const x = Math.cos(theta) * 36 * surface, z = Math.sin(theta) * 25 * surface;
+      for (const y of [-bandY, bandY]) {
+        bandPositions.push(x, y, z);
+        bandUvs.push(i / bandSegments, y === -bandY ? 0 : 1);
+      }
+      if (i < bandSegments) {
+        const a = i * 2;
+        bandIndices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+    bandGeo.setAttribute('position', new THREE.Float32BufferAttribute(bandPositions, 3));
+    bandGeo.setAttribute('uv', new THREE.Float32BufferAttribute(bandUvs, 2));
+    bandGeo.setIndex(bandIndices); bandGeo.computeVertexNormals();
+    airship.add(new THREE.Mesh(bandGeo, signMat));
 
     const basket = new THREE.Mesh(new THREE.BoxGeometry(5, 2.2, 4), new THREE.MeshStandardMaterial({ color: 0x34313a, roughness: 0.7, metalness: 0.4 }));
     basket.position.y = -31; basket.scale.set(1.5, 1.5, 1.5); airship.add(basket);
