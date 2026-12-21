@@ -57,6 +57,7 @@ function createGothamEnvMap() {
 // Each style also makes a 'glow map' so only the lit windows light up at night.
 // Procedural Gotham facade textures (shared by the game and by this preview test)
 function createFacadeTextures(rand, style = 'glass') {
+  const visualRand = createSeededRandom(({ glass: 1049, brick: 2309, limestone: 4093, darkstone: 5101 })[style]);
   const S = {
     glass:     { wall: '#10151f', frame: '#222c3f', shape: 'flat',  brick: false, rough: 200, glassRough: 14, curtain: true },
     brick:     { wall: '#4a2a22', frame: '#c2b9a6', shape: 'flat',  brick: true,  rough: 235, glassRough: 38 },
@@ -108,8 +109,12 @@ function createFacadeTextures(rand, style = 'glass') {
       }
 
       const lit = roll < 0.13 ? ['#ffe2a0', '#ffb25c'] : roll < 0.18 ? ['#bfe6ff', '#5aa0d8'] : roll < 0.22 ? ['#a8763a', '#6b4420'] : null;
-      const unlit = roll < 0.6 ? ['#0b1220', '#17263f'] : ['#070b14', '#101a2c'];
-      const g = ctx.createLinearGradient(0, y0, 0, y1); const cols = lit || unlit; g.addColorStop(0, cols[0]); g.addColorStop(1, cols[1]);
+      const darkGlass = [
+        ['#080d17', '#111d30'], ['#0b1422', '#182940'], ['#101725', '#202b3b'],
+        ['#09121d', '#1a2c43'], ['#111a29', '#26354a'], ['#070c15', '#142238']
+      ];
+      const unlit = darkGlass[Math.floor(visualRand() * darkGlass.length)];
+      const g = ctx.createLinearGradient(x0, y0, x1, y1); const cols = lit || unlit; g.addColorStop(0, cols[0]); g.addColorStop(1, cols[1]);
 
       ctx.save(); path(ctx, x0, y0, x1, y1, shape); ctx.clip();
       ctx.fillStyle = g; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
@@ -118,7 +123,15 @@ function createFacadeTextures(rand, style = 'glass') {
         if (Math.random() < 0.25) { ctx.fillStyle = 'rgba(30,15,8,0.45)'; for (let y = y0; y < y0 + (y1 - y0) * 0.45; y += 7) ctx.fillRect(x0, y, x1 - x0, 3); }   // blinds
         if (Math.random() < 0.08) { ctx.fillStyle = 'rgba(20,10,6,0.85)'; const mx = (x0 + x1) / 2; ctx.beginPath(); ctx.arc(mx, y1 - 34, 7, 0, 7); ctx.fill(); ctx.fillRect(mx - 9, y1 - 26, 18, 26); }   // someone at the window
       } else {
-        ctx.fillStyle = 'rgba(170,215,255,0.10)'; ctx.beginPath(); ctx.moveTo(x0, y1); ctx.lineTo(x0 + 26, y0); ctx.lineTo(x0 + 44, y0); ctx.lineTo(x0 + 18, y1); ctx.fill();   // reflection
+        // Layered, soft skyline reflections; the angle and strength vary from pane to pane.
+        const shine = 0.07 + visualRand() * 0.13;
+        const offset = 12 + visualRand() * 42;
+        ctx.fillStyle = `rgba(165,205,245,${shine})`;
+        ctx.beginPath(); ctx.moveTo(x0 + offset, y1); ctx.lineTo(x0 + offset + 20, y0); ctx.lineTo(x0 + offset + 37, y0); ctx.lineTo(x0 + offset + 17, y1); ctx.fill();
+        ctx.fillStyle = `rgba(56,232,255,${0.025 + visualRand() * 0.045})`;
+        ctx.fillRect(x0 + 5 + visualRand() * Math.max(1, (x1 - x0) * 0.45), y0, 2 + visualRand() * 5, y1 - y0);
+        ctx.fillStyle = 'rgba(210,225,255,0.08)';
+        ctx.fillRect(x0 + 4, y0 + (y1 - y0) * (0.18 + visualRand() * 0.5), x1 - x0 - 8, 1 + visualRand() * 2);
       }
       ctx.restore();
 
@@ -127,7 +140,7 @@ function createFacadeTextures(rand, style = 'glass') {
         eCtx.save(); path(eCtx, x0, y0, x1, y1, shape); eCtx.clip(); eCtx.fillStyle = eg; eCtx.fillRect(x0, y0, x1 - x0, y1 - y0);
         eCtx.fillStyle = 'rgba(0,0,0,0.55)'; eCtx.fillRect(x0, y0, 9, y1 - y0); eCtx.fillRect(x1 - 9, y0, 9, y1 - y0); eCtx.restore();
       }
-      rCtx.fillStyle = grey(S.glassRough); path(rCtx, x0, y0, x1, y1, shape); rCtx.fill();
+      rCtx.fillStyle = grey(lit ? S.glassRough + 20 : 8 + Math.floor(visualRand() * 25)); path(rCtx, x0, y0, x1, y1, shape); rCtx.fill();
 
       // window bars: a vertical bar and a transom (curtain walls get two vertical bars)
       ctx.fillStyle = curtain ? S.frame : '#0a0d14'; eCtx.fillStyle = '#000';
@@ -289,6 +302,16 @@ export function buildGothamCity(scene) {
     polygonOffsetUnits: -2
   });
 
+  const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x777b84, roughness: 0.94, metalness: 0.02 });
+  const sidewalkJointMat = new THREE.MeshStandardMaterial({ color: 0x4b505b, roughness: 1 });
+  const curbMat = new THREE.MeshStandardMaterial({ color: 0x9699a0, roughness: 0.88 });
+  const sidewalkJointGeo = new THREE.BoxGeometry(0.055, 0.012, 39.5);
+  const sidewalkJointInstances = [];
+  const curbInstances = [];
+  const _sidewalkQuat = new THREE.Quaternion();
+  const _sidewalkScale = new THREE.Vector3(1, 1, 1);
+  const _sidewalkPos = new THREE.Vector3();
+
   const goldAccentMat = new THREE.MeshStandardMaterial({
     color: 0xe6b445,
     roughness: 0.28,
@@ -393,8 +416,22 @@ export function buildGothamCity(scene) {
     const cx = gx * blockSpacing;
     const cz = gz * blockSpacing;
 
-    // Sidewalk base
-    let currentY = addSolidBox(cx, cz, 42, 42, 0, 0.42, trimMat, false);
+    // Raised sidewalk apron around every building block, with joints and a curb at the road edge.
+    let currentY = addSolidBox(cx, cz, 42, 42, 0, 0.42, sidewalkMat, false);
+    const jointY = currentY + 0.008;
+    for (let p = -19.5; p <= 19.5; p += 3.25) {
+      _sidewalkPos.set(cx + p, jointY, cz); _sidewalkQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0);
+      sidewalkJointInstances.push(new THREE.Matrix4().compose(_sidewalkPos.clone(), _sidewalkQuat.clone(), _sidewalkScale));
+      _sidewalkPos.set(cx, jointY, cz + p); _sidewalkQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+      sidewalkJointInstances.push(new THREE.Matrix4().compose(_sidewalkPos.clone(), _sidewalkQuat.clone(), _sidewalkScale));
+    }
+    const curbH = 0.12;
+    [
+      [42, curbH, 0.22, cx, currentY + curbH / 2, cz - 20.9],
+      [42, curbH, 0.22, cx, currentY + curbH / 2, cz + 20.9],
+      [0.22, curbH, 42, cx - 20.9, currentY + curbH / 2, cz],
+      [0.22, curbH, 42, cx + 20.9, currentY + curbH / 2, cz]
+    ].forEach(([w, h, d, x, y, z]) => curbInstances.push({ w, h, d, x, y, z }));
 
     // Height archetypes: 0 = low brownstone block, 1 = mid-rise, 2 = supertall skyscraper
     const archetypeRoll = R();
@@ -462,6 +499,19 @@ export function buildGothamCity(scene) {
     }
   }
   lite = false;
+
+  const jointMesh = new THREE.InstancedMesh(sidewalkJointGeo, sidewalkJointMat, sidewalkJointInstances.length);
+  sidewalkJointInstances.forEach((matrix, i) => jointMesh.setMatrixAt(i, matrix));
+  jointMesh.instanceMatrix.needsUpdate = true;
+  scene.add(jointMesh);
+  const curbGeo = new THREE.BoxGeometry(1, 1, 1);
+  const curbMesh = new THREE.InstancedMesh(curbGeo, curbMat, curbInstances.length);
+  curbInstances.forEach((c, i) => {
+    _sidewalkPos.set(c.x, c.y, c.z); _sidewalkQuat.identity(); _sidewalkScale.set(c.w, c.h, c.d);
+    curbMesh.setMatrixAt(i, new THREE.Matrix4().compose(_sidewalkPos, _sidewalkQuat, _sidewalkScale));
+  });
+  curbMesh.instanceMatrix.needsUpdate = true;
+  scene.add(curbMesh);
 
   const street = buildStreetLife(scene, { blocks: shopBlocks, billboards, blockSpacing, envMap, colliders });
   buildRoofProps();
