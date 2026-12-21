@@ -15,11 +15,11 @@ function createGothamEnvMap() {
   const faces = [];
   for (let f = 0; f < 6; f++) {
     const canvas = document.createElement('canvas');
-    canvas.width = 128;
-    canvas.height = 128;
+    canvas.width = 256;
+    canvas.height = 256;
     const ctx = canvas.getContext('2d');
 
-    const grad = ctx.createLinearGradient(0, 0, 0, 128);
+    const grad = ctx.createLinearGradient(0, 0, 0, 256);
     if (f === 2) {
       // Top sky
       grad.addColorStop(0, '#091126');
@@ -37,18 +37,38 @@ function createGothamEnvMap() {
       grad.addColorStop(1, '#090d1a');
     }
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillRect(0, 0, 256, 256);
 
     // Horizon city light speckles
     if (f !== 2 && f !== 3) {
       for (let i = 0; i < 90; i++) {
         ctx.fillStyle = i % 3 === 0 ? 'rgba(56,232,255,0.75)' : 'rgba(255,210,125,0.75)';
-        ctx.fillRect((i * 37) % 128, 62 + ((i * 19) % 42), 2, 2);
+        ctx.fillRect((i * 73) % 256, 130 + ((i * 41) % 84), 2, 2);
       }
+      // Layered, backlit skyline silhouettes provide broad shapes for glass to reflect.
+      let x = 0;
+      while (x < 256) {
+        const w = 12 + ((x * 13 + f * 7) % 25);
+        const h = 24 + ((x * 17 + f * 19) % 72);
+        ctx.fillStyle = `rgba(3,7,16,${0.68 + (x % 3) * 0.08})`;
+        ctx.fillRect(x, 213 - h, w, h + 43);
+        if ((x + f) % 3 === 0) {
+          ctx.fillStyle = 'rgba(68,202,255,0.38)';
+          for (let wy = 224 - h; wy < 210; wy += 9) {
+            if ((wy + x) % 4 !== 0) ctx.fillRect(x + 4, wy, 2, 3);
+            if ((wy + x) % 5 === 0) ctx.fillRect(x + w - 6, wy + 2, 2, 3);
+          }
+        }
+        x += w + 2;
+      }
+      const glow = ctx.createLinearGradient(0, 150, 0, 225);
+      glow.addColorStop(0, 'rgba(45,180,255,0)'); glow.addColorStop(0.65, 'rgba(45,180,255,0.13)'); glow.addColorStop(1, 'rgba(255,151,74,0.12)');
+      ctx.fillStyle = glow; ctx.fillRect(0, 150, 256, 80);
     }
     faces.push(canvas);
   }
   const cubeTex = new THREE.CubeTexture(faces);
+  cubeTex.encoding = THREE.sRGBEncoding;
   cubeTex.needsUpdate = true;
   return cubeTex;
 }
@@ -232,8 +252,8 @@ export function buildGothamCity(scene) {
   // Expanded Gotham ground (1600 x 1600)
   const streetMat = new THREE.MeshStandardMaterial({
     color: 0x0f131f,
-    roughness: 0.32,
-    metalness: 0.45,
+    roughness: 0.2,
+    metalness: 0.58,
     envMap,
     envMapIntensity: 0.6
   });
@@ -260,7 +280,7 @@ export function buildGothamCity(scene) {
     roughness: 0.25,
     metalness: 0.82,
     envMap,
-    envMapIntensity: 1.45
+    envMapIntensity: 2.15
   });
 
   glassTowerMat.userData.facade = true;
@@ -277,7 +297,7 @@ export function buildGothamCity(scene) {
       roughness: 1,
       metalness: 0.08,
       envMap,
-      envMapIntensity: 0.35
+      envMapIntensity: 0.7
     });
     mat.userData.facade = true;
     return mat;
@@ -401,6 +421,107 @@ export function buildGothamCity(scene) {
     roofPerches.push(new THREE.Vector3(cx, roofY + 1.6, cz));
   }
 
+  function addJusticeHall(cx, cz) {
+    addSolidBox(cx, cz, 42, 42, 0, 0.42, sidewalkMat, false);
+    const stone = new THREE.MeshStandardMaterial({ color: 0x9b9589, roughness: 0.76, metalness: 0.08 });
+    const roof = new THREE.MeshStandardMaterial({ color: 0x424958, roughness: 0.42, metalness: 0.52, envMap, envMapIntensity: 0.8 });
+    const steps = [
+      [31, 0.35, 24, cx, 0.6, cz - 9], [27, 0.35, 20, cx, 0.95, cz - 9], [23, 0.35, 16, cx, 1.3, cz - 9]
+    ];
+    steps.forEach(([w, h, d, x, y, z]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), stone); m.position.set(x, y, z); scene.add(m); });
+    const main = new THREE.Mesh(new THREE.BoxGeometry(32, 20, 23), stone);
+    main.position.set(cx, 11.5, cz + 1.5); scene.add(main);
+    const columnGeo = new THREE.CylinderGeometry(0.58, 0.78, 15.5, 12, 1);
+    for (let i = 0; i < 8; i++) {
+      const x = cx - 13 + i * 3.72;
+      const col = new THREE.Mesh(columnGeo, stone); col.position.set(x, 9.2, cz - 11.8); scene.add(col);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.45, 1.55), stone); cap.position.set(x, 17.1, cz - 11.8); scene.add(cap);
+    }
+    const entablature = new THREE.Mesh(new THREE.BoxGeometry(34, 1.8, 4), stone); entablature.position.set(cx, 17.5, cz - 11); scene.add(entablature);
+    const pedimentShape = new THREE.Shape(); pedimentShape.moveTo(-16, 0); pedimentShape.lineTo(16, 0); pedimentShape.lineTo(0, 7); pedimentShape.closePath();
+    const pedimentGeo = new THREE.ExtrudeGeometry(pedimentShape, { depth: 2.3, bevelEnabled: false });
+    const pediment = new THREE.Mesh(pedimentGeo, stone); pediment.position.set(cx, 18.35, cz - 13.3); scene.add(pediment);
+    const roofBase = new THREE.Mesh(new THREE.CylinderGeometry(8, 13, 5.8, 12), roof); roofBase.position.set(cx, 23.8, cz + 2); scene.add(roofBase);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(8.4, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), roof); dome.position.set(cx, 26.4, cz + 2); scene.add(dome);
+    const cupola = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.2, 3.2, 10), stone); cupola.position.set(cx, 34, cz + 2); scene.add(cupola);
+    const statueMat = new THREE.MeshStandardMaterial({ color: 0xd2b66d, roughness: 0.38, metalness: 0.72, envMap, envMapIntensity: 1.1 });
+    const statue = new THREE.Group(); statue.position.set(cx, 35.8, cz + 2); scene.add(statue);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.7, 2.2, 8), statueMat); body.position.y = 1.1; statue.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.48, 8, 6), statueMat); head.position.y = 2.55; statue.add(head);
+    const blindfold = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.16, 0.62), statueMat); blindfold.position.set(0, 2.61, 0.03); statue.add(blindfold);
+    const sword = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.8, 0.12), statueMat); sword.position.set(0.9, 2.0, 0); sword.rotation.z = -0.24; statue.add(sword);
+    const scaleBeam = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.12), statueMat); scaleBeam.position.set(-0.9, 2.55, 0); scaleBeam.rotation.z = -0.08; statue.add(scaleBeam);
+    const scaleStem = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 0.1), statueMat); scaleStem.position.set(-0.9, 2.1, 0); statue.add(scaleStem);
+    for (const s of [-1, 1]) {
+      const chain = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.65, 0.05), statueMat); chain.position.set(-0.9 + s * 0.95, 2.15, 0); statue.add(chain);
+      const pan = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.25, 0.12, 10), statueMat); pan.position.set(-0.9 + s * 0.95, 1.78, 0); statue.add(pan);
+    }
+    colliders.push(new THREE.Box3(new THREE.Vector3(cx - 18, 0.42, cz - 16), new THREE.Vector3(cx + 18, 40, cz + 15)));
+    roofPerches.push(new THREE.Vector3(cx, 38.5, cz + 2));
+  }
+
+  function addWayneTower(cx, cz) {
+    addSolidBox(cx, cz, 42, 42, 0, 0.42, sidewalkMat, false);
+    const tiers = [[34, 42], [29, 55], [24, 62], [19, 48], [13, 32]];
+    let y = 0.42;
+    tiers.forEach(([width, height], i) => {
+      if (i === 0) shopBlocks.push({ cx, cz, w: width, d: width, y0: y, h: height });
+      y = addSolidBox(cx, cz, width, width, y, height, glassTowerMat, true, i === tiers.length - 1);
+      if (i < tiers.length - 1) {
+        const finMat = new THREE.MeshStandardMaterial({ color: 0x101e31, roughness: 0.22, metalness: 0.8, envMap, envMapIntensity: 1.6, emissive: 0x063750, emissiveIntensity: 0.28 });
+        for (const s of [-1, 1]) {
+          const fin = new THREE.Mesh(new THREE.BoxGeometry(0.42, height, 0.5), finMat);
+          fin.position.set(cx + s * (width / 2 + 0.08), y - height / 2, cz + width * 0.18); scene.add(fin);
+        }
+      }
+    });
+    const spireMat = new THREE.MeshStandardMaterial({ color: 0x8998aa, roughness: 0.23, metalness: 0.82, envMap, envMapIntensity: 1.8 });
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.45, 28, 8), spireMat); mast.position.set(cx, y + 14, cz); scene.add(mast);
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff334d })); beacon.position.set(cx, y + 28.4, cz); scene.add(beacon);
+    roofPerches.push(new THREE.Vector3(cx, y + 5, cz));
+  }
+
+  function addRobinsonPark(cx, cz) {
+    const grass = new THREE.MeshStandardMaterial({ color: 0x193b32, roughness: 1 });
+    const parkLampMat = new THREE.MeshStandardMaterial({ color: 0x303944, roughness: 0.42, metalness: 0.7 });
+    const lawn = new THREE.Mesh(new THREE.BoxGeometry(100, 0.18, 100), grass); lawn.position.set(cx, 0.09, cz); scene.add(lawn);
+    colliders.push(new THREE.Box3(new THREE.Vector3(cx - 50, 0, cz - 50), new THREE.Vector3(cx + 50, 0.18, cz + 50)));
+    const pathMat = new THREE.MeshStandardMaterial({ color: 0x77746d, roughness: 0.95 });
+    const path1 = new THREE.Mesh(new THREE.BoxGeometry(8, 0.12, 100), pathMat); path1.position.set(cx, 0.2, cz); scene.add(path1);
+    const path2 = new THREE.Mesh(new THREE.BoxGeometry(100, 0.12, 8), pathMat); path2.position.set(cx, 0.2, cz); scene.add(path2);
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(13, 13, 0.25, 32), new THREE.MeshStandardMaterial({ color: 0x8b8479, roughness: 0.85 })); ring.position.set(cx, 0.3, cz); scene.add(ring);
+    const water = new THREE.Mesh(new THREE.CylinderGeometry(9.5, 9.5, 0.22, 32), new THREE.MeshStandardMaterial({ color: 0x154c60, roughness: 0.16, metalness: 0.56, envMap, envMapIntensity: 1.35 })); water.position.set(cx, 0.43, cz); scene.add(water);
+    const fountain = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2, 2.2, 10), new THREE.MeshStandardMaterial({ color: 0x8e958f, roughness: 0.6 })); fountain.position.set(cx, 1.5, cz); scene.add(fountain);
+    const stone = new THREE.MeshStandardMaterial({ color: 0x686c6a, roughness: 0.9 });
+    const treeGeo = new THREE.CylinderGeometry(0.23, 0.38, 3.2, 7);
+    const crownGeo = new THREE.IcosahedronGeometry(2.2, 1);
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x49352a, roughness: 1 });
+    const crownMats = [0x1b4936, 0x20583e, 0x2d6240].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.96 }));
+    const trees = [];
+    for (let i = 0; i < 44; i++) {
+      const angle = i * 2.39996, radius = 19 + (i % 7) * 4.2;
+      const x = cx + Math.cos(angle) * radius, z = cz + Math.sin(angle) * radius;
+      if (Math.abs(x - cx) < 7 || Math.abs(z - cz) < 7) continue;
+      const trunk = new THREE.Mesh(treeGeo, trunkMat); trunk.position.set(x, 2.0, z); scene.add(trunk);
+      const crown = new THREE.Mesh(crownGeo, crownMats[i % crownMats.length]); crown.position.set(x, 5.0 + (i % 3) * 0.35, z); crown.scale.set(1, 1.15, 0.9); scene.add(crown);
+      trees.push([x, z]);
+    }
+    for (let i = 0; i < 12; i++) {
+      const a = i * Math.PI / 6, x = cx + Math.cos(a) * 37, z = cz + Math.sin(a) * 37;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 4.5, 8), parkLampMat); post.position.set(x, 2.45, z); scene.add(post);
+      const globe = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd99a })); globe.position.set(x, 4.85, z); scene.add(globe);
+    }
+    for (let i = 0; i < 10; i++) {
+      const a = i * Math.PI * 0.2 + 0.3, x = cx + Math.cos(a) * 25, z = cz + Math.sin(a) * 25;
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(3, 0.22, 0.65), stone); bench.position.set(x, 0.75, z); bench.rotation.y = -a; scene.add(bench);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(3, 0.8, 0.18), stone); back.position.set(x, 1.2, z); back.rotation.y = -a; scene.add(back);
+    }
+    const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.6, 8), new THREE.MeshStandardMaterial({ color: 0x26333a, metalness: 0.6, roughness: 0.42 })); plaque.position.set(cx + 45, 1.6, cz); scene.add(plaque);
+    const signCanvas = document.createElement('canvas'); signCanvas.width = 512; signCanvas.height = 128;
+    const signCtx = signCanvas.getContext('2d'); signCtx.fillStyle = '#101b1a'; signCtx.fillRect(0, 0, 512, 128); signCtx.fillStyle = '#d4bb79'; signCtx.font = 'bold 42px Arial'; signCtx.textAlign = 'center'; signCtx.fillText('ROBINSON PARK', 256, 78);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 1.8), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(signCanvas), side: THREE.DoubleSide })); sign.position.set(cx + 44.92, 2.25, cz); sign.rotation.y = Math.PI / 2; scene.add(sign);
+  }
+
   // Central Wayne / Gotham Clock Tower (Tall landmark)
   let ctY = addSolidBox(0, 0, 28, 28, 0, 75, gothicStoneMat, true);
   ctY = addSolidBox(0, 0, 22, 22, ctY, 62, glassTowerMat, true);
@@ -488,7 +609,11 @@ export function buildGothamCity(scene) {
 
   for (let gx = -5; gx <= 5; gx++) {
     for (let gz = -5; gz <= 5; gz++) {
-      if (gx !== 0 || gz !== 0) buildBlock(gx, gz, rand);       // the original core keeps its layout
+      if (gx === 0 && gz === 0) continue;
+      if (gx === 0 && gz === -1) { addJusticeHall(0, -blockSpacing); continue; }
+      if (gx === 1 && gz === 0) { addWayneTower(blockSpacing, 0); continue; }
+      if (gx >= 3 && gx <= 4 && gz >= 3 && gz <= 4) continue;
+      buildBlock(gx, gz, rand);                                  // the original core keeps its layout
     }
   }
   lite = true;
@@ -499,6 +624,7 @@ export function buildGothamCity(scene) {
     }
   }
   lite = false;
+  addRobinsonPark(blockSpacing * 3.5, blockSpacing * 3.5);
 
   const jointMesh = new THREE.InstancedMesh(sidewalkJointGeo, sidewalkJointMat, sidewalkJointInstances.length);
   sidewalkJointInstances.forEach((matrix, i) => jointMesh.setMatrixAt(i, matrix));

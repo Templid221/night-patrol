@@ -147,7 +147,10 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
 
   // ---------------- Street furniture on each sidewalk ----------------
   const pole = new Batch(cyl, std(0x20242e, 0.5, 0.6));
-  const lampHead = new Batch(box, new THREE.MeshBasicMaterial({ color: 0xffe2a8 }));
+  const lampHead = new Batch(new THREE.CylinderGeometry(0.22, 0.42, 0.48, 10), new THREE.MeshStandardMaterial({ color: 0x303741, roughness: 0.4, metalness: 0.68 }));
+  const lampArm = new Batch(cyl, std(0x252c36, 0.42, 0.72));
+  const lampBulb = new Batch(new THREE.SphereGeometry(0.24, 10, 7), new THREE.MeshBasicMaterial({ color: 0xffc978 }));
+  const lampGlow = new Batch(new THREE.SphereGeometry(0.5, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffb85e, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false }));
   const tlHead = new Batch(box, std(0x101218, 0.6, 0.4));
   const tlLamp = new Batch(box, bright());
   const hydrant = new Batch(cyl, std(0xb8221c, 0.6, 0.3));
@@ -166,9 +169,15 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
     }
     for (const side of [-1, 1]) for (const along of [-9, 9]) {                                   // street lamps
       pole.add(cx + side * 20, 3.1, cz + along, 0.16, 6.2, 0.16);
-      lampHead.add(cx + side * 19.3, 6.2, cz + along, 1.0, 0.15, 0.4);
+      lampArm.add(cx + side * 19.55, 6.0, cz + along, 0.12, 1.05, 0.12, 0, 0, Math.PI / 2);
+      lampHead.add(cx + side * 19.05, 5.9, cz + along, 1, 1, 1);
+      lampBulb.add(cx + side * 19.05, 5.62, cz + along, 1, 1, 1);
+      lampGlow.add(cx + side * 19.05, 5.52, cz + along, 2.6, 1.3, 2.6);
       pole.add(cx + along, 3.1, cz + side * 20, 0.16, 6.2, 0.16);
-      lampHead.add(cx + along, 6.2, cz + side * 19.3, 0.4, 0.15, 1.0);
+      lampArm.add(cx + along, 6.0, cz + side * 19.55, 0.12, 1.05, 0.12, 0, Math.PI / 2, 0);
+      lampHead.add(cx + along, 5.9, cz + side * 19.05, 1, 1, 1);
+      lampBulb.add(cx + along, 5.62, cz + side * 19.05, 1, 1, 1);
+      lampGlow.add(cx + along, 5.52, cz + side * 19.05, 2.6, 1.3, 2.6);
     }
     hydrant.add(cx + (rand() - 0.5) * 30, 0.42 + 0.4, cz + (rand() < 0.5 ? 20.2 : -20.2), 0.35, 0.8, 0.35);
     for (let i = 0; i < 3; i++) bin.add(cx + (rand() < 0.5 ? 20.3 : -20.3), 0.42 + 0.45, cz + (rand() - 0.5) * 34, 0.55, 0.9, 0.55);
@@ -200,22 +209,41 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
   }
 
   // ---------------- Cars ----------------
-  const carBody = merge([
-    { geo: box, m: at(0, 0.65, 0).scale(new THREE.Vector3(4.4, 0.7, 1.9)) },
-    { geo: box, m: at(-0.2, 1.3, 0).scale(new THREE.Vector3(2.3, 0.65, 1.7)) }
-  ]);
+  const bodyProfiles = [
+    [[-2.35, 0.42], [-2.3, 0.72], [-1.65, 0.91], [-0.9, 1.05], [-0.55, 1.32], [0.35, 1.3], [0.95, 1.08], [1.85, 0.98], [2.3, 0.73], [2.25, 0.42]],
+    [[-2.35, 0.42], [-2.2, 0.75], [-1.35, 0.98], [-0.8, 1.04], [-0.42, 1.3], [0.62, 1.32], [1.1, 1.12], [1.95, 0.98], [2.34, 0.7], [2.24, 0.42]],
+    [[-2.35, 0.42], [-2.27, 0.78], [-1.8, 0.97], [-1.05, 1.03], [-0.72, 1.34], [0.18, 1.38], [0.86, 1.1], [1.78, 0.97], [2.28, 0.72], [2.22, 0.42]]
+  ];
+  const carBodies = bodyProfiles.map((profile) => {
+    const shape = new THREE.Shape(); shape.moveTo(profile[0][0], profile[0][1]);
+    profile.slice(1).forEach(([x, y]) => shape.lineTo(x, y)); shape.closePath();
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: 1.78, bevelEnabled: true, bevelThickness: 0.07, bevelSize: 0.06, bevelSegments: 1, curveSegments: 2 });
+    geo.translate(0, 0, -0.89); geo.computeVertexNormals(); return geo;
+  });
+  const canopyProfiles = [
+    [[-1.55, 0.94], [-0.82, 1.34], [0.3, 1.32], [0.9, 1.08], [0.72, 0.98], [-1.3, 0.98]],
+    [[-1.38, 1.0], [-0.68, 1.34], [0.53, 1.34], [1.12, 1.1], [0.9, 1.0]],
+    [[-1.62, 0.98], [-0.92, 1.39], [0.28, 1.4], [0.94, 1.11], [0.7, 1.0]]
+  ];
+  const carCanopies = canopyProfiles.map((profile) => {
+    const shape = new THREE.Shape(); shape.moveTo(profile[0][0], profile[0][1]);
+    profile.slice(1).forEach(([x, y]) => shape.lineTo(x, y)); shape.closePath();
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: 1.36, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.025, bevelSegments: 1 });
+    geo.translate(0, 0, -0.68); geo.computeVertexNormals(); return geo;
+  });
   const carDark = merge([
-    { geo: box, m: at(-0.2, 1.32, 0).scale(new THREE.Vector3(2.0, 0.42, 1.76)) },
-    ...[[1.4, 0.95], [1.4, -0.95], [-1.4, 0.95], [-1.4, -0.95]].map(([x, z]) => ({ geo: new THREE.CylinderGeometry(0.38, 0.38, 0.3, 12), m: at(x, 0.38, z, Math.PI / 2, 0, 0) }))
+    ...[[1.4, 0.95], [1.4, -0.95], [-1.4, 0.95], [-1.4, -0.95]].map(([x, z]) => ({ geo: new THREE.CylinderGeometry(0.38, 0.38, 0.3, 12), m: at(x, 0.38, z, Math.PI / 2, 0, 0) })),
+    ...[[1.4, 0.95], [1.4, -0.95], [-1.4, 0.95], [-1.4, -0.95]].map(([x, z]) => ({ geo: new THREE.CylinderGeometry(0.16, 0.16, 0.315, 10), m: at(x, 0.38, z, Math.PI / 2, 0, 0) }))
   ]);
   const carLights = merge([
     ...[0.65, -0.65].map((z) => ({ geo: box, m: at(2.2, 0.72, z).scale(new THREE.Vector3(0.1, 0.2, 0.4)), c: 0xfff1b8 })),
     ...[0.65, -0.65].map((z) => ({ geo: box, m: at(-2.2, 0.72, z).scale(new THREE.Vector3(0.1, 0.2, 0.4)), c: 0xff2a2a }))
   ]);
   const PAINTS = [0x15181f, 0x1d2a44, 0x4a1a22, 0x3a3f4a, 0x24352c, 0x6b6f78, 0x15181f, 0xd9a521];   // the last one is a taxi
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x0a0d14, roughness: 0.3, metalness: 0.6 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x0c1928, roughness: 0.12, metalness: 0.78, envMap, envMapIntensity: 1.8 });
+  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111318, roughness: 0.92, metalness: 0.05 });
   const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true });
-  const paintMats = PAINTS.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.3, metalness: 0.7, envMap, envMapIntensity: 1.0 }));
+  const paintMats = PAINTS.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.21, metalness: 0.82, envMap, envMapIntensity: 1.65, emissive: c, emissiveIntensity: 0.025 }));
 
   // moving traffic: four cars in each lane and direction on every street
   const cars = [];
@@ -225,7 +253,8 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
       for (const dir of [1, -1]) {
         for (let i = 0; i < 4; i++) {
           const mesh = new THREE.Group();
-          mesh.add(new THREE.Mesh(carBody, pick(paintMats)), new THREE.Mesh(carDark, darkMat), new THREE.Mesh(carLights, lightMat));
+          const style = Math.floor(rand() * carBodies.length);
+          mesh.add(new THREE.Mesh(carBodies[style], pick(paintMats)), new THREE.Mesh(carCanopies[style], darkMat), new THREE.Mesh(carDark, wheelMat), new THREE.Mesh(carLights, lightMat));
           const lane = c + (axis === 'x' ? 1 : -1) * dir * 3.2;                                   // drive on the right
           const along = -300 + rand() * 600;
           if (axis === 'x') { mesh.position.set(along, 0, lane); mesh.rotation.y = dir > 0 ? 0 : Math.PI; }
@@ -290,8 +319,9 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
   updatePedestrians(0);
 
   // parked cars along the kerbs (solid, but the grapple ignores them)
-  const parked = { paint: new Batch(carBody, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.7, envMap, envMapIntensity: 1.0 })),
-    dark: new Batch(carDark, darkMat), lights: new Batch(carLights, lightMat) };
+  const parkedBody = merge([{ geo: carBodies[0], m: new THREE.Matrix4() }]);
+  const parked = { paint: new Batch(parkedBody, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.21, metalness: 0.82, envMap, envMapIntensity: 1.65 })),
+    dark: new Batch(carDark, wheelMat), lights: new Batch(carLights, lightMat) };
   for (const { cx, cz } of grid) {
     for (const [ry, sx, sz] of [[0, 0, 1], [0, 0, -1], [Math.PI / 2, 1, 0], [Math.PI / 2, -1, 0]]) {
       for (let u = -15; u <= 15; u += 6) {
@@ -310,7 +340,7 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
     }
   }
 
-  [recess, glass, door, awning, blade, ...fascia, metal, backing, pole, lampHead, tlHead, tlLamp, hydrant, bin, white, yellow,
+  [recess, glass, door, awning, blade, ...fascia, metal, backing, pole, lampArm, lampHead, lampBulb, lampGlow, tlHead, tlLamp, hydrant, bin, white, yellow,
     parked.paint, parked.dark, parked.lights].forEach((b) => b.build(scene));
 
   return { cars, updatePedestrians };
