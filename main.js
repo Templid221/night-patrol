@@ -1,4 +1,4 @@
-import { buildGothamCity } from './city.js?v=grapple-throw-7';
+import { buildGothamCity } from './city.js?v=grapple-smooth-8';
 import { createVigilanteRig, animateVigilante } from './player.js?v=grapple-throw-7';
 import { buildRiggedBatman } from './batmanRig.js';
 
@@ -165,6 +165,7 @@ let selectedGear = null;
 let deployed = false;
 let grappleActive = false;
 let grappleThrowElapsed = Infinity;
+let grappleFacing = Math.PI;
 const grappleTarget = new THREE.Vector3();
 let shockCooldown = 0;
 let smokeCooldown = 0;
@@ -292,6 +293,7 @@ window.addEventListener('keydown', (e) => {
     else if (selectedGear) closeMenuAndLock();
     return;
   }
+  if (e.repeat) return; // key-repeat must not restart the grapple while holding E
   keys.add(e.code);
   if (e.code === 'KeyV' && batModel) setModelMode(!useGLB);     // switch between the Batman model and the built-in character
   if (!deployed) return;
@@ -364,10 +366,12 @@ function findGrappleDestination() {
 }
 
 function triggerGrapple() {
+  if (grappleActive) return;
   const dest = findGrappleDestination();
   if (!dest) return;
   grappleTarget.copy(dest);
   facing = Math.atan2(dest.x - playerPos.x, dest.z - playerPos.z);
+  grappleFacing = facing;
   grappleActive = true;
   grappleThrowElapsed = 0;
   grounded = false;
@@ -549,17 +553,17 @@ function updateCableVisual() {
     grappleCable.visible = false;
     return;
   }
-  const forward = new THREE.Vector3(Math.sin(facing), 0, Math.cos(facing));
-  const right = new THREE.Vector3(Math.cos(facing), 0, -Math.sin(facing));
+  const forward = new THREE.Vector3(Math.sin(grappleFacing), 0, Math.cos(grappleFacing));
+  const right = new THREE.Vector3(Math.cos(grappleFacing), 0, -Math.sin(grappleFacing));
   const start = new THREE.Vector3(playerPos.x, playerPos.y + 1.48, playerPos.z).addScaledVector(right, 0.48).addScaledVector(forward, 0.28);
   const delta = new THREE.Vector3().subVectors(grappleTarget, start);
   const len = delta.length();
-  if (len < 1.8) {
+  if (len <= 2.0) {
     grappleActive = false;
     grappleThrowElapsed = Infinity;
     grappleCable.visible = false;
     anchorMarker.visible = false;
-    const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+    const fwd = new THREE.Vector3(Math.sin(grappleFacing), 0, Math.cos(grappleFacing));
     playerVel.x = fwd.x * 13;
     playerVel.z = fwd.z * 13;
     playerVel.y = 4.5;
@@ -576,7 +580,12 @@ function updateCableVisual() {
   grappleCable.lookAt(cableEnd);
 
   const dirToAnchor = delta.normalize();
-  playerVel.copy(dirToAnchor).multiplyScalar(28);
+  // Brake into the roof instead of applying a fixed-speed pull that can
+  // overshoot the anchor and reverse direction on the next frame.
+  const remaining = Math.max(0, len - 1.8);
+  const brakeSpeed = Math.sqrt(2 * 44 * remaining);
+  const noOvershootSpeed = remaining * 0.8 / Math.max(lastDt, 1 / 120);
+  playerVel.copy(dirToAnchor).multiplyScalar(Math.min(28, brakeSpeed, noOvershootSpeed));
 }
 
 function updateSimulation(dt) {
@@ -622,7 +631,9 @@ function updateSimulation(dt) {
   updateCableVisual();
 
   const horizSpeed = Math.hypot(playerVel.x, playerVel.z);
-  if (horizSpeed > 0.6) {                      // the model's front is +z, so turn it toward the direction of travel
+  if (grappleActive) {
+    facing = grappleFacing;
+  } else if (horizSpeed > 0.6) {              // the model's front is +z, so turn it toward the direction of travel
     const target = Math.atan2(playerVel.x, playerVel.z);
     let diff = target - facing;
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
