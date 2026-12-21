@@ -550,5 +550,5 @@ export function buildGothamCity(scene) {
   // Traffic (moving cars on every street) comes from streetLife.js
   const cars = street.cars;
 
-  return { colliders, roofPerches, patrols, cars, spawnY: ctY + 2 };
+  return { colliders, roofPerches, patrols, cars, updatePedestrians: street.updatePedestrians, spawnY: ctY + 2 };
 }
