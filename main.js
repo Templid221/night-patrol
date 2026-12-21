@@ -1,5 +1,5 @@
-import { buildGothamCity } from './city.js?v=grapple-smooth-8';
-import { createVigilanteRig, animateVigilante } from './player.js?v=grapple-throw-7';
+import { buildGothamCity } from './city.js?v=grapple-shoulder-9';
+import { createVigilanteRig, animateVigilante } from './player.js?v=grapple-shoulder-9';
 import { buildRiggedBatman } from './batmanRig.js';
 
 const scene = new THREE.Scene();
@@ -110,12 +110,16 @@ function animateBones(dt, speed, run, sprint, t) {
   const s = Math.sin(stridePhase), c = Math.cos(stridePhase);
   let thP = 0, thN = 0, knP = 0, knN = 0, swP = 0, swN = 0, elP = -0.15, elN = -0.15, adduct = 0.15 + Math.sin(t * 1.6) * 0.02;
   let shoulderZP = -adduct, shoulderZN = adduct, shoulderYP = 0, forearmYP = 0;
+  let shoulderYN = 0, forearmYN = 0;
   if (grappleActive) {                                        // brace, snap the launcher arm overhead, then hold through the pull
     const throwT = grappleThrowElapsed;
     const rise = THREE.MathUtils.smoothstep(throwT, 0.04, 0.24);
     const recoil = Math.exp(-Math.pow((throwT - 0.24) / 0.1, 2));
-    swP = -0.6 - 0.2 * recoil; elP = -0.2 - 0.7 * (1 - rise); swN = -0.15;
-    adduct = 0.1; shoulderZP = -2.55; shoulderZN = 0.34; shoulderYP = -0.22; forearmYP = -0.16;
+    swP = -0.6 - 0.2 * recoil; elP = -0.2 - 0.7 * (1 - rise);
+    // Keep the free arm extended out from the torso so it stays readable from below.
+    swN = -0.22; elN = -0.1;
+    adduct = 0.1; shoulderZP = -2.55; shoulderZN = -1.28;
+    shoulderYP = -0.22; forearmYP = -0.16; shoulderYN = 0.12; forearmYN = -0.08;
     thP = -0.34; knP = 0.92; thN = 0.22; knN = 0.5;
   } else if (gliding) {                                       // arms stay spread to hold the cape out
     adduct = 0; elP = elN = 0; thP = thN = 0.18; knP = knN = 0.1;
@@ -134,6 +138,7 @@ function animateBones(dt, speed, run, sprint, t) {
   ease(R.uaP, 'x', swP); ease(R.uaN, 'x', swN); ease(R.faP, 'x', elP); ease(R.faN, 'x', elN);
   ease(R.uaP, 'z', shoulderZP); ease(R.uaN, 'z', shoulderZN);
   ease(R.uaP, 'y', shoulderYP); ease(R.faP, 'y', forearmYP);
+  ease(R.uaN, 'y', shoulderYN); ease(R.faN, 'y', forearmYN);
 }
 
 const cableGeo = new THREE.CylinderGeometry(0.065, 0.065, 1, 8);
