@@ -1,5 +1,5 @@
-import { buildGothamCity } from './city.js?v=grapple-shoulder-9';
-import { createVigilanteRig, animateVigilante } from './player.js?v=grapple-shoulder-9';
+import { buildGothamCity } from './city.js?v=grapple-draw-10';
+import { createVigilanteRig, animateVigilante } from './player.js?v=grapple-draw-10';
 import { buildRiggedBatman } from './batmanRig.js';
 
 const scene = new THREE.Scene();
@@ -113,13 +113,19 @@ function animateBones(dt, speed, run, sprint, t) {
   let shoulderYN = 0, forearmYN = 0;
   if (grappleActive) {                                        // brace, snap the launcher arm overhead, then hold through the pull
     const throwT = grappleThrowElapsed;
-    const rise = THREE.MathUtils.smoothstep(throwT, 0.04, 0.24);
-    const recoil = Math.exp(-Math.pow((throwT - 0.24) / 0.1, 2));
-    swP = -0.6 - 0.2 * recoil; elP = -0.2 - 0.7 * (1 - rise);
+    const rise = THREE.MathUtils.smoothstep(throwT, 0.18, 0.54);
+    const release = THREE.MathUtils.smoothstep(throwT, 0.5, 0.78);
+    const pocket = 1 - THREE.MathUtils.smoothstep(throwT, 0, 0.28);
+    const recoil = Math.exp(-Math.pow((throwT - 0.68) / 0.1, 2));
+    swP = THREE.MathUtils.lerp(-0.95, -0.62, rise) - 0.18 * recoil;
+    elP = THREE.MathUtils.lerp(-0.14, -1.18, 1 - release);
     // Keep the free arm extended out from the torso so it stays readable from below.
-    swN = -0.22; elN = -0.1;
-    adduct = 0.1; shoulderZP = -2.55; shoulderZN = -1.28;
-    shoulderYP = -0.22; forearmYP = -0.16; shoulderYN = 0.12; forearmYN = -0.08;
+    swN = -0.22; elN = -0.08;
+    adduct = 0.1;
+    shoulderZP = THREE.MathUtils.lerp(-2.55, -0.72, pocket);
+    shoulderZN = 1.28;
+    shoulderYP = THREE.MathUtils.lerp(-0.22, 0.08, pocket);
+    forearmYP = -0.16; shoulderYN = 0.12; forearmYN = -0.08;
     thP = -0.34; knP = 0.92; thN = 0.22; knN = 0.5;
   } else if (gliding) {                                       // arms stay spread to hold the cape out
     adduct = 0; elP = elN = 0; thP = thN = 0.18; knP = knN = 0.1;
@@ -171,6 +177,7 @@ let deployed = false;
 let grappleActive = false;
 let grappleThrowElapsed = Infinity;
 let grappleFacing = Math.PI;
+let grappleWindupGrounded = false;
 const grappleTarget = new THREE.Vector3();
 let shockCooldown = 0;
 let smokeCooldown = 0;
@@ -377,6 +384,7 @@ function triggerGrapple() {
   grappleTarget.copy(dest);
   facing = Math.atan2(dest.x - playerPos.x, dest.z - playerPos.z);
   grappleFacing = facing;
+  grappleWindupGrounded = grounded;
   grappleActive = true;
   grappleThrowElapsed = 0;
   grounded = false;
@@ -558,6 +566,18 @@ function updateCableVisual() {
     grappleCable.visible = false;
     return;
   }
+  // Give the reach and draw gesture room to read before the hook leaves his hand.
+  if (grappleThrowElapsed < 0.58) {
+    grappleCable.visible = false;
+    if (grappleWindupGrounded) {
+      playerVel.set(0, 0, 0);
+    } else {
+      const drag = Math.exp(-2.4 * lastDt);
+      playerVel.x *= drag; playerVel.z *= drag;
+      playerVel.y -= 18 * lastDt;
+    }
+    return;
+  }
   const forward = new THREE.Vector3(Math.sin(grappleFacing), 0, Math.cos(grappleFacing));
   const right = new THREE.Vector3(Math.cos(grappleFacing), 0, -Math.sin(grappleFacing));
   const start = new THREE.Vector3(playerPos.x, playerPos.y + 1.48, playerPos.z).addScaledVector(right, 0.48).addScaledVector(forward, 0.28);
@@ -576,7 +596,7 @@ function updateCableVisual() {
   }
 
   grappleCable.visible = true;
-  const shotProgress = THREE.MathUtils.smoothstep(grappleThrowElapsed, 0, 0.22);
+  const shotProgress = THREE.MathUtils.smoothstep(grappleThrowElapsed, 0.58, 0.86);
   const cableEnd = start.clone().addScaledVector(delta, Math.max(0.06, shotProgress));
   const cableVisualDelta = cableEnd.sub(start);
   const cableVisualLength = cableVisualDelta.length();
