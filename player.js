@@ -311,7 +311,7 @@ export function createVigilanteRig(scene) {
   return rig;
 }
 
-export function animateVigilante(rig, { speed, grounded, gliding, time, dt = 0.016 }) {
+export function animateVigilante(rig, { speed, grounded, gliding, grappleActive = false, grappleThrowElapsed = 1, time, dt = 0.016 }) {
   if (rig.gltfModel) {
     if (rig.mixer) {
       rig.mixer.update(dt);
@@ -343,6 +343,31 @@ export function animateVigilante(rig, { speed, grounded, gliding, time, dt = 0.0
     for (const p of rig.capePanels) {
       p.group.rotation.z = p.spreadFactor * 0.72;
     }
+    return;
+  }
+
+  if (grappleActive) {
+    const k = 1 - Math.exp(-dt * 15);
+    const reach = THREE.MathUtils.smoothstep(grappleThrowElapsed, 0.03, 0.24);
+    const release = THREE.MathUtils.smoothstep(grappleThrowElapsed, 0.1, 0.3);
+    const settle = (current, target) => THREE.MathUtils.lerp(current, target, k);
+    // Load the launcher close to the shoulder, then punch the gauntlet up and
+    // forward. The elbow opens on release and stays locked while the cable pulls.
+    rig.rightArm.shoulder.rotation.x = settle(rig.rightArm.shoulder.rotation.x, -0.72 - 0.18 * (1 - reach));
+    rig.rightArm.shoulder.rotation.y = settle(rig.rightArm.shoulder.rotation.y, -0.18);
+    rig.rightArm.shoulder.rotation.z = settle(rig.rightArm.shoulder.rotation.z, -2.48);
+    rig.rightArm.elbow.rotation.x = settle(rig.rightArm.elbow.rotation.x, -0.96 + 0.78 * release);
+    rig.leftArm.shoulder.rotation.x = settle(rig.leftArm.shoulder.rotation.x, -0.38);
+    rig.leftArm.shoulder.rotation.y = settle(rig.leftArm.shoulder.rotation.y, 0.08);
+    rig.leftArm.shoulder.rotation.z = settle(rig.leftArm.shoulder.rotation.z, -0.34);
+    rig.leftArm.elbow.rotation.x = settle(rig.leftArm.elbow.rotation.x, -0.58);
+    rig.leftLeg.hip.rotation.x = settle(rig.leftLeg.hip.rotation.x, -0.3);
+    rig.rightLeg.hip.rotation.x = settle(rig.rightLeg.hip.rotation.x, 0.22);
+    rig.leftLeg.knee.rotation.x = settle(rig.leftLeg.knee.rotation.x, 0.72);
+    rig.rightLeg.knee.rotation.x = settle(rig.rightLeg.knee.rotation.x, 0.5);
+    rig.proceduralGroup.rotation.y = settle(rig.proceduralGroup.rotation.y, -0.14 * (1 - reach));
+    rig.capePivot.rotation.x = settle(rig.capePivot.rotation.x, 0.62 + Math.sin(time * 13) * 0.08);
+    for (const p of rig.capePanels) p.group.rotation.z = settle(p.group.rotation.z, p.spreadFactor * 0.28);
     return;
   }
 

@@ -1,5 +1,5 @@
-import { buildGothamCity } from './city.js?v=sky-balloon-fix-6';
-import { createVigilanteRig, animateVigilante } from './player.js';
+import { buildGothamCity } from './city.js?v=grapple-throw-7';
+import { createVigilanteRig, animateVigilante } from './player.js?v=grapple-throw-7';
 import { buildRiggedBatman } from './batmanRig.js';
 
 const scene = new THREE.Scene();
@@ -109,8 +109,14 @@ function animateBones(dt, speed, run, sprint, t) {
   const R = batRig, k = 1 - Math.exp(-16 * dt);
   const s = Math.sin(stridePhase), c = Math.cos(stridePhase);
   let thP = 0, thN = 0, knP = 0, knN = 0, swP = 0, swN = 0, elP = -0.15, elN = -0.15, adduct = 0.15 + Math.sin(t * 1.6) * 0.02;
-  if (grappleActive) {                                        // one arm thrown up toward the anchor, legs tucked
-    swP = -2.4; elP = -0.3; swN = -0.6; adduct = 0.1; thP = -0.3; knP = 0.9; thN = 0.2; knN = 0.5;
+  let shoulderZP = -adduct, shoulderZN = adduct, shoulderYP = 0, forearmYP = 0;
+  if (grappleActive) {                                        // brace, snap the launcher arm overhead, then hold through the pull
+    const throwT = grappleThrowElapsed;
+    const rise = THREE.MathUtils.smoothstep(throwT, 0.04, 0.24);
+    const recoil = Math.exp(-Math.pow((throwT - 0.24) / 0.1, 2));
+    swP = -0.6 - 0.2 * recoil; elP = -0.2 - 0.7 * (1 - rise); swN = -0.15;
+    adduct = 0.1; shoulderZP = -2.55; shoulderZN = 0.34; shoulderYP = -0.22; forearmYP = -0.16;
+    thP = -0.34; knP = 0.92; thN = 0.22; knN = 0.5;
   } else if (gliding) {                                       // arms stay spread to hold the cape out
     adduct = 0; elP = elN = 0; thP = thN = 0.18; knP = knN = 0.1;
   } else if (!grounded) {
@@ -126,7 +132,8 @@ function animateBones(dt, speed, run, sprint, t) {
   const ease = (o, axis, v) => { o.rotation[axis] += (v - o.rotation[axis]) * k; };
   ease(R.thP, 'x', thP); ease(R.thN, 'x', thN); ease(R.shP, 'x', knP); ease(R.shN, 'x', knN);
   ease(R.uaP, 'x', swP); ease(R.uaN, 'x', swN); ease(R.faP, 'x', elP); ease(R.faN, 'x', elN);
-  ease(R.uaP, 'z', -adduct); ease(R.uaN, 'z', adduct);
+  ease(R.uaP, 'z', shoulderZP); ease(R.uaN, 'z', shoulderZN);
+  ease(R.uaP, 'y', shoulderYP); ease(R.faP, 'y', forearmYP);
 }
 
 const cableGeo = new THREE.CylinderGeometry(0.065, 0.065, 1, 8);
@@ -157,6 +164,7 @@ let smoothedCamDist = CAM_DIST;
 let selectedGear = null;
 let deployed = false;
 let grappleActive = false;
+let grappleThrowElapsed = Infinity;
 const grappleTarget = new THREE.Vector3();
 let shockCooldown = 0;
 let smokeCooldown = 0;
@@ -220,6 +228,7 @@ cardsPanel.addEventListener('click', (event) => {
 function openMenu() {
   deployed = false;
   grappleActive = false;
+  grappleThrowElapsed = Infinity;
   grappleCable.visible = false;
   anchorMarker.visible = false;
   loadoutOverlay.classList.remove('hidden');
@@ -358,7 +367,9 @@ function triggerGrapple() {
   const dest = findGrappleDestination();
   if (!dest) return;
   grappleTarget.copy(dest);
+  facing = Math.atan2(dest.x - playerPos.x, dest.z - playerPos.z);
   grappleActive = true;
+  grappleThrowElapsed = 0;
   grounded = false;
   gliding = false;
   anchorMarker.position.copy(grappleTarget);
@@ -538,11 +549,14 @@ function updateCableVisual() {
     grappleCable.visible = false;
     return;
   }
-  const start = new THREE.Vector3(playerPos.x, playerPos.y + 1.45, playerPos.z);
+  const forward = new THREE.Vector3(Math.sin(facing), 0, Math.cos(facing));
+  const right = new THREE.Vector3(Math.cos(facing), 0, -Math.sin(facing));
+  const start = new THREE.Vector3(playerPos.x, playerPos.y + 1.48, playerPos.z).addScaledVector(right, 0.48).addScaledVector(forward, 0.28);
   const delta = new THREE.Vector3().subVectors(grappleTarget, start);
   const len = delta.length();
   if (len < 1.8) {
     grappleActive = false;
+    grappleThrowElapsed = Infinity;
     grappleCable.visible = false;
     anchorMarker.visible = false;
     const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
@@ -553,15 +567,20 @@ function updateCableVisual() {
   }
 
   grappleCable.visible = true;
-  grappleCable.position.copy(start).addScaledVector(delta, 0.5);
-  grappleCable.scale.set(1, 1, len);
-  grappleCable.lookAt(grappleTarget);
+  const shotProgress = THREE.MathUtils.smoothstep(grappleThrowElapsed, 0, 0.22);
+  const cableEnd = start.clone().addScaledVector(delta, Math.max(0.06, shotProgress));
+  const cableVisualDelta = cableEnd.sub(start);
+  const cableVisualLength = cableVisualDelta.length();
+  grappleCable.position.copy(start).addScaledVector(cableVisualDelta, 0.5);
+  grappleCable.scale.set(1, 1, cableVisualLength);
+  grappleCable.lookAt(cableEnd);
 
   const dirToAnchor = delta.normalize();
   playerVel.copy(dirToAnchor).multiplyScalar(28);
 }
 
 function updateSimulation(dt) {
+  if (grappleActive) grappleThrowElapsed += dt;
   updatePatrolsAndCars(dt);
   const activeColliders = getDynamicColliders();
 
@@ -614,7 +633,7 @@ function updateSimulation(dt) {
   if (useGLB) {
     animateModel(dt, horizSpeed);
   } else {
-    animateVigilante(rig, { speed: horizSpeed, grounded, gliding, time: clock.elapsedTime });
+    animateVigilante(rig, { speed: horizSpeed, grounded, gliding, grappleActive, grappleThrowElapsed, time: clock.elapsedTime, dt });
   }
 
   const pivot = new THREE.Vector3(playerPos.x, playerPos.y + 1.85 * HERO_SCALE, playerPos.z);
