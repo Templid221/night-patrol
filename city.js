@@ -1,4 +1,4 @@
-import { buildStreetLife } from './streetLife.js?v=sky-balloon-fix-5';
+import { buildStreetLife } from './streetLife.js?v=sky-balloon-fix-6';
 
 function createSeededRandom(seed) {
   let state = seed >>> 0;
@@ -652,18 +652,22 @@ export function buildGothamCity(scene) {
     const signMat = new THREE.MeshBasicMaterial({ map: signTexture, transparent: true, side: THREE.DoubleSide, depthWrite: true, polygonOffset: true, polygonOffsetFactor: -1 });
     const bandGeo = new THREE.BufferGeometry();
     const bandPositions = [], bandUvs = [], bandIndices = [];
-    const bandSegments = 256, bandY = 9.5, surfaceLift = 1.06;
+    const bandSegments = 256, bandRows = 12, bandY = 9.5, surfaceLift = 1.02;
     for (let i = 0; i <= bandSegments; i++) {
       const theta = (i / bandSegments) * Math.PI * 2;
-      const surface = Math.sqrt(1 - (bandY * bandY) / (24 * 24)) * surfaceLift;
-      const x = Math.cos(theta) * 36 * surface, z = Math.sin(theta) * 25 * surface;
-      for (const y of [-bandY, bandY]) {
+      for (let row = 0; row <= bandRows; row++) {
+        const y = -bandY + (row / bandRows) * bandY * 2;
+        const surface = Math.sqrt(1 - (y * y) / (24 * 24)) * surfaceLift;
+        const x = Math.cos(theta) * 36 * surface, z = Math.sin(theta) * 25 * surface;
         bandPositions.push(x, y, z);
-        bandUvs.push(i / bandSegments, y === -bandY ? 0 : 1);
+        bandUvs.push(i / bandSegments, row / bandRows);
       }
       if (i < bandSegments) {
-        const a = i * 2;
-        bandIndices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        for (let row = 0; row < bandRows; row++) {
+          const a = i * (bandRows + 1) + row;
+          const next = a + bandRows + 1;
+          bandIndices.push(a, a + 1, next, a + 1, next + 1, next);
+        }
       }
     }
     bandGeo.setAttribute('position', new THREE.Float32BufferAttribute(bandPositions, 3));
