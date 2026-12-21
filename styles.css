@@ -138,7 +138,7 @@ canvas {
 #loadoutOverlay {
   position: fixed;
   inset: 0;
-  z-index: 10;
+  z-index: 20;
   display: grid;
   place-items: center;
   padding: 24px;
@@ -196,6 +196,8 @@ h1 {
   border: 1px solid rgba(148, 176, 214, 0.2);
   color: var(--text-main);
   cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
   transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
 }
 

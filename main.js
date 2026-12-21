@@ -159,6 +159,8 @@ const grappleTarget = new THREE.Vector3();
 let shockCooldown = 0;
 let smokeCooldown = 0;
 let activeSmokeCloud = null;
+let pedestrianUpdateClock = 0;
+let trafficUpdateClock = 0;
 
 const keys = new Set();
 
@@ -191,11 +193,20 @@ function updateLoadoutUI() {
     : 'No primary gadget active';
 }
 
-cards.forEach((card) => {
-  card.addEventListener('click', () => {
-    selectedGear = card.dataset.gear;
-    updateLoadoutUI();
-  });
+function selectGear(card) {
+  if (!card || !gearNames[card.dataset.gear]) return;
+  selectedGear = card.dataset.gear;
+  updateLoadoutUI();
+}
+
+const cardsPanel = document.querySelector('.cards');
+cardsPanel.addEventListener('pointerdown', (event) => {
+  const card = event.target.closest('.card');
+  if (card && cardsPanel.contains(card)) selectGear(card);
+});
+cardsPanel.addEventListener('click', (event) => {
+  const card = event.target.closest('.card');
+  if (card && cardsPanel.contains(card)) selectGear(card);
 });
 
 function openMenu() {
@@ -386,7 +397,11 @@ function triggerSmoke() {
 }
 
 function updatePatrolsAndCars(dt) {
-  updatePedestrians(clock.elapsedTime);
+  pedestrianUpdateClock += dt;
+  if (pedestrianUpdateClock >= 1 / 15) {
+    updatePedestrians(clock.elapsedTime);
+    pedestrianUpdateClock %= 1 / 15;
+  }
   for (let i = 0; i < patrols.length; i++) {
     const guard = patrols[i];
     if (guard.stunTimer > 0) guard.stunTimer = Math.max(0, guard.stunTimer - dt);
@@ -405,7 +420,11 @@ function updatePatrolsAndCars(dt) {
     }
   }
 
-  updateTraffic(dt);
+  trafficUpdateClock += dt;
+  if (trafficUpdateClock >= 1 / 30) {
+    updateTraffic(trafficUpdateClock);
+    trafficUpdateClock = 0;
+  }
 }
 
 function getDynamicColliders() {
