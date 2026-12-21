@@ -1,21 +1,19 @@
-import { buildGothamCity } from './city.js?v=grapple-draw-10';
-import { createVigilanteRig, animateVigilante } from './player.js?v=grapple-draw-10';
+import { buildGothamCity } from './city.js';
+import { createVigilanteRig, animateVigilante } from './player.js';
 import { buildRiggedBatman } from './batmanRig.js';
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.15, 1600);
+const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.3, 1800);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.2;
+renderer.toneMappingExposure = 1.1;
 document.body.appendChild(renderer.domElement);
 
-let colliders = [], roofPerches = [], patrols = [], cars = [];
-let updatePedestrians = () => {}, updateTraffic = () => {};
-let cityReady = false;
+const { colliders, roofPerches, patrols, cars, spawnY } = buildGothamCity(scene);
 const rig = createVigilanteRig(scene);
 
 // ---- Batman GLB model: one static mesh (no skeleton), so the whole body is animated as a single piece ----
@@ -30,7 +28,7 @@ let facing = Math.PI;                           // the model's front is +z; star
 const HERO_SCALE = 1.5;                         // make the hero bigger or smaller here
 const MODEL_HEIGHT = 1.95 * HERO_SCALE;
 const HIP = 1.0 * HERO_SCALE;                   // height of the hip pivot above the feet
-const CAM_DIST = 6.2;
+const CAM_DIST = 6.2;                           // fixed, so a bigger hero also looks bigger on screen
 rig.root.scale.setScalar(HERO_SCALE);           // the built-in character grows too
 
 function setModelMode(glb) {
@@ -109,24 +107,8 @@ function animateBones(dt, speed, run, sprint, t) {
   const R = batRig, k = 1 - Math.exp(-16 * dt);
   const s = Math.sin(stridePhase), c = Math.cos(stridePhase);
   let thP = 0, thN = 0, knP = 0, knN = 0, swP = 0, swN = 0, elP = -0.15, elN = -0.15, adduct = 0.15 + Math.sin(t * 1.6) * 0.02;
-  let shoulderZP = -adduct, shoulderZN = adduct, shoulderYP = 0, forearmYP = 0;
-  let shoulderYN = 0, forearmYN = 0;
-  if (grappleActive) {                                        // brace, snap the launcher arm overhead, then hold through the pull
-    const throwT = grappleThrowElapsed;
-    const rise = THREE.MathUtils.smoothstep(throwT, 0.18, 0.54);
-    const release = THREE.MathUtils.smoothstep(throwT, 0.5, 0.78);
-    const pocket = 1 - THREE.MathUtils.smoothstep(throwT, 0, 0.28);
-    const recoil = Math.exp(-Math.pow((throwT - 0.68) / 0.1, 2));
-    swP = THREE.MathUtils.lerp(-0.95, -0.62, rise) - 0.18 * recoil;
-    elP = THREE.MathUtils.lerp(-0.14, -1.18, 1 - release);
-    // Keep the free arm extended out from the torso so it stays readable from below.
-    swN = -0.22; elN = -0.08;
-    adduct = 0.1;
-    shoulderZP = THREE.MathUtils.lerp(-2.55, -0.72, pocket);
-    shoulderZN = 1.28;
-    shoulderYP = THREE.MathUtils.lerp(-0.22, 0.08, pocket);
-    forearmYP = -0.16; shoulderYN = 0.12; forearmYN = -0.08;
-    thP = -0.34; knP = 0.92; thN = 0.22; knN = 0.5;
+  if (grappleActive) {                                        // one arm thrown up toward the anchor, legs tucked
+    swP = -2.4; elP = -0.3; swN = -0.6; adduct = 0.1; thP = -0.3; knP = 0.9; thN = 0.2; knN = 0.5;
   } else if (gliding) {                                       // arms stay spread to hold the cape out
     adduct = 0; elP = elN = 0; thP = thN = 0.18; knP = knN = 0.1;
   } else if (!grounded) {
@@ -142,9 +124,7 @@ function animateBones(dt, speed, run, sprint, t) {
   const ease = (o, axis, v) => { o.rotation[axis] += (v - o.rotation[axis]) * k; };
   ease(R.thP, 'x', thP); ease(R.thN, 'x', thN); ease(R.shP, 'x', knP); ease(R.shN, 'x', knN);
   ease(R.uaP, 'x', swP); ease(R.uaN, 'x', swN); ease(R.faP, 'x', elP); ease(R.faN, 'x', elN);
-  ease(R.uaP, 'z', shoulderZP); ease(R.uaN, 'z', shoulderZN);
-  ease(R.uaP, 'y', shoulderYP); ease(R.faP, 'y', forearmYP);
-  ease(R.uaN, 'y', shoulderYN); ease(R.faN, 'y', forearmYN);
+  ease(R.uaP, 'z', -adduct); ease(R.uaN, 'z', adduct);
 }
 
 const cableGeo = new THREE.CylinderGeometry(0.065, 0.065, 1, 8);
@@ -161,7 +141,7 @@ const anchorMarker = new THREE.Mesh(
 anchorMarker.visible = false;
 scene.add(anchorMarker);
 
-const playerPos = new THREE.Vector3(0, 86.0, 10);
+const playerPos = new THREE.Vector3(0, spawnY, 10);      // starts on top of the clock tower
 const playerVel = new THREE.Vector3(0, 0, 0);
 const PLAYER_RADIUS = 0.45 * HERO_SCALE;
 const PLAYER_HEIGHT = 1.9 * HERO_SCALE;
@@ -175,15 +155,10 @@ let smoothedCamDist = CAM_DIST;
 let selectedGear = null;
 let deployed = false;
 let grappleActive = false;
-let grappleThrowElapsed = Infinity;
-let grappleFacing = Math.PI;
-let grappleWindupGrounded = false;
 const grappleTarget = new THREE.Vector3();
 let shockCooldown = 0;
 let smokeCooldown = 0;
 let activeSmokeCloud = null;
-let pedestrianUpdateClock = 0;
-let trafficUpdateClock = 0;
 
 const keys = new Set();
 
@@ -207,12 +182,6 @@ function updateLoadoutUI() {
   cards.forEach((card) => {
     card.classList.toggle('selected', card.dataset.gear === selectedGear);
   });
-  if (!cityReady) {
-    deployBtn.disabled = true;
-    selectionStatus.textContent = 'City startup failed. Check the browser console for the scene error.';
-    gadgetReadout.textContent = selectedGear ? `Equipped: ${gearNames[selectedGear]}` : 'No primary gadget active';
-    return;
-  }
   deployBtn.disabled = !selectedGear;
   selectionStatus.textContent = selectedGear
     ? `Ready: ${gearNames[selectedGear]}`
@@ -222,26 +191,16 @@ function updateLoadoutUI() {
     : 'No primary gadget active';
 }
 
-function selectGear(card) {
-  if (!card || !gearNames[card.dataset.gear]) return;
-  selectedGear = card.dataset.gear;
-  updateLoadoutUI();
-}
-
-const cardsPanel = document.querySelector('.cards');
-cardsPanel.addEventListener('pointerdown', (event) => {
-  const card = event.target.closest('.card');
-  if (card && cardsPanel.contains(card)) selectGear(card);
-});
-cardsPanel.addEventListener('click', (event) => {
-  const card = event.target.closest('.card');
-  if (card && cardsPanel.contains(card)) selectGear(card);
+cards.forEach((card) => {
+  card.addEventListener('click', () => {
+    selectedGear = card.dataset.gear;
+    updateLoadoutUI();
+  });
 });
 
 function openMenu() {
   deployed = false;
   grappleActive = false;
-  grappleThrowElapsed = Infinity;
   grappleCable.visible = false;
   anchorMarker.visible = false;
   loadoutOverlay.classList.remove('hidden');
@@ -253,7 +212,7 @@ function openMenu() {
 }
 
 function closeMenuAndLock() {
-  if (!selectedGear || !cityReady) return;
+  if (!selectedGear) return;
   loadoutOverlay.classList.add('hidden');
   reticle.classList.remove('hidden');
   hud.classList.remove('menu-open');
@@ -273,23 +232,6 @@ renderer.domElement.addEventListener('click', () => {
   }
 });
 
-// Attach the menu controls before building the large city so they remain responsive during startup.
-try {
-  const city = buildGothamCity(scene);
-  colliders = city.colliders;
-  roofPerches = city.roofPerches;
-  patrols = city.patrols;
-  cars = city.cars;
-  updatePedestrians = city.updatePedestrians;
-  updateTraffic = city.updateTraffic;
-  cityReady = true;
-} catch (err) {
-  console.error('Gotham failed to initialize.', err);
-  loadoutOverlay.classList.remove('hidden');
-  selectionStatus.textContent = 'City startup failed. Check the browser console for the scene error.';
-  deployBtn.disabled = true;
-}
-
 window.addEventListener('mousemove', (e) => {
   if (!deployed || document.pointerLockElement !== renderer.domElement) return;
   const sensitivity = 0.0022;
@@ -305,7 +247,6 @@ window.addEventListener('keydown', (e) => {
     else if (selectedGear) closeMenuAndLock();
     return;
   }
-  if (e.repeat) return; // key-repeat must not restart the grapple while holding E
   keys.add(e.code);
   if (e.code === 'KeyV' && batModel) setModelMode(!useGLB);     // switch between the Batman model and the built-in character
   if (!deployed) return;
@@ -344,7 +285,7 @@ function findGrappleDestination() {
     const perch = roofPerches[p];
     const toPerch = new THREE.Vector3().subVectors(perch, origin);
     const dist = toPerch.length();
-    if (dist > 3 && dist < 125) {
+    if (dist > 3 && dist < 170) {
       toPerch.normalize();
       if (dir.dot(toPerch) > 0.965) {
         return perch.clone().add(new THREE.Vector3(0, 0.8, 0));
@@ -353,15 +294,18 @@ function findGrappleDestination() {
   }
 
   // Otherwise raycast against building colliders and snap to rooftop surface
-  const maxDist = 115;
+  const maxDist = 170;
   const step = 0.75;
   const probe = new THREE.Vector3();
 
+  // only test the buildings that are actually within reach (the city is big)
+  const near = colliders.filter((b) => !b.noGrapple &&
+    Math.abs((b.min.x + b.max.x) / 2 - origin.x) < maxDist + 40 && Math.abs((b.min.z + b.max.z) / 2 - origin.z) < maxDist + 40);
+
   for (let d = 2.0; d <= maxDist; d += step) {
     probe.copy(origin).addScaledVector(dir, d);
-    for (let i = 0; i < colliders.length; i++) {
-      const box = colliders[i];
-      if (box.noGrapple) continue;                  // parked cars are solid but not grapple targets
+    for (let i = 0; i < near.length; i++) {
+      const box = near[i];                  // parked cars are solid but not grapple targets
       if (
         probe.x >= box.min.x && probe.x <= box.max.x &&
         probe.y >= box.min.y && probe.y <= box.max.y &&
@@ -378,15 +322,10 @@ function findGrappleDestination() {
 }
 
 function triggerGrapple() {
-  if (grappleActive) return;
   const dest = findGrappleDestination();
   if (!dest) return;
   grappleTarget.copy(dest);
-  facing = Math.atan2(dest.x - playerPos.x, dest.z - playerPos.z);
-  grappleFacing = facing;
-  grappleWindupGrounded = grounded;
   grappleActive = true;
-  grappleThrowElapsed = 0;
   grounded = false;
   gliding = false;
   anchorMarker.position.copy(grappleTarget);
@@ -450,11 +389,6 @@ function triggerSmoke() {
 }
 
 function updatePatrolsAndCars(dt) {
-  pedestrianUpdateClock += dt;
-  if (pedestrianUpdateClock >= 1 / 15) {
-    updatePedestrians(clock.elapsedTime);
-    pedestrianUpdateClock %= 1 / 15;
-  }
   for (let i = 0; i < patrols.length; i++) {
     const guard = patrols[i];
     if (guard.stunTimer > 0) guard.stunTimer = Math.max(0, guard.stunTimer - dt);
@@ -473,10 +407,12 @@ function updatePatrolsAndCars(dt) {
     }
   }
 
-  trafficUpdateClock += dt;
-  if (trafficUpdateClock >= 1 / 30) {
-    updateTraffic(trafficUpdateClock);
-    trafficUpdateClock = 0;
+  for (let c = 0; c < cars.length; c++) {
+    const car = cars[c];
+    const a = car.axis === 'z' ? 'z' : 'x';
+    car.mesh.position[a] += car.dir * car.speed * dt;
+    if (car.dir > 0 && car.mesh.position[a] > car.maxBound) car.mesh.position[a] = car.minBound;
+    else if (car.dir < 0 && car.mesh.position[a] < car.minBound) car.mesh.position[a] = car.maxBound;
   }
 }
 
@@ -484,8 +420,8 @@ function getDynamicColliders() {
   const dynamicBoxes = colliders.slice();
   for (let c = 0; c < cars.length; c++) {
     const car = cars[c];
-    const cx = car.position.x;
-    const cz = car.position.z;
+    const cx = car.mesh.position.x;
+    const cz = car.mesh.position.z;
     const hw = car.axis === 'z' ? car.halfD : car.halfW;      // cars driving along z are turned sideways
     const hd = car.axis === 'z' ? car.halfW : car.halfD;
     dynamicBoxes.push(
@@ -566,29 +502,14 @@ function updateCableVisual() {
     grappleCable.visible = false;
     return;
   }
-  // Give the reach and draw gesture room to read before the hook leaves his hand.
-  if (grappleThrowElapsed < 0.58) {
-    grappleCable.visible = false;
-    if (grappleWindupGrounded) {
-      playerVel.set(0, 0, 0);
-    } else {
-      const drag = Math.exp(-2.4 * lastDt);
-      playerVel.x *= drag; playerVel.z *= drag;
-      playerVel.y -= 18 * lastDt;
-    }
-    return;
-  }
-  const forward = new THREE.Vector3(Math.sin(grappleFacing), 0, Math.cos(grappleFacing));
-  const right = new THREE.Vector3(Math.cos(grappleFacing), 0, -Math.sin(grappleFacing));
-  const start = new THREE.Vector3(playerPos.x, playerPos.y + 1.48, playerPos.z).addScaledVector(right, 0.48).addScaledVector(forward, 0.28);
+  const start = new THREE.Vector3(playerPos.x, playerPos.y + 1.45, playerPos.z);
   const delta = new THREE.Vector3().subVectors(grappleTarget, start);
   const len = delta.length();
-  if (len <= 2.0) {
+  if (len < 1.8) {
     grappleActive = false;
-    grappleThrowElapsed = Infinity;
     grappleCable.visible = false;
     anchorMarker.visible = false;
-    const fwd = new THREE.Vector3(Math.sin(grappleFacing), 0, Math.cos(grappleFacing));
+    const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
     playerVel.x = fwd.x * 13;
     playerVel.z = fwd.z * 13;
     playerVel.y = 4.5;
@@ -596,25 +517,15 @@ function updateCableVisual() {
   }
 
   grappleCable.visible = true;
-  const shotProgress = THREE.MathUtils.smoothstep(grappleThrowElapsed, 0.58, 0.86);
-  const cableEnd = start.clone().addScaledVector(delta, Math.max(0.06, shotProgress));
-  const cableVisualDelta = cableEnd.sub(start);
-  const cableVisualLength = cableVisualDelta.length();
-  grappleCable.position.copy(start).addScaledVector(cableVisualDelta, 0.5);
-  grappleCable.scale.set(1, 1, cableVisualLength);
-  grappleCable.lookAt(cableEnd);
+  grappleCable.position.copy(start).addScaledVector(delta, 0.5);
+  grappleCable.scale.set(1, 1, len);
+  grappleCable.lookAt(grappleTarget);
 
   const dirToAnchor = delta.normalize();
-  // Brake into the roof instead of applying a fixed-speed pull that can
-  // overshoot the anchor and reverse direction on the next frame.
-  const remaining = Math.max(0, len - 1.8);
-  const brakeSpeed = Math.sqrt(2 * 44 * remaining);
-  const noOvershootSpeed = remaining * 0.8 / Math.max(lastDt, 1 / 120);
-  playerVel.copy(dirToAnchor).multiplyScalar(Math.min(28, brakeSpeed, noOvershootSpeed));
+  playerVel.copy(dirToAnchor).multiplyScalar(28);
 }
 
 function updateSimulation(dt) {
-  if (grappleActive) grappleThrowElapsed += dt;
   updatePatrolsAndCars(dt);
   const activeColliders = getDynamicColliders();
 
@@ -656,9 +567,7 @@ function updateSimulation(dt) {
   updateCableVisual();
 
   const horizSpeed = Math.hypot(playerVel.x, playerVel.z);
-  if (grappleActive) {
-    facing = grappleFacing;
-  } else if (horizSpeed > 0.6) {              // the model's front is +z, so turn it toward the direction of travel
+  if (horizSpeed > 0.6) {                      // the model's front is +z, so turn it toward the direction of travel
     const target = Math.atan2(playerVel.x, playerVel.z);
     let diff = target - facing;
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
@@ -669,7 +578,7 @@ function updateSimulation(dt) {
   if (useGLB) {
     animateModel(dt, horizSpeed);
   } else {
-    animateVigilante(rig, { speed: horizSpeed, grounded, gliding, grappleActive, grappleThrowElapsed, time: clock.elapsedTime, dt });
+    animateVigilante(rig, { speed: horizSpeed, grounded, gliding, time: clock.elapsedTime });
   }
 
   const pivot = new THREE.Vector3(playerPos.x, playerPos.y + 1.85 * HERO_SCALE, playerPos.z);
