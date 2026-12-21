@@ -237,7 +237,7 @@ export function buildGothamCity(scene) {
   const envMap = createGothamEnvMap();
   scene.environment = envMap;
   scene.background = new THREE.Color(0x060916);
-  scene.fog = new THREE.FogExp2(0x0b1226, 0.0017);
+  scene.fog = new THREE.FogExp2(0x0b1226, 0.00085);
 
   scene.add(new THREE.HemisphereLight(0x88a6e8, 0x161224, 1.0));
 
@@ -368,6 +368,69 @@ export function buildGothamCity(scene) {
 
   // The outer ring of the city is built 'lite' (no collar, deck or rooftop props) so a much wider city stays smooth.
   let lite = false;
+  const distantUnit = new THREE.BoxGeometry(1, 1, 1);
+  const distantStyles = [glassTowerMat, ...stoneVariants].map((mat) => ({ mat, matrices: [], colors: [] }));
+  const distantSidewalks = [];
+  const distantSpireMatrices = [], distantDomeMatrices = [];
+  const _distantPos = new THREE.Vector3(), _distantScale = new THREE.Vector3(), _distantQuat = new THREE.Quaternion();
+
+  function addDistantBlock(gx, gz, R) {
+    const cx = gx * blockSpacing, cz = gz * blockSpacing;
+    _distantPos.set(cx, 0.21, cz); _distantScale.set(42, 0.42, 42); _distantQuat.identity();
+    distantSidewalks.push(new THREE.Matrix4().compose(_distantPos, _distantQuat, _distantScale));
+    colliders.push(new THREE.Box3(new THREE.Vector3(cx - 21, 0, cz - 21), new THREE.Vector3(cx + 21, 0.42, cz + 21)));
+    const type = distantStyles[Math.floor(R() * distantStyles.length)];
+    const form = R();
+    let width = form < 0.2 ? 18 + R() * 8 : 25 + R() * 13;
+    let depth = form < 0.2 ? 18 + R() * 8 : 25 + R() * 13;
+    const footprintW = width, footprintD = depth;
+    const tiers = form < 0.22 ? 1 : form < 0.66 ? 2 : 3;
+    let y = 0.42;
+    const tint = form < 0.3 ? 0x8994a8 : form < 0.66 ? 0x6e8195 : 0x9a8b83;
+    for (let t = 0; t < tiers; t++) {
+      const h = (form > 0.66 ? 54 : 30) + R() * 54;
+      const matrix = new THREE.Matrix4().compose(
+        _distantPos.set(cx, y + h / 2, cz), _distantQuat.identity(), _distantScale.set(width, h, depth)
+      );
+      type.matrices.push(matrix); type.colors.push(tint);
+      y += h;
+      width = Math.max(9, width - 3 - R() * 5);
+      depth = Math.max(9, depth - 3 - R() * 5);
+    }
+    let topY = y + 1;
+    if (R() < 0.26) {
+      const height = 7 + R() * 27;
+      distantSpireMatrices.push(new THREE.Matrix4().compose(_distantPos.set(cx, y + height / 2, cz), _distantQuat.identity(), _distantScale.set(Math.max(2.5, width * 0.2), height, Math.max(2.5, depth * 0.2))));
+      topY += height;
+    } else if (R() < 0.3) {
+      const radius = 4 + R() * 7;
+      distantDomeMatrices.push(new THREE.Matrix4().compose(_distantPos.set(cx, y + radius * 0.48, cz), _distantQuat.identity(), _distantScale.set(radius, radius, radius)));
+      topY += radius;
+    }
+    colliders.push(new THREE.Box3(new THREE.Vector3(cx - footprintW / 2 - 2, 0.42, cz - footprintD / 2 - 2), new THREE.Vector3(cx + footprintW / 2 + 2, topY, cz + footprintD / 2 + 2)));
+  }
+
+  function addDistantInstances() {
+    const sidewalkMesh = new THREE.InstancedMesh(distantUnit, sidewalkMat, distantSidewalks.length);
+    distantSidewalks.forEach((matrix, i) => sidewalkMesh.setMatrixAt(i, matrix));
+    sidewalkMesh.instanceMatrix.needsUpdate = true; sidewalkMesh.frustumCulled = false; scene.add(sidewalkMesh);
+    distantStyles.forEach(({ mat, matrices, colors }) => {
+      if (!matrices.length) return;
+      const mesh = new THREE.InstancedMesh(distantUnit, [mat, mat, roofDeckMat, roofDeckMat, mat, mat], matrices.length);
+      matrices.forEach((matrix, i) => { mesh.setMatrixAt(i, matrix); mesh.setColorAt(i, _c.set(colors[i])); });
+      mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.frustumCulled = false; scene.add(mesh);
+    });
+    const distantRoofMat = new THREE.MeshStandardMaterial({ color: 0x536e6b, roughness: 0.42, metalness: 0.52, envMap, envMapIntensity: 1.1 });
+    if (distantSpireMatrices.length) {
+      const spires = new THREE.InstancedMesh(new THREE.ConeGeometry(0.5, 1, 6), distantRoofMat, distantSpireMatrices.length);
+      distantSpireMatrices.forEach((matrix, i) => spires.setMatrixAt(i, matrix)); spires.instanceMatrix.needsUpdate = true; spires.frustumCulled = false; scene.add(spires);
+    }
+    if (distantDomeMatrices.length) {
+      const domes = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), distantRoofMat, distantDomeMatrices.length);
+      distantDomeMatrices.forEach((matrix, i) => domes.setMatrixAt(i, matrix)); domes.instanceMatrix.needsUpdate = true; domes.frustumCulled = false; scene.add(domes);
+    }
+  }
 
   // Zero-Z-fighting solid building tier with separated roof cap & cornice trim
   function addSolidBox(cx, cz, w, d, y0, h, mat, addRoofCap = false, isTop = false) {
@@ -497,25 +560,54 @@ export function buildGothamCity(scene) {
     const crownGeo = new THREE.IcosahedronGeometry(2.2, 1);
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x49352a, roughness: 1 });
     const crownMats = [0x1b4936, 0x20583e, 0x2d6240].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.96 }));
-    const trees = [];
-    for (let i = 0; i < 44; i++) {
-      const angle = i * 2.39996, radius = 19 + (i % 7) * 4.2;
+    const parkRand = createSeededRandom(7819);
+    const trunkMesh = new THREE.InstancedMesh(treeGeo, trunkMat, 50), crownMeshes = crownMats.map((mat) => new THREE.InstancedMesh(crownGeo, mat, 150));
+    const crownCounts = [0, 0, 0], treeQuat = new THREE.Quaternion(), treeScale = new THREE.Vector3(), treeMatrix = new THREE.Matrix4();
+    let trunkCount = 0;
+    for (let i = 0; i < 50; i++) {
+      const angle = i * 2.39996 + (parkRand() - 0.5) * 0.32, radius = 18 + parkRand() * 26;
       const x = cx + Math.cos(angle) * radius, z = cz + Math.sin(angle) * radius;
       if (Math.abs(x - cx) < 7 || Math.abs(z - cz) < 7) continue;
-      const trunk = new THREE.Mesh(treeGeo, trunkMat); trunk.position.set(x, 2.0, z); scene.add(trunk);
-      const crown = new THREE.Mesh(crownGeo, crownMats[i % crownMats.length]); crown.position.set(x, 5.0 + (i % 3) * 0.35, z); crown.scale.set(1, 1.15, 0.9); scene.add(crown);
-      trees.push([x, z]);
+      const height = 2.5 + parkRand() * 3.9;
+      treeMatrix.compose(new THREE.Vector3(x, height / 2, z), treeQuat, treeScale.set(1, height / 3.2, 1)); trunkMesh.setMatrixAt(trunkCount++, treeMatrix);
+      for (let lobe = 0; lobe < 2 + Math.floor(parkRand() * 2); lobe++) {
+        const size = 0.55 + parkRand() * 0.8, type = Math.floor(parkRand() * crownMeshes.length), slot = crownCounts[type]++;
+        treeMatrix.compose(new THREE.Vector3(x + (parkRand() - 0.5) * 2.2, height + size * 1.25, z + (parkRand() - 0.5) * 2.2), treeQuat, treeScale.set(size * (0.75 + parkRand() * 0.3), size * (0.75 + parkRand() * 0.45), size * (0.75 + parkRand() * 0.3)));
+        crownMeshes[type].setMatrixAt(slot, treeMatrix);
+      }
     }
+    trunkMesh.count = trunkCount; trunkMesh.instanceMatrix.needsUpdate = true; scene.add(trunkMesh);
+    crownMeshes.forEach((mesh, i) => { mesh.count = crownCounts[i]; mesh.instanceMatrix.needsUpdate = true; scene.add(mesh); });
+    const parkLampPosts = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.16, 4.5, 8), parkLampMat, 12);
+    const parkLampGlobes = new THREE.InstancedMesh(new THREE.SphereGeometry(0.45, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd99a }), 12);
     for (let i = 0; i < 12; i++) {
       const a = i * Math.PI / 6, x = cx + Math.cos(a) * 37, z = cz + Math.sin(a) * 37;
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 4.5, 8), parkLampMat); post.position.set(x, 2.45, z); scene.add(post);
-      const globe = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd99a })); globe.position.set(x, 4.85, z); scene.add(globe);
+      parkLampPosts.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(x, 2.45, z), treeQuat, treeScale.set(1, 1, 1)));
+      parkLampGlobes.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(x, 4.85, z), treeQuat, treeScale.set(1, 1, 1)));
     }
-    for (let i = 0; i < 10; i++) {
-      const a = i * Math.PI * 0.2 + 0.3, x = cx + Math.cos(a) * 25, z = cz + Math.sin(a) * 25;
-      const bench = new THREE.Mesh(new THREE.BoxGeometry(3, 0.22, 0.65), stone); bench.position.set(x, 0.75, z); bench.rotation.y = -a; scene.add(bench);
-      const back = new THREE.Mesh(new THREE.BoxGeometry(3, 0.8, 0.18), stone); back.position.set(x, 1.2, z); back.rotation.y = -a; scene.add(back);
+    parkLampPosts.instanceMatrix.needsUpdate = true; parkLampGlobes.instanceMatrix.needsUpdate = true; scene.add(parkLampPosts, parkLampGlobes);
+    const benchSeats = new THREE.InstancedMesh(new THREE.BoxGeometry(3, 0.22, 0.65), stone, 18);
+    const benchBacks = new THREE.InstancedMesh(new THREE.BoxGeometry(3, 0.8, 0.18), stone, 18);
+    for (let i = 0; i < 18; i++) {
+      const a = i * Math.PI * 2 / 18 + 0.3, x = cx + Math.cos(a) * (19 + parkRand() * 12), z = cz + Math.sin(a) * (19 + parkRand() * 12);
+      const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -a);
+      benchSeats.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(x, 0.63, z), rotation, treeScale.set(1, 1, 1)));
+      benchBacks.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(x, 1.08, z), rotation, treeScale.set(1, 1, 1)));
     }
+    benchSeats.instanceMatrix.needsUpdate = true; benchBacks.instanceMatrix.needsUpdate = true; scene.add(benchSeats, benchBacks);
+    const bushGeo = new THREE.IcosahedronGeometry(0.9, 1);
+    const bushMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.98 });
+    const bushMesh = new THREE.InstancedMesh(bushGeo, bushMat, 84);
+    const bushMatrix = new THREE.Matrix4(), bushPos = new THREE.Vector3(), bushScale = new THREE.Vector3(), bushQuat = new THREE.Quaternion();
+    const bushColor = new THREE.Color();
+    const bushColors = [0x1a402f, 0x27533a, 0x31583a, 0x3a6040];
+    for (let i = 0; i < 84; i++) {
+      const angle = parkRand() * Math.PI * 2, radius = 15 + parkRand() * 30;
+      const x = cx + Math.cos(angle) * radius, z = cz + Math.sin(angle) * radius, size = 0.5 + parkRand() * 0.8;
+      bushPos.set(x, 0.18 + 0.72 * size, z); bushScale.set(size * (0.9 + parkRand() * 0.5), size * 0.8, size); bushQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), parkRand() * Math.PI);
+      bushMatrix.compose(bushPos, bushQuat, bushScale); bushMesh.setMatrixAt(i, bushMatrix); bushMesh.setColorAt(i, bushColor.setHex(bushColors[Math.floor(parkRand() * bushColors.length)]));
+    }
+    bushMesh.instanceMatrix.needsUpdate = true; if (bushMesh.instanceColor) bushMesh.instanceColor.needsUpdate = true; scene.add(bushMesh);
     const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.6, 8), new THREE.MeshStandardMaterial({ color: 0x26333a, metalness: 0.6, roughness: 0.42 })); plaque.position.set(cx + 45, 1.6, cz); scene.add(plaque);
     const signCanvas = document.createElement('canvas'); signCanvas.width = 512; signCanvas.height = 128;
     const signCtx = signCanvas.getContext('2d'); signCtx.fillStyle = '#101b1a'; signCtx.fillRect(0, 0, 512, 128); signCtx.fillStyle = '#d4bb79'; signCtx.font = 'bold 42px Arial'; signCtx.textAlign = 'center'; signCtx.fillText('ROBINSON PARK', 256, 78);
@@ -536,6 +628,7 @@ export function buildGothamCity(scene) {
   function buildBlock(gx, gz, R) {
     const cx = gx * blockSpacing;
     const cz = gz * blockSpacing;
+    if (lite) { addDistantBlock(gx, gz, R); return; }
 
     // Raised sidewalk apron around every building block, with joints and a curb at the road edge.
     let currentY = addSolidBox(cx, cz, 42, 42, 0, 0.42, sidewalkMat, false);
@@ -580,7 +673,11 @@ export function buildGothamCity(scene) {
     }
 
     let width = 24 + Math.floor(R() * 12);
-    let depth = 24 + Math.floor(R() * 12);
+    if (archetypeRoll < 0.28) width = 28 + Math.floor(R() * 13);
+    else if (archetypeRoll > 0.72) width = 17 + Math.floor(R() * 17);
+    const baseWidth = width;
+    let depth = Math.min(39, R() < 0.38 ? width * (0.68 + R() * 0.5) : 23 + Math.floor(R() * 18));
+    const baseDepth = depth;
 
     for (let t = 0; t < tiers; t++) {
       const tierH = baseMinH + R() * baseRangeH;
@@ -605,6 +702,28 @@ export function buildGothamCity(scene) {
       true
     );
     if (!lite) addRooftopGargoyle(cx, cz + Math.max(2.6, depth * 0.34), crownY);
+    if (!lite) {
+      const silhouette = R();
+      if (silhouette < 0.22 && archetypeRoll > 0.28) {
+        const spireH = 10 + R() * 26;
+        const spireMat = isGlass ? goldAccentMat : copperMat;
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(Math.max(1.2, width * 0.15), spireH, silhouette < 0.1 ? 4 : 8), spireMat);
+        spire.position.set(cx, crownY + spireH / 2, cz); scene.add(spire);
+        colliders.push(new THREE.Box3(new THREE.Vector3(cx - 2, crownY, cz - 2), new THREE.Vector3(cx + 2, crownY + spireH, cz + 2)));
+        roofPerches.push(new THREE.Vector3(cx, crownY + spireH, cz));
+      } else if (silhouette < 0.48 && archetypeRoll < 0.3) {
+        const turretGeo = new THREE.CylinderGeometry(1.1, 1.5, 9, 10);
+        const capGeo = new THREE.ConeGeometry(1.8, 4.5, 8);
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+          const x = cx + sx * Math.max(4, baseWidth * 0.4), z = cz + sz * Math.max(4, baseDepth * 0.4);
+          const turret = new THREE.Mesh(turretGeo, buildingMat); turret.position.set(x, currentY + 4.5, z); scene.add(turret);
+          const cap = new THREE.Mesh(capGeo, copperMat); cap.position.set(x, currentY + 11.25, z); scene.add(cap);
+        }
+      } else if (silhouette > 0.84) {
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(Math.max(3, width * 0.24), 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), copperMat);
+        dome.position.set(cx, crownY + 2.5, cz); scene.add(dome);
+      }
+    }
   }
 
   for (let gx = -5; gx <= 5; gx++) {
@@ -618,12 +737,13 @@ export function buildGothamCity(scene) {
   }
   lite = true;
   const rand3 = createSeededRandom(555);
-  for (let gx = -8; gx <= 8; gx++) {
-    for (let gz = -8; gz <= 8; gz++) {
+  for (let gx = -16; gx <= 16; gx++) {
+    for (let gz = -16; gz <= 16; gz++) {
       if (Math.max(Math.abs(gx), Math.abs(gz)) > 5) buildBlock(gx, gz, rand3);
     }
   }
   lite = false;
+  addDistantInstances();
   addRobinsonPark(blockSpacing * 3.5, blockSpacing * 3.5);
 
   const jointMesh = new THREE.InstancedMesh(sidewalkJointGeo, sidewalkJointMat, sidewalkJointInstances.length);
@@ -676,5 +796,5 @@ export function buildGothamCity(scene) {
   // Traffic (moving cars on every street) comes from streetLife.js
   const cars = street.cars;
 
-  return { colliders, roofPerches, patrols, cars, updatePedestrians: street.updatePedestrians, spawnY: ctY + 2 };
+  return { colliders, roofPerches, patrols, cars, updatePedestrians: street.updatePedestrians, updateTraffic: street.updateTraffic, spawnY: ctY + 2 };
 }
