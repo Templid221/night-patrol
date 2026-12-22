@@ -235,7 +235,11 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
         for (let i = 0; i < 2; i++) {
           const mesh = new THREE.Group();
           mesh.add(new THREE.Mesh(carBody, pick(paintMats)), new THREE.Mesh(carDark, darkMat), new THREE.Mesh(carLights, lightMat));
-          const lane = c + (axis === 'x' ? 1 : -1) * dir * 3.2;                                   // drive on the right
+          let lane = c + (axis === 'x' ? 1 : -1) * dir * 3.2;                                   // drive on the right
+          // Robinson Park occupies the 100 m block centered at (3.5 blocks, 3.5 blocks).
+          // Route the two approaching avenues around its east/north edge instead of through the fountain.
+          const parkCenter = blockSpacing * 3.5;
+          if (Math.abs(lane - parkCenter) < 58) lane = parkCenter + (lane >= parkCenter ? 59 : -59);
           const along = -300 + rand() * 600;
           if (axis === 'x') { mesh.position.set(along, 0, lane); mesh.rotation.y = dir > 0 ? 0 : Math.PI; }
           else { mesh.position.set(lane, 0, along); mesh.rotation.y = dir > 0 ? -Math.PI / 2 : Math.PI / 2; }
@@ -302,22 +306,20 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
     const axis = rand() < 0.5 ? 'x' : 'z', side = rand() < 0.5 ? -1 : 1, block = Math.floor(rand() * 9) - 4;
     const lane = block * blockSpacing + (axis === 'x' ? side * 19.1 : side * 19.1);
     g.position.set(axis === 'x' ? -300 + rand() * 600 : lane, 0.42, axis === 'z' ? -300 + rand() * 600 : lane);
-    scene.add(g); pedestrians.push({ g, axis, dir: rand() < 0.5 ? -1 : 1, speed: 0.7 + rand() * 0.5, arms, legs });
+    scene.add(g); pedestrians.push({ g, axis, dir: rand() < 0.5 ? -1 : 1, speed: 0.7 + rand() * 0.5, arms, legs, lane });
   }
   let walkTime = 0;
   function updatePedestrians(dt) {
     walkTime += dt;
     for (const p of pedestrians) {
-      // Keep a safe buffer from traffic and other citizens; walkers turn around at block corners.
+      // Slow and reverse when traffic or another citizen enters the sidewalk safety radius.
       let blocked = false;
-      for (const car of cars) { if (Math.abs(car.mesh.position.x - p.g.position.x) < 3.1 && Math.abs(car.mesh.position.z - p.g.position.z) < 2.8) { blocked = true; break; } }
-      for (const other of pedestrians) { if (other === p) continue; if (p.g.position.distanceToSquared(other.g.position) < 1.25) { blocked = true; break; } }
-      const d = p.dir * p.speed * dt * (blocked ? -0.35 : 1);
-      if (p.axis === 'x') { p.g.position.x += d; if (Math.abs(p.g.position.x) > 320 || Math.abs(p.g.position.x % blockSpacing) > 20.0) p.dir *= -1; }
-      else { p.g.position.z += d; if (Math.abs(p.g.position.z) > 320 || Math.abs(p.g.position.z % blockSpacing) > 20.0) p.dir *= -1; }
-      // Snap the cross street coordinate back to the sidewalk centerline, clear of façades and curbside cars.
-      if (p.axis === 'x') p.g.position.z = Math.round(p.g.position.z / blockSpacing) * blockSpacing + (p.g.position.z % blockSpacing < 0 ? -19.1 : 19.1);
-      else p.g.position.x = Math.round(p.g.position.x / blockSpacing) * blockSpacing + (p.g.position.x % blockSpacing < 0 ? -19.1 : 19.1);
+      for (const car of cars) if (Math.abs(car.mesh.position.x - p.g.position.x) < 3.4 && Math.abs(car.mesh.position.z - p.g.position.z) < 3.0) { blocked = true; break; }
+      if (!blocked) for (const other of pedestrians) if (other !== p && p.g.position.distanceToSquared(other.g.position) < 1.6) { blocked = true; break; }
+      const coordinate = p.axis === 'x' ? 'x' : 'z';
+      p.g.position[coordinate] += p.dir * p.speed * dt * (blocked ? -0.45 : 1);
+      if (Math.abs(p.g.position[coordinate]) > 320) { p.dir *= -1; p.g.position[coordinate] = THREE.MathUtils.clamp(p.g.position[coordinate], -319, 319); }
+      if (p.axis === 'x') p.g.position.z = p.lane; else p.g.position.x = p.lane;
       p.g.rotation.y = p.axis === 'x' ? (p.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (p.dir > 0 ? 0 : Math.PI);
       const phase = walkTime * 5 * p.speed + p.g.userData.phase;
       p.legs[0].rotation.x = Math.sin(phase) * 0.45; p.legs[1].rotation.x = -Math.sin(phase) * 0.45;
