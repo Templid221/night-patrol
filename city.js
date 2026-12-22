@@ -1,6 +1,7 @@
+import {buildCivic, landmarks} from './civic.js';
 import { createDistricts } from './spatial.js';
-import { buildStreetLife } from './streetLife.js?v=transit-20';
-import { buildHarborTraffic } from './harborTraffic.js?v=transit-20';
+import { buildStreetLife } from './streetLife.js?v=districts-22';
+import { buildHarborTraffic } from './harborTraffic.js?v=districts-22';
 
 function createSeededRandom(seed) {
   let state = seed >>> 0;
@@ -428,7 +429,7 @@ export function buildGothamCity(scene) {
 
   // Rooftop clutter is drawn as a few instanced batches so it costs almost nothing per frame.
   const rand2 = createSeededRandom(77);           // separate stream so the city layout does not change
-  const props = { box: [], vent: [], tank: [], cone: [], ant: [], beacon: [], beaconAlt: [] };
+  const props = { box: [], tank: [], cone: [], ant: [], beacon: [], beaconAlt: [] };
   const beaconMaterials = [new THREE.MeshBasicMaterial({ color: 0xff3b30 }), new THREE.MeshBasicMaterial({ color: 0xff3b30 })];
   let beaconTime = 0;
   const _q = new THREE.Quaternion();
@@ -448,18 +449,6 @@ export function buildGothamCity(scene) {
     inst('box', x, roofY + legH - 0.08 * scale, z, 2.75 * scale, 0.16 * scale, 2.75 * scale);
   }
   function decorateRoof(cx, cz, w, d, topY, isTop) {
-    const n = 1 + Math.floor(rand2() * 3);
-    for (let i = 0; i < n; i++) {
-      const bw = 1.2 + rand2() * 1.5, bh = 0.8 + rand2() * 0.7, bd = 1.2 + rand2() * 1.4;
-      const x = cx + (rand2() - 0.5) * Math.max(0, w - bw - 3);
-      const z = cz + (rand2() - 0.5) * Math.max(0, d - bd - 3);
-      inst('box', x, topY + bh / 2, z, bw, bh, bd);
-      // A darker fan grille and louvered front on the metal HVAC casing.
-      inst('vent', x, topY + bh + 0.035, z, bw * 0.72, 0.07, bd * 0.7);
-      for (let k = 0; k < 3; k++) {
-        inst('vent', x, topY + bh * (0.32 + k * 0.2), z + bd / 2 + 0.025, bw * 0.76, 0.055, 0.055);
-      }
-    }
     if (!isTop) return;
     if (rand2() < 0.55 && w > 7 && d > 7) {
       addWaterTower(cx + w * 0.25, cz - d * 0.25, topY);
@@ -473,11 +462,10 @@ export function buildGothamCity(scene) {
   function buildRoofProps() {
     const unit = new THREE.BoxGeometry(1, 1, 1);
     const metal = new THREE.MeshStandardMaterial({ color: 0x323943, roughness: 0.58, metalness: 0.5 });
-    const vent = new THREE.MeshStandardMaterial({ color: 0x111820, roughness: 0.7, metalness: 0.4 });
     const wood = new THREE.MeshStandardMaterial({ color: 0x45372b, roughness: 0.9 });
     const bulbGeometry = new THREE.SphereGeometry(0.5, 6, 4);
     const defs = {
-      box: [unit, metal], vent: [unit, vent],
+      box: [unit, metal],
       tank: [new THREE.CylinderGeometry(0.5, 0.5, 1, 12), wood],
       cone: [new THREE.ConeGeometry(0.5, 1, 12), new THREE.MeshStandardMaterial({ color: 0x373c44, roughness: 0.85 })],
       ant: [new THREE.CylinderGeometry(0.5, 0.5, 1, 5), metal],
@@ -554,7 +542,9 @@ export function buildGothamCity(scene) {
   colliders.push(islandGround);
   const updateWater = buildGothamHarbor(scene, islandHalf, waterLevel);
   const { updateVessels, bridgeRoutes, mainlandEdge, mainlandOuter } = buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, envMap });
+  const updateCivic = buildCivic(scene, colliders, bridgeRoutes, [islandHalf, mainlandEdge, mainlandOuter]);
   const updateHarbor = dt => {
+    updateCivic(dt);
     updateWater(dt);
     updateVessels(dt);
     beaconTime += dt;
@@ -847,13 +837,6 @@ export function buildGothamCity(scene) {
       solidBounds(cx, cz, diameter * 0.65, diameter * 0.65, y + 0.8, y + 0.8 + spireH);
       inst(random() > 0.5 ? 'beacon' : 'beaconAlt', cx, y + spireH + 1.01, cz, 0.52, 0.52, 0.52);
       if (detailed) roofPerches.push(new THREE.Vector3(cx, y + 0.8 + spireH, cz));
-      // HVAC and a water tank belong on the surrounding open setback,
-      // rather than in the center which is occupied by the crown.
-      if (detailed) {
-        const x = cx + w * 0.38, z = cz - d * 0.22;
-        inst('box', x, y - crownH + 0.5, z, 1.2, 1, 1.45);
-        inst('vent', x, y - crownH + 1.03, z, 0.85, 0.06, 1.0);
-      }
       if (w > 11 && d > 11 && random() > 0.60) {
         addWaterTower(cx - w * 0.35, cz + d * 0.35, y - crownH, 0.72);
       }
@@ -1153,7 +1136,7 @@ export function buildGothamCity(scene) {
         [0.22, 42, cx - 20.9, cz], [0.22, 42, cx + 20.9, cz]
       ].forEach(([w, d, x, z]) => curbInstances.push({ w, h: 0.12, d, x, y: 0.48, z }));
     }
-    addDecoTower(cx, cz, random, detailed);
+    if (!landmarks.some(site => site.x === cx && site.z === cz)) addDecoTower(cx, cz, random, detailed);
   }
 
   // Preserve the special downtown landmarks, park, and existing street grid.
@@ -1257,7 +1240,7 @@ export function buildGothamCity(scene) {
   const cars = street.cars;
 
   return {
-    updateDistricts: districts.update, terminalX, terminalY, colliders, roofPerches, patrols, cars,
+    updateDistricts: districts.update, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar: street.takeCar, leaveCar: street.leaveCar, terminalX, terminalY, colliders, roofPerches, patrols, cars,
     updatePedestrians: street.updatePedestrians, updateTraffic: street.updateTraffic,
     updateHarbor, updateLighting, islandHalf, mainlandEdge, mainlandOuter, waterLevel, spawnY: ctY + 2
   };

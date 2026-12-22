@@ -1,6 +1,8 @@
+import { createDriving } from './driving.js';
+import { createMinimap } from './minimap.js?v=22';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js';
-import { buildGothamCity } from './city.js?v=transit-20';
+import { buildGothamCity } from './city.js?v=districts-22';
 import { createVigilanteRig, animateVigilante } from './player.js?v=transit-20';
 import { buildRiggedBatman } from './batmanRig.js?v=20';
 import { buildJokerRig, poseJoker } from './jokerRig.js';
@@ -22,7 +24,7 @@ renderer.shadowMap.autoUpdate = false;
 document.body.appendChild(renderer.domElement);
 
 const {
-  updateDistricts, terminalX, terminalY, colliders, roofPerches, patrols, cars,
+  updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, terminalX, terminalY, colliders, roofPerches, patrols, cars,
   updateTraffic, updatePedestrians, updateHarbor, updateLighting, islandHalf,
   mainlandEdge, mainlandOuter, waterLevel, spawnY
 } = buildGothamCity(scene);
@@ -32,6 +34,11 @@ const rush = createRush(camera);
 const up = new THREE.Vector3(0,1,0);
 const zipline = buildZipline(scene, colliders, spawnY-2, terminalX, terminalY);
 const nearby = indexBounds(colliders);
+const driving = createDriving({cars,takeCar,leaveCar,nearby,bridgeRoutes,blockSpacing,islandHalf,mainlandEdge,mainlandOuter});
+const controlHints = document.getElementById('controlHints');
+const walkingControls = controlHints.textContent;
+const drivingControls = 'B Favorite · WASD Drive · Space Brake · Shift Boost · G Exit · M Map · Tab Gear';
+const minimap = createMinimap({islandHalf,mainlandEdge,mainlandOuter,blockSpacing,outerGridRadius,inland,coast,bridgeRoutes,terminalX});
 
 // ---- Batman GLB model: one static mesh (no skeleton), so the whole body is animated as a single piece ----
 const visual = new THREE.Group();               // pivots at the hips so leaning looks natural
@@ -64,8 +71,8 @@ function setModelMode(glb) {
 function syncCharacterVisibility() {
   const isBatman = selectedCharacter === 'batman';
   useGLB = isBatman ? preferBatmanGLB && Boolean(batModel) : Boolean(jokerModel);
-  rig.root.visible = isBatman && !useGLB;
-  visual.visible = useGLB;
+  rig.root.visible = !driving.car && isBatman && !useGLB;
+  visual.visible = !driving.car && useGLB;
   if (batModel) batModel.visible = isBatman && useGLB;
   if (jokerModel) jokerModel.visible = !isBatman && useGLB;
 }
@@ -373,7 +380,7 @@ function openMenu() {
 function closeMenuAndLock() {
   if (!selectedGear || !characterReady()) return;
   loadoutOverlay.classList.add('hidden');
-  reticle.classList.remove('hidden');
+  reticle.classList.toggle('hidden', Boolean(driving.car));
   hud.classList.remove('menu-open');
   deployed = true;
   hasDeployed = true;
@@ -393,7 +400,7 @@ renderer.domElement.addEventListener('click', () => {
 });
 
 window.addEventListener('mousemove', (e) => {
-  if (!deployed || document.pointerLockElement !== renderer.domElement) return;
+  if (!deployed || driving.car || document.pointerLockElement !== renderer.domElement) return;
   const sensitivity = 0.0022;
   yaw -= e.movementX * sensitivity;
   pitch = THREE.MathUtils.clamp(pitch + e.movementY * sensitivity, -1.25, 1.25);
@@ -418,6 +425,31 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyV' && batModel && selectedCharacter === 'batman') setModelMode(!useGLB);     // switch between the Batman model and the built-in character
   if (!deployed) return;
 
+  if (e.code === 'KeyB' && !e.repeat) { minimap.favorite(playerPos); return; }
+  if (e.code === 'KeyM' && !e.repeat) { minimap.toggle(); return; }
+  if (e.code === 'KeyG' && !e.repeat) {
+    if (driving.car) {
+      if (driving.leave(playerPos)) {
+        grounded = false;
+        playerVel.set(0,0,0);
+        maxFall = 0;
+        syncCharacterVisibility();
+        reticle.classList.remove('hidden');
+      }
+    } else if (!zipline.riding && !grappleActive && !shockSlamPending && grounded && driving.enter(playerPos)) {
+      playerVel.set(0,0,0);
+      gliding = false;
+      syncCharacterVisibility();
+      reticle.classList.add('hidden');
+      yaw = driving.car.mesh.rotation.y - Math.PI/2;
+      pitch = 0.29;
+    }
+    return;
+  }
+  if (driving.car) {
+    if (e.code === 'Space') e.preventDefault();
+    return;
+  }
   if (zipline.riding) {
     if (e.code === 'Space') { zipline.stop(); playerVel.y = 2; }
     return;
@@ -598,6 +630,7 @@ function getDynamicColliders() {
   const dynamicBoxes = nearby(playerPos,12);
   for (let c = 0; c < cars.length; c++) {
     const car = cars[c];
+    if (car === driving.car) continue;
     const { x: cx, y: cy, z: cz } = car.mesh.position;
     if (Math.abs(cx-playerPos.x)>14 || Math.abs(cz-playerPos.z)>14) continue;
     const yaw = car.mesh.rotation.y;
@@ -731,6 +764,7 @@ function updateSimulation(dt) {
   updatePatrolsAndCars(dt);
   const riding = zipline.riding;
   zipline.update(dt,playerPos,deployed);
+  if (driving.car && deployed) driving.update(dt,keys,playerPos);
   updateTraffic(dt,playerPos);
   if (grappleActive) pullGrapple(dt);
   const activeColliders = getDynamicColliders();
@@ -738,7 +772,7 @@ function updateSimulation(dt) {
   const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
   const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
 
-  if (deployed && !riding) {
+  if (deployed && !riding && !driving.car) {
     let moveF = 0;
     let moveR = 0;
     if (keys.has('KeyW')) moveF += 1;
@@ -769,7 +803,7 @@ function updateSimulation(dt) {
     }
   }
 
-  if (deployed && !riding) {
+  if (deployed && !riding && !driving.car) {
     resolveCollisions(playerPos, playerVel, activeColliders);
     // If a jump or glide ends in the harbor, return to the nearest clear quay.
     // The water is decorative and cannot be used as a walking surface.
@@ -810,7 +844,10 @@ function updateSimulation(dt) {
   }
   rig.root.position.copy(playerPos);
   rig.root.rotation.y = deployed ? facing : yaw;
-  if (useGLB) {
+  if (driving.car) {
+    const desiredYaw = driving.car.mesh.rotation.y - Math.PI/2;
+    yaw += Math.atan2(Math.sin(desiredYaw-yaw), Math.cos(desiredYaw-yaw)) * (1-Math.exp(-dt*9));
+  } else if (useGLB) {
     animateModel(dt, deployed ? horizSpeed : 0);
   } else if (selectedCharacter === 'batman') {
     animateVigilante(rig, { speed: deployed ? horizSpeed : 0, grounded: !deployed || grounded, gliding: deployed && gliding, grappleActive, grappleThrowElapsed: grappleAge, time: clock.elapsedTime, dt });
@@ -818,7 +855,7 @@ function updateSimulation(dt) {
 
   updateCableVisual(dt);
   rush(dt,grappleActive ? Math.min(1,playerVel.length()/66) : zipline.riding ? 0.32 : 0);
-  const pivot = new THREE.Vector3(playerPos.x, playerPos.y + (deployed ? 1.85 * HERO_SCALE : MODEL_HEIGHT * 0.53), playerPos.z);
+  const pivot = new THREE.Vector3(playerPos.x, playerPos.y + (driving.car ? 1.4 : deployed ? 1.85 * HERO_SCALE : MODEL_HEIGHT * 0.53), playerPos.z);
   // Slide beside the firing shoulder, keeping the gauntlet clear of the cape.
   shoulderOffset += ((grappleActive ? -1.65 : 0) - shoulderOffset) * (1-Math.exp(-dt*14));
   pivot.addScaledVector(right,shoulderOffset);
@@ -828,16 +865,17 @@ function updateSimulation(dt) {
     camera.filmOffset = previewOffset;
     camera.updateProjectionMatrix();
   }
+  const cameraDistance = driving.car ? 10.5 : CAM_DIST;
   const camOffset = new THREE.Vector3(
     Math.sin(yaw) * Math.cos(pitch),
     Math.sin(pitch),
     Math.cos(yaw) * Math.cos(pitch)
-  ).multiplyScalar(CAM_DIST);
+  ).multiplyScalar(cameraDistance);
 
-  let targetDist = CAM_DIST;
+  let targetDist = cameraDistance;
   const probeDir = camOffset.normalize();
   const probe = new THREE.Vector3();
-  for (let d = 1.0; d <= CAM_DIST; d += 0.35) {
+  for (let d = 1.0; d <= cameraDistance; d += 0.35) {
     const p = probe.copy(pivot).addScaledVector(probeDir, d);
     const hit = activeColliders.some((b) => b.containsPoint(p));
     if (hit) {
@@ -852,12 +890,19 @@ function updateSimulation(dt) {
   if (impactShake > 0) { camera.position.x += (Math.random() - 0.5) * impactShake; camera.position.y += (Math.random() - 0.5) * impactShake * 0.7; }
   camera.lookAt(pivot);
 
-  const canGrapple = deployed && !zipline.riding && !grappleActive && Boolean(findGrappleDestination());
+  const canGrapple = deployed && !driving.car && !zipline.riding && !grappleActive && Boolean(findGrappleDestination());
   grappleBadge.classList.toggle('active', canGrapple);
 
+  if (!driving.car) stateReadout.classList.remove('speeding');
   let status;
   if (!deployed) {
     status = 'LOADOUT STANDBY';
+  } else if (driving.car) {
+    const speed = Math.round(Math.abs(driving.speed)*3.6);
+    const radius = Math.max(Math.abs(playerPos.x), Math.abs(playerPos.z));
+    const limit = radius > islandHalf && radius < mainlandEdge ? 80 : 50;
+    status = driving.car.model + '  ·  ' + speed + ' KM/H  ·  LIMIT ' + limit + ' KM/H';
+    stateReadout.classList.toggle('speeding', speed > limit);
   } else if (zipline.riding) {
     status = 'HARBOR ZIPLINE · SPACE TO DROP';
   } else if (!grappleActive && zipline.nearby(playerPos) >= 0) {
@@ -868,10 +913,14 @@ function updateSimulation(dt) {
     status = 'CAPE GLIDE';
   } else if (!grounded) {
     status = 'AIRBORNE';
+  } else if (driving.closest(playerPos)) {
+    status = 'G · ENTER VEHICLE';
   } else {
     status = 'PATROL ACTIVE';
   }
   if (stateReadout.textContent !== status) stateReadout.textContent = status;
+  const hints = driving.car ? drivingControls : walkingControls;
+  if (controlHints.textContent !== hints) controlHints.textContent = hints;
 }
 
 window.addEventListener('resize', () => {
@@ -893,6 +942,7 @@ function animate() {
 
   updateSimulation(dt);
   updatePedestrians(dt,playerPos);
+  minimap.update(dt, playerPos, driving.car ? Math.PI/2-driving.car.mesh.rotation.y : Math.PI-facing, deployed, Boolean(driving.car));
   updateDistricts(camera);
   updateHarbor(dt);
   if (updateLighting(playerPos)) renderer.shadowMap.needsUpdate = true;

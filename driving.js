@@ -1,0 +1,158 @@
+// Cars face local +X, like the existing traffic models. The same road profile
+// used by AI traffic supports the player across the suspension bridge ramps.
+export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, blockSpacing, islandHalf, mainlandEdge, mainlandOuter }) {
+  let current = null;
+  let speed = 0;
+  const length = 2.35, width = 1.02;
+  const candidate = new THREE.Vector3();
+  const exit = new THREE.Vector3();
+  const parkCenter = blockSpacing * 3.5;
+
+  function bridgeAt(x, z) {
+    for (const bridge of bridgeRoutes) {
+      const along = bridge.sign * ((bridge.axis === 'x' ? x : z)) - islandHalf;
+      const across = (bridge.axis === 'x' ? z : x) - bridge.offset;
+      if (along >= -9 && along <= mainlandEdge - islandHalf + 9 && Math.abs(across) <= 8.6) {
+        return bridge.roadHeight(along);
+      }
+    }
+    return null;
+  }
+
+  function surface(x, z, roadOnly = true) {
+    const bridgeHeight = bridgeAt(x, z);
+    if (bridgeHeight !== null) return bridgeHeight;
+    const radius = Math.max(Math.abs(x), Math.abs(z));
+    if (radius > mainlandOuter || (radius > islandHalf && radius < mainlandEdge)) return null;
+    if (!roadOnly) return 0;
+    if (Math.abs(x - parkCenter) < 50.8 && Math.abs(z - parkCenter) < 50.8) return null;
+    const nearX = Math.abs(x - Math.round(x / blockSpacing) * blockSpacing);
+    const nearZ = Math.abs(z - Math.round(z / blockSpacing) * blockSpacing);
+    return nearX >= 20.5 || nearZ >= 20.5 ? 0 : null;
+  }
+
+  function closest(pos) {
+    let best = null, bestDistance = 4.8 ** 2;
+    for (const car of cars) {
+      const p = car.mesh.position;
+      if (Math.abs(p.y - pos.y) > 1.8) continue;
+      const distance = p.distanceToSquared(pos);
+      if (distance < bestDistance) { best = car; bestDistance = distance; }
+    }
+    return best;
+  }
+
+  function enter(pos) {
+    const source = closest(pos);
+    if (!source) return false;
+    current = takeCar(source);
+    speed = 0;
+    pos.copy(current.mesh.position);
+    return true;
+  }
+
+  // Separating axis test between the car's oriented footprint and an
+  // obstacle. This allows a tight turn around a building or another car.
+  function overlaps(x, z, yaw, cx, cz, hx, hz) {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    const dx = cx - x, dz = cz - z;
+    return Math.abs(dx) < Math.abs(c) * length + Math.abs(s) * width + hx &&
+      Math.abs(dz) < Math.abs(s) * length + Math.abs(c) * width + hz &&
+      Math.abs(dx * c - dz * s) < length + hx * Math.abs(c) + hz * Math.abs(s) &&
+      Math.abs(dx * s + dz * c) < width + hx * Math.abs(s) + hz * Math.abs(c);
+  }
+
+  function canDrive(x, z, yaw, y, boxes) {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    // Keep all four tyres on a road or the bridge deck.
+    for (const a of [-length, length]) for (const b of [-width, width]) {
+      if (surface(x + a*c + b*s, z - a*s + b*c) === null) return false;
+    }
+    for (const box of boxes) {
+      if (box.bridgeDeck || box.max.y <= y + 0.48 || box.min.y >= y + 1.55) continue;
+      if (overlaps(x,z,yaw,(box.min.x+box.max.x)/2,(box.min.z+box.max.z)/2,
+        (box.max.x-box.min.x)/2,(box.max.z-box.min.z)/2)) return false;
+    }
+    for (const other of cars) {
+      if (other === current) continue;
+      const p = other.mesh.position;
+      if (Math.abs(p.y-y) > 1.55 || Math.abs(p.x-x) > 6 || Math.abs(p.z-z) > 6) continue;
+      const oc = Math.abs(Math.cos(other.mesh.rotation.y)), os = Math.abs(Math.sin(other.mesh.rotation.y));
+      const hx = other.halfW*oc + other.halfD*os, hz = other.halfW*os + other.halfD*oc;
+      if (overlaps(x,z,yaw,p.x,p.z,hx,hz)) {
+        // If traffic bumps into a stationary car, allow the player to move away.
+        if (Math.hypot(p.x-x,p.z-z) <= Math.hypot(p.x-current.mesh.position.x,p.z-current.mesh.position.z)+0.0001) return false;
+      }
+    }
+    return true;
+  }
+
+  function update(dt, keys, pos) {
+    const mesh = current.mesh;
+    const forward = keys.has('KeyW'), reverse = keys.has('KeyS');
+    const throttle = Number(forward) - Number(reverse);
+    const handbrake = keys.has('Space');
+    const maxSpeed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 38 : 26;
+    const braking = throttle * speed < 0;
+    if (handbrake || !throttle) speed = THREE.MathUtils.damp(speed, 0, handbrake ? 9 : 2.3, dt);
+    else if (braking) speed += throttle * Math.min(Math.abs(speed), 30*dt);
+    else speed = THREE.MathUtils.clamp(speed + throttle * 14 * dt, -10, maxSpeed);
+    const steer = Number(keys.has('KeyA')) - Number(keys.has('KeyD'));
+    const steps = Math.max(1, Math.ceil(Math.abs(speed)*dt/0.45));
+    const step = dt / steps;
+    const obstacles = nearby(mesh.position, 10);
+    for (let i = 0; i < steps; i++) {
+      const angle = mesh.rotation.y + steer * Math.sign(speed) * Math.min(1, Math.abs(speed)/4) *
+        (handbrake ? 2.4 : 1.65) * step;
+      candidate.copy(mesh.position);
+      candidate.x += Math.cos(angle) * speed * step;
+      candidate.z -= Math.sin(angle) * speed * step;
+      const height = surface(candidate.x,candidate.z);
+      if (height === null || !canDrive(candidate.x,candidate.z,angle,height,obstacles)) {
+        speed = 0;
+        break;
+      }
+      candidate.y = height;
+      mesh.position.copy(candidate);
+      const front = surface(candidate.x+Math.cos(angle)*1.6,candidate.z-Math.sin(angle)*1.6);
+      const rear = surface(candidate.x-Math.cos(angle)*1.6,candidate.z+Math.sin(angle)*1.6);
+      mesh.rotation.set(0,angle,front !== null && rear !== null ? Math.atan2(front-rear,3.2) : 0,'YXZ');
+    }
+    pos.copy(mesh.position);
+  }
+
+  function leave(pos) {
+    if (!current || Math.abs(speed) > 3) return false;
+    const mesh = current.mesh, yaw = mesh.rotation.y;
+    for (const side of [1,-1,2,-2]) {
+      const lateral = Math.abs(side) === 1;
+      const distance = lateral ? 2.1 : 3.5;
+      const dx = lateral ? Math.sin(yaw) : Math.cos(yaw);
+      const dz = lateral ? Math.cos(yaw) : -Math.sin(yaw);
+      exit.copy(mesh.position);
+      exit.x += Math.sign(side)*dx*distance;
+      exit.z += Math.sign(side)*dz*distance;
+      const ground = surface(exit.x,exit.z,false);
+      if (ground === null) continue;
+      exit.y = Math.max(ground, mesh.position.y);
+      let blocked = false;
+      for (const box of nearby(exit,4)) {
+        if (exit.x+0.68 > box.min.x && exit.x-0.68 < box.max.x &&
+            exit.z+0.68 > box.min.z && exit.z-0.68 < box.max.z &&
+            exit.y < box.max.y && exit.y+2.85 > box.min.y) {
+          if (box.max.y <= exit.y+0.5) exit.y = box.max.y;
+          else { blocked = true; break; }
+        }
+      }
+      if (blocked || cars.some(car => car !== current && car.mesh.position.distanceToSquared(exit) < 3.4**2)) continue;
+      pos.copy(exit);
+      leaveCar();
+      current = null;
+      speed = 0;
+      return true;
+    }
+    return false;
+  }
+
+  return { closest, enter, update, leave, get car() { return current; }, get speed() { return speed; } };
+}

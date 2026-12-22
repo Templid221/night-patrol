@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800;900&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=loadout-14" />
+  <link rel="stylesheet" href="styles.css?v=districts-22" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 </head>
@@ -19,8 +19,14 @@
     </div>
     <div id="stateReadout" class="state">LOADOUT STANDBY</div>
     <div id="gadgetReadout" class="sub">No primary gadget active</div>
-    <div class="controls-bar">WASD Move · Shift Sprint · Space Jump/Glide · E Grapple · R Zipline · F Shock · Q Smoke · Tab Gear · V Model</div>
+    <div class="controls-bar" id="controlHints">WASD Move · Shift Sprint · Space Jump/Glide · E Grapple · R Zipline · G Enter/Exit car · F Shock · Q Smoke · B Favorite · M Map · Tab Gear · V Model</div>
   </div>
+
+  <aside id="minimap" hidden aria-label="Gotham navigation map">
+    <div class="map-header"><span id="mapLocation">Clocktower District</span><span class="map-north">↑ N</span></div>
+    <canvas id="mapCanvas" title="Click a location to add or remove a favorite" width="600" height="600" aria-label="City map showing your position and named districts"></canvas>
+    <div class="map-footer"><span id="mapMode">M · STREET MAP</span><span id="favoriteHint">B · FAVORITE HERE</span></div>
+  </aside>
 
   <div id="reticle" class="hidden" aria-hidden="true">
     <span class="reticle-dot"></span>
@@ -128,6 +134,6 @@
     </div>
   </div>
 
-  <script type="module" src="main.js?v=transit-20"></script>
+  <script type="module" src="main.js?v=districts-22"></script>
 </body>
 </html>

@@ -406,3 +406,49 @@ canvas {
   cursor: pointer;
 }
 #creditsBtn:hover, #closeCreditsBtn:hover { border-color: #38e8ff; color: #38e8ff; }
+
+#minimap {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  width: clamp(250px, 24vw, 365px);
+  z-index: 6;
+  pointer-events: none;
+  color: #edf4f5;
+  background: #0c1723;
+  border: 1px solid #668696;
+  box-shadow: 0 5px 24px #0009;
+}
+#minimap[hidden] { display: none; }
+#minimap .map-header, #minimap .map-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: .035em;
+  text-transform: uppercase;
+}
+#minimap .map-north { color: #a8e6f9; }
+#minimap .map-footer {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: #afc8d4;
+}
+#mapCanvas {
+  cursor: crosshair;
+  pointer-events: auto;
+  position: static;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  display: block;
+  border-block: 1px solid #4d6a7a;
+}
+@media(max-width: 600px) {
+  #minimap { width: 210px; right: 8px; bottom: 8px; }
+}
+.state.speeding { color: #ff9958; }

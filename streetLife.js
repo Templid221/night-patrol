@@ -1,3 +1,4 @@
+import { junctions, trafficGrid } from './junctions.js';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
 // Almost everything is drawn as instanced batches (one draw call per kind of object).
@@ -157,8 +158,6 @@ export function buildStreetLife(scene, { districts, blocks, billboards, blockSpa
   const lampHead = new Batch(box, new THREE.MeshPhysicalMaterial({ color: 0x252a32, emissive: 0xff8b2a, emissiveIntensity: 2.1, roughness: 0.34, metalness: 0.6 }));
   const lampArm = new Batch(cyl, std(0x252a32, 0.38, 0.72));
   const lampLens = new Batch(box, new THREE.MeshBasicMaterial({ color: 0xffa03a }));
-  const tlHead = new Batch(box, std(0x101218, 0.6, 0.4));
-  const tlLamp = new Batch(box, bright());
   const hydrant = new Batch(cyl, std(0xb8221c, 0.6, 0.3));
   const bin = new Batch(cyl, std(0x3a404c, 0.7, 0.4));
   const inPark = (x,z) => (x === 3 || x === 4) && (z === 3 || z === 4);
@@ -166,14 +165,6 @@ export function buildStreetLife(scene, { districts, blocks, billboards, blockSpa
   for (let gx = -5; gx <= 5; gx++) for (let gz = -5; gz <= 5; gz++) if ((gx || gz) && !inPark(gx,gz)) grid.push({ cx: gx * blockSpacing, cz: gz * blockSpacing });
 
   for (const { cx, cz } of grid) {
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      pole.add(cx + sx * 19.6, 2.6, cz + sz * 19.6, 0.22, 5.2, 0.22);                          // traffic light on each corner
-      tlHead.add(cx + sx * 19.6 + sx * 0.5, 4.6, cz + sz * 19.6, 0.4, 1.2, 0.5);
-      tlHead.add(cx + sx * 19.6, 4.6, cz + sz * 19.6 + sz * 0.5, 0.5, 1.2, 0.4);
-      const c = rand() < 0.5 ? 0xff3030 : 0x35ff6a;
-      tlLamp.add(cx + sx * 19.6 + sx * 0.72, 4.9, cz + sz * 19.6, 0.06, 0.26, 0.26, 0, 0, 0, c);
-      tlLamp.add(cx + sx * 19.6, 4.9, cz + sz * 19.6 + sz * 0.72, 0.26, 0.26, 0.06, 0, 0, 0, c);
-    }
     for (const side of [-1, 1]) for (const along of [-9, 9]) {                                   // street lamps
       pole.add(cx + side * 20, 3.1, cz + along, 0.16, 6.2, 0.16);
       lampArm.add(cx + side * 19.72, 6.1, cz + along, 0.09, 0.82, 0.09, 0, 0, Math.PI / 2);
@@ -330,8 +321,10 @@ export function buildStreetLife(scene, { districts, blocks, billboards, blockSpa
   }
 
   // parked cars along the kerbs (solid, but the grapple ignores them)
-  const parked = { paint: new Batch(carBody, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.7, envMap, envMapIntensity: 1.0 })),
-    dark: new Batch(carDark, darkMat), lights: new Batch(carLights, lightMat) };
+  const parked = [];
+  const claimed = new Set();
+  const freeCars = [];
+  const vehicle = () => ({ mesh: new THREE.Object3D(), halfW: 2.4, halfD: 1.05, height: 1.55 });
   for (const { cx, cz } of grid) {
     for (const [ry, sx, sz] of [[0, 0, 1], [0, 0, -1], [Math.PI / 2, 1, 0], [Math.PI / 2, -1, 0]]) {
       for (let u = -15; u <= 15; u += 6) {
@@ -339,30 +332,40 @@ export function buildStreetLife(scene, { districts, blocks, billboards, blockSpa
         const flip = rand() < 0.5 ? 0 : Math.PI;
         const x = cx + (sx ? sx * 22.4 : u), z = cz + (sz ? sz * 22.4 : u);
         const rot = ry === 0 ? flip : (flip ? Math.PI / 2 : -Math.PI / 2);
-        parked.paint.add(x, 0, z, 1, 1, 1, rot, 0, 0, pick(PAINTS));
-        parked.dark.add(x, 0, z, 1, 1, 1, rot);
-        parked.lights.add(x, 0, z, 1, 1, 1, rot);
-        const alongX = ry === 0, hw = alongX ? 2.2 : 1.0, hd = alongX ? 1.0 : 2.2;
-        const col = new THREE.Box3(new THREE.Vector3(x - hw, 0, z - hd), new THREE.Vector3(x + hw, 1.6, z + hd));
-        col.noGrapple = true;
-        colliders.push(col);
+        const car = vehicle();
+        car.mesh.position.set(x, 0, z);
+        car.mesh.rotation.y = rot;
+        car.paint = pick(PAINTS);
+        parked.push(car);
+
       }
     }
   }
 
-  [recess, glass, door, awning, blade, ...fascia, metal, backing, pole, lampArm, lampHead, lampLens, tlHead, tlLamp, hydrant, bin,
-    parked.paint, parked.dark, parked.lights].forEach((b) => b.build(scene,districts));
+  const parkingRandom = seeded(1842);
+  for (let x = -coast; x <= coast; x++) for (let z = -coast; z <= coast; z++) {
+    const r = Math.max(Math.abs(x), Math.abs(z));
+    if (r <= 5 || (r > outerGridRadius && r < inland)) continue;
+    if (parkingRandom() < 0.4) continue;
+    const car = vehicle();
+    car.mesh.position.set(x * blockSpacing + (parkingRandom() - 0.5) * 20, 0, z * blockSpacing + 22.4);
+    car.mesh.rotation.y = parkingRandom() < 0.5 ? 0 : Math.PI;
+    car.paint = PAINTS[Math.floor(parkingRandom() * PAINTS.length)];
+    parked.push(car);
+  }
+
+  [recess, glass, door, awning, blade, ...fascia, metal, backing, pole, lampArm, lampHead, lampLens, hydrant, bin].forEach((b) => b.build(scene,districts));
 
   const body = pool(carBody, new THREE.MeshPhysicalMaterial({
     roughness: 0.22, metalness: 0.62, clearcoat: 1, clearcoatRoughness: 0.05, envMap
-  }), 1024, true);
+  }), 2048, true);
   const distantCars = pool(merge([
     {geo:box,m:at(0,0.62,0).scale(new THREE.Vector3(4.6,0.83,1.94))},
     {geo:box,m:at(-0.25,1.22,0).scale(new THREE.Vector3(2.12,0.54,1.7))}
-  ]),std(0xffffff,0.3,0.5),1024,true);
-  const wheels = pool(carDark, darkMat, 1024);
-  const lights = pool(carLights, lightMat, 1024);
-  const cars = [], cache = [], nearbyBlocks = [];
+  ]),std(0xffffff,0.3,0.5),2048,true);
+  const wheels = pool(carDark, darkMat, 2048);
+  const lights = pool(carLights, lightMat, 2048);
+  const cars = [], nearbyBlocks = [];
   let time = 0, lastX, lastZ;
   const unit = new THREE.Object3D();
   function stamp(mesh, x, y, z, yaw, color, tilt = 0) {
@@ -396,30 +399,96 @@ export function buildStreetLife(scene, { districts, blocks, billboards, blockSpa
     }
     upload(markings); upload(streetLights);
   }
+  let controlled = null;
+  const active = new Map();
+  const traffic = trafficGrid();
+  const signals = junctions(scene,blockSpacing,(x,z)=>{
+    const r=Math.max(Math.abs(x),Math.abs(z))/blockSpacing;
+    if (r>coast || (r>outerGridRadius && r<inland)) return false;
+    return !(Math.abs(x-park)<=blockSpacing && z===park || Math.abs(z-park)<=blockSpacing && x===park);
+  });
+  function takeCar(source) {
+    const existing = freeCars.includes(source);
+    if (existing) { controlled = source; return source; }
+    if (source.id !== undefined) claimed.add(source.id);
+    else parked.splice(parked.indexOf(source), 1);
+    const car = vehicle();
+    car.mesh.position.copy(source.mesh.position);
+    car.mesh.rotation.copy(source.mesh.rotation);
+    car.paint = source.paint;
+    car.model = source.model;
+    freeCars.push(car);
+    controlled = car;
+    return car;
+  }
+  function leaveCar() { controlled = null; }
+
+  function drawCar(car, observer) {
+    car.model ??= ['Vesper GT','Monarch S','Raven LX','Sterling V8','Northstar SE','Orion EX','Vesper GT','Monarch Taxi'][PAINTS.indexOf(car.paint)];
+    const slot = cars.length;
+    const shell = car.mesh.position.distanceToSquared(observer) < 155**2 ? body : distantCars;
+    car.mesh.updateMatrix();
+    shell.setMatrixAt(shell.count, car.mesh.matrix);
+    shell.setColorAt(shell.count++, _c.set(car.paint));
+    if (shell === body) wheels.setMatrixAt(wheels.count++, car.mesh.matrix);
+    lights.setMatrixAt(slot, car.mesh.matrix);
+    cars.push(car);
+  }
+
   function updateTraffic(dt, observer) {
     time += dt;
     refreshBlocks(Math.round(observer.x/blockSpacing), Math.round(observer.z/blockSpacing));
     cars.length = body.count = wheels.count = distantCars.count = 0;
-    for (const route of routes) {
-      const along = observer[route.axis], across = route.axis === 'x' ? observer.z : observer.x;
-      if (Math.abs(across-route.offset)>390 || along<route.minAlong-390 || along>route.maxAlong+390) continue;
-      for (let i=0; i<route.count; i++) {
-        const slot = cars.length;
-        const car = cache[slot] ??= { mesh: new THREE.Object3D(), halfW: 2.5, halfD: 1, height: 1.7 };
-        car.bridgeRoute = route;
-        car.speed = route.speed;
-        car.routeTime = time + (i + route.phase) * route.cycle / route.count;
-        updateBridgeCar(car, 0);
-        if (Math.abs(car.mesh.position[route.axis]-along)>390) continue;
-        car.mesh.updateMatrix();
-        const shell = car.mesh.position.distanceToSquared(observer)<155**2 ? body : distantCars;
-        shell.setMatrixAt(shell.count,car.mesh.matrix);
-        shell.setColorAt(shell.count++,_c.set(PAINTS[(i+Math.floor(route.phase*8))%8]));
-        if (shell === body) wheels.setMatrixAt(wheels.count++,car.mesh.matrix);
-        lights.setMatrixAt(slot,car.mesh.matrix);
-        cars.push(car);
-      }
+    signals.refresh(observer,time);
+    traffic.clear();
+    for (const list of [parked,freeCars]) for (const car of list) {
+      if (car !== controlled && car.mesh.position.distanceToSquared(observer)>390**2) continue;
+      traffic.reserve(car);
+      drawCar(car,observer);
     }
+    for (const [id,car] of active) {
+      if (claimed.has(id) || car.mesh.position.distanceToSquared(observer)>400**2) active.delete(id);
+      else traffic.reserve(car);
+    }
+    for (const car of active.values()) {
+      const oldTime=car.routeTime;
+      traffic.remove(car);
+      if (!signals.mustStop(car,time)) {
+        updateBridgeCar(car,dt);
+        if (traffic.blocked(car)) {
+          car.routeTime=oldTime;
+          updateBridgeCar(car,0);
+        }
+      }
+      traffic.reserve(car);
+      drawCar(car,observer);
+    }
+    // Rebuild only traffic entering the visible area. Stable IDs keep
+    // delayed vehicles from respawning on top of their own queues.
+    const probe=vehicle();
+    routes.forEach((route,index)=>{
+      const across=route.axis==='x'?observer.z:observer.x;
+      if (Math.abs(across-route.offset)>390) return;
+      for (let i=0;i<route.count;i++) {
+        const id=index*1000+i;
+        if (claimed.has(id) || active.has(id)) continue;
+        probe.bridgeRoute=route;
+        probe.speed=route.speed;
+        probe.routeTime=time+(i+route.phase)*route.cycle/route.count;
+        updateBridgeCar(probe,0);
+        if (probe.mesh.position.distanceToSquared(observer)>390**2 || traffic.blocked(probe)) continue;
+        const car=vehicle();
+        car.id=id;
+        car.bridgeRoute=route;
+        car.speed=route.speed;
+        car.paint=PAINTS[(i+Math.floor(route.phase*8))%8];
+        car.routeTime=probe.routeTime;
+        updateBridgeCar(car,0);
+        active.set(id,car);
+        traffic.reserve(car);
+        drawCar(car,observer);
+      }
+    });
     lights.count = cars.length;
     for (const batch of [body,wheels,lights,distantCars]) upload(batch);
   }
@@ -465,5 +534,5 @@ export function buildStreetLife(scene, { districts, blocks, billboards, blockSpa
     }
     for (const mesh of [torsos,heads,limbs]) upload(mesh);
   }
-  return { cars, updateTraffic, updatePedestrians };
+  return { cars, takeCar, leaveCar, updateTraffic, updatePedestrians };
 }

@@ -80,7 +80,8 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
     { axis: 'z', sign: -1, offset: -145 },
     { axis: 'z', sign: 1, offset: 145 },
     { axis: 'x', sign: -1, offset: -87 },
-    { axis: 'x', sign: 1, offset: 87 }
+    { axis: 'x', sign: 1, offset: 87 },
+    { axis: 'x', sign: 1, offset: 551 }
   ];
   const bridgeRoutes = [];
 
@@ -113,6 +114,7 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
       const along = start + (i + 0.5) * segmentLength;
       const y = deckY(along);
       bridgeBox(along, 0, y - 0.47, segmentLength, deckWidth, 0.94, asphalt, true);
+      colliders[colliders.length - 1].bridgeDeck = true;
       for (const edge of [-1, 1]) {
         const across = edge * (deckWidth / 2 - 0.5);
         bridgeBox(along, across, y + 0.08, segmentLength, 1, 0.16, concrete);
