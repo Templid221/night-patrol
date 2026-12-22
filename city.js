@@ -1,4 +1,5 @@
 import { buildStreetLife } from './streetLife.js?v=traffic-loop-recovery-7';
+import { buildHarborTraffic } from './harborTraffic.js';
 
 function createSeededRandom(seed) {
   let state = seed >>> 0;
@@ -180,10 +181,148 @@ function createFacadeTextures(rand, style = 'glass') {
   return { map: tex(colorCanvas, true), roughnessMap: tex(roughCanvas, false), emissiveMap: tex(emiCanvas, true) };
 }
 
+// The island extends past the last city block, leaving room for a continuous
+// waterfront promenade. Water shares the city's fog so its horizon is seamless.
+function buildGothamHarbor(scene, islandHalf, waterLevel) {
+  const uniforms = THREE.UniformsUtils.merge([
+    THREE.UniformsLib.fog,
+    {
+      time: { value: 0 },
+      shoreline: { value: islandHalf }
+    }
+  ]);
+
+  const waterMaterial = new THREE.ShaderMaterial({
+    fog: true,
+    uniforms,
+    vertexShader: `
+      varying vec3 vWorld;
+      #include <fog_pars_vertex>
+      void main() {
+        vec4 world = modelMatrix * vec4(position, 1.0);
+        vWorld = world.xyz;
+        vec4 mvPosition = viewMatrix * world;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }
+    `,
+    fragmentShader: `
+      uniform float time;
+      uniform float shoreline;
+      varying vec3 vWorld;
+      #include <fog_pars_fragment>
+
+      void main() {
+        vec2 p = vWorld.xz;
+        float waveA = dot(p, vec2(0.13, 0.19)) - time * 0.85;
+        float waveB = dot(p, vec2(-0.27, 0.11)) + time * 0.62;
+        float waveC = dot(p, vec2(0.64, 0.49)) - time * 1.48;
+        float ripple = sin(waveA) * 0.55 + sin(waveB) * 0.28 + sin(waveC) * 0.17;
+        vec2 slope = cos(waveA) * vec2(0.13, 0.19) * 0.38
+                   + cos(waveB) * vec2(-0.27, 0.11) * 0.23
+                   + cos(waveC) * vec2(0.64, 0.49) * 0.09;
+        vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
+        vec3 viewDir = normalize(cameraPosition - vWorld);
+        float fresnel = 0.025 + 0.75 * pow(1.0 - max(dot(normal, viewDir), 0.0), 4.0);
+
+        vec3 deepWater = vec3(0.009, 0.030, 0.054);
+        vec3 skyColor = vec3(0.047, 0.081, 0.135);
+        vec3 color = mix(deepWater, skyColor, fresnel);
+        color += vec3(0.010, 0.018, 0.025) * ripple;
+
+        // Soft moon glitter across the wind-driven wave normals.
+        vec3 moonDir = normalize(vec3(-0.52, 0.73, 0.40));
+        float highlight = pow(max(dot(reflect(-moonDir, normal), viewDir), 0.0), 38.0);
+        color += vec3(0.24, 0.33, 0.48) * highlight;
+
+        // The closest quay creates broken streaks of blue and sodium light.
+        float shoreDistance = max(abs(p.x), abs(p.y)) - shoreline;
+        float alongShore = abs(p.x) > abs(p.y) ? p.y : p.x;
+        float reflectedLight = pow(0.5 + 0.5 * sin(alongShore * 0.19 + ripple * 1.8), 12.0);
+        float shoreGlow = exp(-max(shoreDistance, 0.0) / 36.0);
+        vec3 lightColor = mix(vec3(0.055, 0.16, 0.25), vec3(0.29, 0.125, 0.035),
+                              step(0.0, sin(alongShore * 0.051)));
+        color += lightColor * reflectedLight * shoreGlow * (0.42 + fresnel * 0.6);
+
+        // A thin moving line of disturbed water against the retaining walls.
+        float wash = exp(-max(shoreDistance, 0.0) * 0.46)
+                   * (0.5 + 0.5 * sin(shoreDistance * 1.7 + ripple * 2.0 - time * 0.8));
+        color += vec3(0.040, 0.055, 0.064) * wash;
+
+        gl_FragColor = vec4(color, 1.0);
+        #include <tonemapping_fragment>
+        #include <encodings_fragment>
+        #include <fog_fragment>
+      }
+    `
+  });
+
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(7200, 7200), waterMaterial);
+  water.name = 'Gotham Harbor';
+  water.rotation.x = -Math.PI / 2;
+  water.position.y = waterLevel;
+  scene.add(water);
+
+  const seawall = new THREE.MeshStandardMaterial({ color: 0x353d48, metalness: 0.1, roughness: 0.88 });
+  const walkway = new THREE.MeshStandardMaterial({ color: 0x56616b, roughness: 0.84 });
+  const cap = new THREE.MeshStandardMaterial({ color: 0x787f86, roughness: 0.79 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0x202934, metalness: 0.62, roughness: 0.48 });
+  const unit = new THREE.BoxGeometry(1, 1, 1);
+
+  function box(x, y, z, w, h, d, material) {
+    const mesh = new THREE.Mesh(unit, material);
+    mesh.position.set(x, y, z);
+    mesh.scale.set(w, h, d);
+    scene.add(mesh);
+  }
+
+  // Four continuous quay walls, a paved waterfront, and low coping stones.
+  const span = islandHalf * 2;
+  const walkwayWidth = 12;
+  for (const side of [-1, 1]) {
+    const edge = side * (islandHalf - 0.5);
+    box(0, -3.65, edge, span, 7.3, 1, seawall);
+    box(edge, -3.65, 0, 1, 7.3, span, seawall);
+    box(0, 0.025, side * (islandHalf - walkwayWidth / 2), span, 0.05, walkwayWidth, walkway);
+    box(side * (islandHalf - walkwayWidth / 2), 0.025, 0, walkwayWidth, 0.05, span - walkwayWidth * 2, walkway);
+    box(0, 0.16, edge, span, 0.32, 1, cap);
+    box(edge, 0.16, 0, 1, 0.32, span - 2, cap);
+  }
+
+  // Instanced mooring bollards give the edge a human scale from the street.
+  const bollardCount = Math.floor((span - 16) / 18) + 1;
+  const posts = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.17, 0.24, 0.75, 8), metal, bollardCount * 4);
+  const heads = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.26, 0.26, 0.12, 8), metal, bollardCount * 4);
+  const matrix = new THREE.Matrix4();
+  let index = 0;
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < bollardCount; i++) {
+      const along = -islandHalf + 8 + i * 18;
+      const edge = side * (islandHalf - 2.1);
+      for (const [x, z] of [[along, edge], [edge, along]]) {
+        posts.setMatrixAt(index, matrix.makeTranslation(x, 0.425, z));
+        heads.setMatrixAt(index, matrix.makeTranslation(x, 0.86, z));
+        index++;
+      }
+    }
+  }
+  posts.instanceMatrix.needsUpdate = true;
+  heads.instanceMatrix.needsUpdate = true;
+  scene.add(posts, heads);
+
+  return function updateHarbor(dt) {
+    uniforms.time.value += dt;
+  };
+}
+
 export function buildGothamCity(scene) {
   const rand = createSeededRandom(4099);
   const colliders = [];
   const roofPerches = [];
+  const blockSpacing = 58;
+  const outerGridRadius = 16;
+  const islandHalf = (outerGridRadius + 0.5) * blockSpacing + 10;
+  const waterLevel = -1.8;
 
   // Rooftop clutter is drawn as a few instanced batches so it costs almost nothing per frame.
   const rand2 = createSeededRandom(77);           // separate stream so the city layout does not change
@@ -249,7 +388,7 @@ export function buildGothamCity(scene) {
   cityBounceLight.position.set(160, 80, -130);
   scene.add(cityBounceLight);
 
-  // Expanded Gotham ground (1600 x 1600)
+  // Gotham ends at the quay, with harbor water beyond it.
   const streetMat = new THREE.MeshStandardMaterial({
     color: 0x0f131f,
     roughness: 0.2,
@@ -257,17 +396,23 @@ export function buildGothamCity(scene) {
     envMap,
     envMapIntensity: 0.6
   });
-  const streetMesh = new THREE.Mesh(new THREE.PlaneGeometry(2600, 2600), streetMat);
+  const streetMesh = new THREE.Mesh(new THREE.PlaneGeometry(islandHalf * 2, islandHalf * 2), streetMat);
   streetMesh.rotation.x = -Math.PI / 2;
   streetMesh.position.y = 0;
   scene.add(streetMesh);
 
-  colliders.push(
-    new THREE.Box3(
-      new THREE.Vector3(-1300, -5, -1300),
-      new THREE.Vector3(1300, 0, 1300)
-    )
+  const islandGround = new THREE.Box3(
+    new THREE.Vector3(-islandHalf, -5, -islandHalf),
+    new THREE.Vector3(islandHalf, 0, islandHalf)
   );
+  islandGround.noGrapple = true;
+  colliders.push(islandGround);
+  const updateWater = buildGothamHarbor(scene, islandHalf, waterLevel);
+  const updateVessels = buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, envMap });
+  const updateHarbor = dt => {
+    updateWater(dt);
+    updateVessels(dt);
+  };
 
   const { map: facadeMap, roughnessMap: facadeRough, emissiveMap: facadeEmi } = createFacadeTextures(rand);
 
@@ -693,11 +838,9 @@ export function buildGothamCity(scene) {
   ctY = addSolidBox(0, 0, 15, 15, ctY, 48, gothicStoneMat, true, true);
   addRooftopGargoyle(0, 8, ctY);
 
-  // A wide Gotham: a detailed core (-5..5) and a simpler outer ring out to +/-8, with much taller towers
+  // A wide Gotham: a detailed core (-5..5) and a simpler outer ring.
   const shopBlocks = [{ cx: 0, cz: 0, w: 28, d: 28, y0: 0, h: 75 }];   // ground floors that get shops and signs
   const billboards = [];
-  const blockSpacing = 58;
-
   function buildBlock(gx, gz, R) {
     const cx = gx * blockSpacing;
     const cz = gz * blockSpacing;
@@ -823,8 +966,8 @@ export function buildGothamCity(scene) {
   }
   lite = true;
   const rand3 = createSeededRandom(555);
-  for (let gx = -16; gx <= 16; gx++) {
-    for (let gz = -16; gz <= 16; gz++) {
+  for (let gx = -outerGridRadius; gx <= outerGridRadius; gx++) {
+    for (let gz = -outerGridRadius; gz <= outerGridRadius; gz++) {
       if (Math.max(Math.abs(gx), Math.abs(gz)) > 5) buildBlock(gx, gz, rand3);
     }
   }
@@ -892,5 +1035,5 @@ export function buildGothamCity(scene) {
   // Traffic (moving cars on every street) comes from streetLife.js
   const cars = street.cars;
 
-  return { colliders, roofPerches, patrols, cars, updatePedestrians: street.updatePedestrians, updateTraffic: street.updateTraffic, spawnY: ctY + 2 };
+  return { colliders, roofPerches, patrols, cars, updatePedestrians: street.updatePedestrians, updateTraffic: street.updateTraffic, updateHarbor, islandHalf, waterLevel, spawnY: ctY + 2 };
 }

@@ -270,48 +270,6 @@ export function createVigilanteRig(scene) {
     capePanels
   };
 
-  // Automatically load batman.glb if placed in the root directory
-  if (typeof THREE.GLTFLoader === 'function') {
-    const loader = new THREE.GLTFLoader();
-    loader.load(
-      './batman.glb',
-      (gltf) => {
-        const model = gltf.scene;
-        const box = new THREE.Box3().setFromObject(model);
-        const size = new THREE.Vector3();
-        box.getSize(size);
-
-        if (size.y > 0) {
-          const targetHeight = 1.95;
-          const scale = targetHeight / size.y;
-          model.scale.setScalar(scale);
-
-          const scaledBox = new THREE.Box3().setFromObject(model);
-          model.position.y -= scaledBox.min.y;
-        }
-
-        root.add(model);
-        rig.gltfModel = model;
-        proceduralGroup.visible = false;
-
-        if (gltf.animations && gltf.animations.length > 0) {
-          console.log('Batman GLB animations:', gltf.animations.map((a) => a.name));
-          rig.mixer = new THREE.AnimationMixer(model);
-          for (const clip of gltf.animations) {
-            rig.actions[clip.name.toLowerCase()] = rig.mixer.clipAction(clip);
-          }
-          const firstClip = gltf.animations[0].name.toLowerCase();
-          rig.activeAction = rig.actions[firstClip];
-          rig.activeAction.play();
-        }
-      },
-      undefined,
-      () => {
-        // Keep procedural Batsuit rig active if batman.glb is not yet added
-      }
-    );
-  }
-
   return rig;
 }
 

@@ -6,8 +6,8 @@
   <title>Night Patrol — Gotham Traversal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800;900&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=loadout-14" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 </head>
@@ -28,41 +28,76 @@
   </div>
 
   <div id="loadoutOverlay">
-    <div class="panel">
-      <div class="eyebrow">WayneTech Night Ops // Field Kit</div>
-      <h1>Select patrol loadout.</h1>
-      <p class="lead">Choose one primary system for rooftop traversal, crowd control, and stealth.</p>
+    <div class="loadout-shell">
+      <header class="loadout-header">
+        <div class="game-wordmark">NIGHT<span> PATROL</span></div>
+        <span class="location-label">GOTHAM SECTOR 04</span>
+        <button type="button" id="creditsBtn">Credits</button>
+      </header>
 
-      <div class="cards" role="group" aria-label="Patrol Gadgets">
-        <button type="button" class="card" data-gear="grapple">
-          <div class="card-meta"><span>01</span><span>TRAVERSAL</span></div>
-          <h2>Grapple Launcher</h2>
-          <p>Locks onto building faces and snaps your target to the rooftop deck for high-arc launches.</p>
-          <div class="key-hint">Key: E</div>
-        </button>
-
-        <button type="button" class="card" data-gear="shock">
-          <div class="card-meta"><span>02</span><span>COMBAT</span></div>
-          <h2>Shock Gauntlets</h2>
-          <p>Discharges a high-voltage arc ring around you or slams down from mid-air with a shockwave.</p>
-          <div class="key-hint">Key: F</div>
-        </button>
-
-        <button type="button" class="card" data-gear="smoke">
-          <div class="card-meta"><span>03</span><span>STEALTH</span></div>
-          <h2>Smoke Pellet</h2>
-          <p>Deploys a dense obscuring cloud that breaks sightlines and masks rooftop repositioning.</p>
-          <div class="key-hint">Key: Q</div>
-        </button>
-      </div>
-
-      <div class="footer-row">
-        <span id="selectionStatus">Select a gadget to deploy.</span>
-        <div class="footer-actions">
-          <button type="button" id="creditsBtn">CREDITS</button>
-          <button type="button" id="deployBtn" disabled>DEPLOY TO GOTHAM</button>
+      <main class="loadout-content">
+        <div class="loadout-title">
+          <h1>Gear up.</h1>
+          <p>Choose your character and primary gadget.</p>
         </div>
-      </div>
+
+        <section class="character-section" aria-labelledby="characterHeading">
+          <h2 class="section-heading" id="characterHeading">Character</h2>
+          <div class="character-cards" role="group" aria-label="Choose your character">
+            <button type="button" class="character-card" data-character="batman" aria-pressed="true">
+              <span class="character-mark" aria-hidden="true">B</span>
+              <span class="character-copy"><strong>Batman</strong><small id="batmanAvailability">Ready</small></span>
+              <span class="selection-check" aria-hidden="true">✓</span>
+            </button>
+            <button type="button" class="character-card" data-character="joker" aria-pressed="false">
+              <span class="character-mark" aria-hidden="true">J</span>
+              <span class="character-copy"><strong>Joker</strong><small id="jokerAvailability">Model required</small></span>
+              <span class="selection-check" aria-hidden="true">✓</span>
+            </button>
+          </div>
+          <p id="characterNotice" class="character-notice" role="status" hidden></p>
+        </section>
+
+        <section class="gear-section" aria-labelledby="gearHeading">
+          <h2 class="section-heading" id="gearHeading">Primary gadget</h2>
+          <div class="cards" role="group" aria-label="Patrol gadgets">
+            <button type="button" class="card" data-gear="grapple" aria-pressed="false">
+              <span class="card-art">
+                <span class="card-meta">Traversal</span>
+                <img src="assets/grapple.png" alt="" />
+                <span class="selection-check" aria-hidden="true">✓</span>
+              </span>
+              <span class="card-info"><strong>Grapple Launcher</strong><small>Launch to rooftops.</small><kbd>E</kbd></span>
+            </button>
+            <button type="button" class="card" data-gear="shock" aria-pressed="false">
+              <span class="card-art">
+                <span class="card-meta">Combat</span>
+                <img src="assets/shock.png" alt="" />
+                <span class="selection-check" aria-hidden="true">✓</span>
+              </span>
+              <span class="card-info"><strong>Shock Gauntlets</strong><small>Discharge or slam.</small><kbd>F</kbd></span>
+            </button>
+            <button type="button" class="card" data-gear="smoke" aria-pressed="false">
+              <span class="card-art">
+                <span class="card-meta">Stealth</span>
+                <img src="assets/smoke.png" alt="" />
+                <span class="selection-check" aria-hidden="true">✓</span>
+              </span>
+              <span class="card-info"><strong>Smoke Pellet</strong><small>Obscure your escape.</small><kbd>Q</kbd></span>
+            </button>
+          </div>
+        </section>
+
+        <div class="footer-row">
+          <button type="button" id="deployBtn" disabled>Deploy <span aria-hidden="true">→</span></button>
+          <span id="selectionStatus" role="status">Select a gadget to deploy.</span>
+        </div>
+      </main>
+
+      <aside class="character-preview" aria-label="Selected character">
+        <span id="previewStatus" class="preview-status">Character preview</span>
+        <strong id="previewName">Batman</strong>
+      </aside>
     </div>
   </div>
 
@@ -77,6 +112,10 @@
           by <a href="https://sketchfab.com/lopuh22721" target="_blank" rel="noopener noreferrer">#3D $Resource$</a> on Sketchfab, licensed under <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. The model is used as downloaded, apart from scale and rotation applied in code.
         </li>
         <li>
+          <strong>3D Character Model (Joker):</strong>
+          <a href="https://sketchfab.com/3d-models/arthur-fleck-from-the-joker-cd8c568a8c32400ab12181673c5bbd5b" target="_blank" rel="noopener noreferrer">Arthur fleck from the joker</a> by <a href="https://sketchfab.com/66md66" target="_blank" rel="noopener noreferrer">66md66</a> on Sketchfab, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. Adapted with skeletal rigging, animations, and scale for Night Patrol.
+        </li>
+        <li>
           <strong>Engine &amp; City Systems:</strong> Three.js (r128), procedural Gotham architecture &amp; traversal mechanics by Sridhar Rajasekar.
         </li>
         <li>
@@ -89,6 +128,6 @@
     </div>
   </div>
 
-  <script type="module" src="main.js?v=render-recovery-13"></script>
+  <script type="module" src="main.js?v=harbor-bridges-17"></script>
 </body>
 </html>

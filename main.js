@@ -1,6 +1,7 @@
-import { buildGothamCity } from './city.js';
-import { createVigilanteRig, animateVigilante } from './player.js';
+import { buildGothamCity } from './city.js?v=harbor-bridges-17';
+import { createVigilanteRig, animateVigilante } from './player.js?v=loadout-14';
 import { buildRiggedBatman } from './batmanRig.js';
+import { buildJokerRig, poseJoker } from './jokerRig.js';
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x080d18, 0.00145);
@@ -14,7 +15,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
 document.body.appendChild(renderer.domElement);
 
-const { colliders, roofPerches, patrols, cars, updateTraffic, updatePedestrians, spawnY } = buildGothamCity(scene);
+const { colliders, roofPerches, patrols, cars, updateTraffic, updatePedestrians, updateHarbor, islandHalf, waterLevel, spawnY } = buildGothamCity(scene);
 const rig = createVigilanteRig(scene);
 
 // ---- Batman GLB model: one static mesh (no skeleton), so the whole body is animated as a single piece ----
@@ -25,6 +26,14 @@ visual.visible = false;
 let batModel = null;
 let batRig = null;                               // bones, once the model has been given a skeleton
 let useGLB = false;
+let selectedCharacter = 'batman';
+let preferBatmanGLB = true;
+let jokerModel = null;
+let jokerLoadState = 'unloaded';
+let jokerRig = null;
+let gadgetPose = null;
+let gadgetPoseStart = 0;
+let shockSlamPending = false;
 let facing = Math.PI;                           // the model's front is +z; start facing away from the camera
 const HERO_SCALE = 1.5;                         // make the hero bigger or smaller here
 const MODEL_HEIGHT = 1.95 * HERO_SCALE;
@@ -33,9 +42,84 @@ const CAM_DIST = 6.2;                           // fixed, so a bigger hero also 
 rig.root.scale.setScalar(HERO_SCALE);           // the built-in character grows too
 
 function setModelMode(glb) {
-  useGLB = glb && Boolean(batModel);
-  rig.root.visible = !useGLB;
+  preferBatmanGLB = glb;
+  syncCharacterVisibility();
+}
+
+function syncCharacterVisibility() {
+  const isBatman = selectedCharacter === 'batman';
+  useGLB = isBatman ? preferBatmanGLB && Boolean(batModel) : Boolean(jokerModel);
+  rig.root.visible = isBatman && !useGLB;
   visual.visible = useGLB;
+  if (batModel) batModel.visible = isBatman && useGLB;
+  if (jokerModel) jokerModel.visible = !isBatman && useGLB;
+}
+
+function loadJoker() {
+  if (jokerLoadState === 'loading' || jokerLoadState === 'ready') return;
+  jokerLoadState = 'loading';
+  updateLoadoutUI();
+
+  const fail = (error) => {
+    console.warn('Could not load Joker:', error);
+    jokerLoadState = 'error';
+    syncCharacterVisibility();
+    updateLoadoutUI();
+  };
+  new THREE.GLTFLoader().load('./joker.glb', (gltf) => {
+    try {
+      gltf.scene.updateMatrixWorld(true);
+      let source = null;
+      gltf.scene.traverse(object => {
+        if (object.isMesh && !source) source = object;
+      });
+      if (!source) throw new Error('Joker GLB contains no mesh.');
+
+      // This downloaded asset has no bones or animation clips.
+      jokerRig = buildJokerRig(source);
+      const model = jokerRig.mesh;
+      const bounds = new THREE.Box3().setFromObject(model);
+      const height = bounds.max.y - bounds.min.y;
+      if (!Number.isFinite(height) || height <= 0) throw new Error('Invalid Joker mesh bounds.');
+
+      const scale = MODEL_HEIGHT / height;
+      const center = bounds.getCenter(new THREE.Vector3());
+      const wrapper = new THREE.Group();
+      wrapper.add(model);
+      wrapper.scale.setScalar(scale);
+      wrapper.position.set(-center.x * scale, -bounds.min.y * scale - HIP, -center.z * scale);
+      visual.add(wrapper);
+      jokerModel = wrapper;
+      jokerLoadState = 'ready';
+      syncCharacterVisibility();
+      updateLoadoutUI();
+    } catch (error) {
+      fail(error);
+    }
+  }, undefined, fail);
+}
+
+function animateJoker(dt, speed) {
+  if (!jokerRig) return;
+  const age = clock.elapsedTime - gadgetPoseStart;
+  const activeGadget = shockSlamPending ? 'slam'
+    : gadgetPose && age < (gadgetPose === 'shock' ? 0.6 : 0.45) ? gadgetPose : null;
+
+  poseJoker(jokerRig, {
+    dt, time: clock.elapsedTime, phase: stridePhase, speed, deployed, grounded,
+    gliding, grappling: grappleActive, verticalSpeed: playerVel.y, land: landKick,
+    gadget: activeGadget, gadgetAge: age, target: grappleTarget
+  });
+
+  // Keep the visual cable attached to the animated hand. The shared grapple
+  // simulation still uses the established body anchor and arrival threshold.
+  if (grappleActive && grappleCable.visible) {
+    const start = jokerRig.muzzle;
+    const distance = start.distanceTo(grappleTarget);
+    grappleCable.position.copy(start).lerp(grappleTarget, 0.5);
+    grappleCable.scale.set(1, 1, Math.max(0.01, distance));
+    grappleCable.lookAt(grappleTarget);
+  }
 }
 
 new THREE.GLTFLoader().load(
@@ -65,7 +149,8 @@ new THREE.GLTFLoader().load(
       }
     });
     visual.add(batModel);
-    setModelMode(true);
+    syncCharacterVisibility();
+    updateLoadoutUI();
   },
   undefined,
   (err) => console.warn('batman.glb could not load, using the built-in character instead.', err)
@@ -89,28 +174,31 @@ function spawnLandingDust() {
 
 function animateModel(dt, speed) {
   const t = clock.elapsedTime;
-  if (!grounded) maxFall = Math.min(maxFall, playerVel.y);
-  else if (!prevGrounded) { if (maxFall < -8) { landKick = 1; impactShake = Math.min(0.7, Math.abs(maxFall) * 0.025); spawnLandingDust(); } maxFall = 0; }
-  prevGrounded = grounded;
+  if (deployed && !grounded) maxFall = Math.min(maxFall, playerVel.y);
+  else if (deployed && !prevGrounded) { if (maxFall < -8) { landKick = 1; impactShake = Math.min(0.7, Math.abs(maxFall) * 0.025); spawnLandingDust(); } maxFall = 0; }
+  if (deployed) prevGrounded = grounded;
   landKick = Math.max(0, landKick - dt * 4.5);
   stridePhase += dt * speed * 0.9;
 
-  const run = grounded ? Math.min(1, speed / 10) : 0;
+  const run = deployed && grounded ? Math.min(1, speed / 10) : 0;
   const sprint = speed > 13 ? 1 : 0;
   let lean = Math.sin(t * 1.6) * 0.03 + run * (0.16 + 0.14 * sprint);
   let stretch = 1 + Math.sin(t * 1.6) * 0.006;
-  if (grappleActive) { lean = 0.55; stretch = 1.04; }
+  if (!deployed) { lean = 0; }
+  else if (grappleActive) { lean = 0.55; stretch = 1.04; }
   else if (gliding) { lean = 1.15 + Math.sin(t * 10) * 0.03; }          // dive-glide with the cape spread
+  else if (shockSlamPending && selectedCharacter === 'joker') { lean = 0.58; stretch = 1.04; }
   else if (!grounded) { lean = playerVel.y > 0 ? 0.12 : -0.08; stretch = playerVel.y > 0 ? 1.05 : 1.0; }
   stretch -= landKick * 0.14;                                           // squash on a hard landing
 
   smLean += (lean - smLean) * (1 - Math.exp(-14 * dt));
   const bob = Math.abs(Math.sin(stridePhase)) * 0.06 * run;
-  const sway = batRig ? 0.4 : 1;                // the limbs do the work once the model is rigged
-  visual.rotation.set(smLean, facing + Math.sin(stridePhase) * 0.1 * run * sway, Math.sin(stridePhase) * 0.07 * run * sway);
+  const sway = (selectedCharacter === 'batman' ? batRig : jokerRig) ? 0.4 : 1;                // the limbs do the work once the model is rigged
+  visual.rotation.set(smLean, (deployed ? facing : yaw) + Math.sin(stridePhase) * 0.1 * run * sway, Math.sin(stridePhase) * 0.07 * run * sway);
   visual.scale.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
   visual.position.set(playerPos.x, playerPos.y + HIP + bob - landKick * 0.12, playerPos.z);
-  if (batRig) animateBones(dt, speed, run, sprint, t);
+  if (selectedCharacter === 'joker') animateJoker(dt, speed);
+  else if (batRig) animateBones(dt, speed, run, sprint, t);
 }
 
 // Arms and legs. Positive x rotation swings a hanging limb backward; negative swings it forward.
@@ -118,7 +206,8 @@ function animateBones(dt, speed, run, sprint, t) {
   const R = batRig, k = 1 - Math.exp(-16 * dt);
   const s = Math.sin(stridePhase), c = Math.cos(stridePhase);
   let thP = 0, thN = 0, knP = 0, knN = 0, swP = 0, swN = 0, elP = -0.15, elN = -0.15, adduct = 0.15 + Math.sin(t * 1.6) * 0.02;
-  if (grappleActive) {                                        // one arm thrown up toward the anchor, legs tucked
+  if (!deployed) { adduct = 0.7; }
+  else if (grappleActive) {                                        // one arm thrown up toward the anchor, legs tucked
     swP = -2.4; elP = -0.3; swN = -0.6; adduct = 0.1; thP = -0.3; knP = 0.9; thN = 0.2; knN = 0.5;
   } else if (gliding) {                                       // arms stay spread to hold the cape out
     adduct = 0; elP = elN = 0; thP = thN = 0.18; knP = knN = 0.1;
@@ -131,7 +220,7 @@ function animateBones(dt, speed, run, sprint, t) {
     thP = -s * aH; thN = s * aH; knP = Math.max(0, c) * aK; knN = Math.max(0, -c) * aK;
     swP = s * aS; swN = -s * aS; elP = elN = -(0.5 + 0.4 * sprint); adduct = 0.8;   // arms drop to his sides
   }
-  if (landKick > 0) { thP = thN = -0.7 * landKick; knP = knN = 1.3 * landKick; }  // crouch on landing
+  if (deployed && landKick > 0) { thP = thN = -0.7 * landKick; knP = knN = 1.3 * landKick; }  // crouch on landing
   const ease = (o, axis, v) => { o.rotation[axis] += (v - o.rotation[axis]) * k; };
   ease(R.thP, 'x', thP); ease(R.thN, 'x', thN); ease(R.shP, 'x', knP); ease(R.shN, 'x', knN);
   ease(R.uaP, 'x', swP); ease(R.uaN, 'x', swN); ease(R.faP, 'x', elP); ease(R.faN, 'x', elN);
@@ -168,6 +257,7 @@ let smoothedCamDist = CAM_DIST;
 
 let selectedGear = null;
 let deployed = false;
+let hasDeployed = false;
 let grappleActive = false;
 const grappleTarget = new THREE.Vector3();
 let shockCooldown = 0;
@@ -184,7 +274,12 @@ const grappleBadge = document.getElementById('grappleBadge');
 const loadoutOverlay = document.getElementById('loadoutOverlay');
 const selectionStatus = document.getElementById('selectionStatus');
 const deployBtn = document.getElementById('deployBtn');
-const cards = Array.from(document.querySelectorAll('.card'));
+const cards = Array.from(document.querySelectorAll('.card[data-gear]'));
+const characterCards = Array.from(document.querySelectorAll('.character-card'));
+const jokerAvailability = document.getElementById('jokerAvailability');
+const characterNotice = document.getElementById('characterNotice');
+const previewName = document.getElementById('previewName');
+const previewStatus = document.getElementById('previewStatus');
 
 const gearNames = {
   grapple: 'Grapple Launcher [E]',
@@ -192,28 +287,65 @@ const gearNames = {
   smoke: 'Smoke Pellet [Q]'
 };
 
-function updateLoadoutUI() {
-  cards.forEach((card) => {
-    card.classList.toggle('selected', card.dataset.gear === selectedGear);
-  });
-  deployBtn.disabled = !selectedGear;
-  selectionStatus.textContent = selectedGear
-    ? `Ready: ${gearNames[selectedGear]}`
-    : 'Select a gadget to deploy.';
-  gadgetReadout.textContent = selectedGear
-    ? `Equipped: ${gearNames[selectedGear]}`
-    : 'No primary gadget active';
+function characterReady() {
+  return selectedCharacter === 'batman' || jokerLoadState === 'ready';
 }
 
-cards.forEach((card) => {
+function updateLoadoutUI() {
+  cards.forEach(card => {
+    const selected = card.dataset.gear === selectedGear;
+    card.classList.toggle('selected', selected);
+    card.setAttribute('aria-pressed', String(selected));
+  });
+  characterCards.forEach(card => {
+    const selected = card.dataset.character === selectedCharacter;
+    card.classList.toggle('selected', selected);
+    card.setAttribute('aria-pressed', String(selected));
+  });
+
+  const isJoker = selectedCharacter === 'joker';
+  const characterName = isJoker ? 'Joker' : 'Batman';
+  const ready = characterReady();
+  jokerAvailability.textContent = {
+    unloaded: 'Select to load',
+    loading: 'Loading model…',
+    ready: 'Ready',
+    error: 'Click to retry'
+  }[jokerLoadState];
+  previewName.textContent = characterName;
+  previewStatus.textContent = ready ? 'Character preview' : jokerLoadState === 'loading' ? 'Loading model' : 'Model unavailable';
+  characterNotice.hidden = !isJoker || ready;
+  characterNotice.textContent = jokerLoadState === 'loading'
+    ? 'Loading joker.glb…'
+    : 'Add joker.glb to the Night Patrol folder, then select Joker again.';
+  deployBtn.disabled = !selectedGear || !ready;
+  selectionStatus.textContent = !ready
+    ? 'Joker model required to deploy.'
+    : selectedGear ? characterName + ' · ' + gearNames[selectedGear] : 'Select a gadget to deploy.';
+  gadgetReadout.textContent = selectedGear
+    ? characterName + ' · ' + gearNames[selectedGear]
+    : characterName + ' · No primary gadget active';
+}
+
+cards.forEach(card => {
   card.addEventListener('click', () => {
     selectedGear = card.dataset.gear;
     updateLoadoutUI();
   });
 });
 
+characterCards.forEach(card => {
+  card.addEventListener('click', () => {
+    selectedCharacter = card.dataset.character;
+    syncCharacterVisibility();
+    if (selectedCharacter === 'joker') loadJoker();
+    updateLoadoutUI();
+  });
+});
+
 function openMenu() {
   deployed = false;
+  keys.clear();
   grappleActive = false;
   grappleCable.visible = false;
   anchorMarker.visible = false;
@@ -226,11 +358,12 @@ function openMenu() {
 }
 
 function closeMenuAndLock() {
-  if (!selectedGear) return;
+  if (!selectedGear || !characterReady()) return;
   loadoutOverlay.classList.add('hidden');
   reticle.classList.remove('hidden');
   hud.classList.remove('menu-open');
   deployed = true;
+  hasDeployed = true;
   renderer.domElement.requestPointerLock?.();
 }
 
@@ -255,14 +388,21 @@ window.addEventListener('mousemove', (e) => {
 
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape') creditsModal.classList.add('hidden');
-  if (e.code === 'Tab') {
+  if (e.code === 'Tab' && deployed) {
     e.preventDefault();
-    if (deployed) openMenu();
-    else if (selectedGear) closeMenuAndLock();
+    openMenu();
+    deployBtn.focus();
     return;
   }
+  // Preserve the in-game Tab shortcut. The initial menu supports native Tab navigation.
+  if (e.code === 'Tab' && hasDeployed && selectedGear && characterReady() && !e.shiftKey) {
+    e.preventDefault();
+    closeMenuAndLock();
+    return;
+  }
+  if (!deployed && (e.code === 'Tab' || e.code === 'Space' || e.code === 'Enter')) return;
   keys.add(e.code);
-  if (e.code === 'KeyV' && batModel) setModelMode(!useGLB);     // switch between the Batman model and the built-in character
+  if (e.code === 'KeyV' && batModel && selectedCharacter === 'batman') setModelMode(!useGLB);     // switch between the Batman model and the built-in character
   if (!deployed) return;
 
   if (e.code === 'Space') {
@@ -271,7 +411,7 @@ window.addEventListener('keydown', (e) => {
       grounded = false;
       gliding = false;
     } else if (!gliding && playerVel.y < 2) {
-      gliding = true;
+      if (!shockSlamPending) gliding = true;
     }
   } else if (e.code === 'KeyE') {
     triggerGrapple();
@@ -336,6 +476,7 @@ function findGrappleDestination() {
 }
 
 function triggerGrapple() {
+  if (shockSlamPending) return;
   const dest = findGrappleDestination();
   if (!dest) return;
   grappleTarget.copy(dest);
@@ -349,10 +490,21 @@ function triggerGrapple() {
 
 function triggerShock() {
   shockCooldown = 2.0;
+  gadgetPose = 'shock';
+  gadgetPoseStart = clock.elapsedTime;
   if (!grounded) {
+    shockSlamPending = true;
+    gliding = false;
+    grappleActive = false;
+    grappleCable.visible = false;
+    anchorMarker.visible = false;
     playerVel.y = -24;
+    return;
   }
+  emitShockImpact();
+}
 
+function emitShockImpact() {
   // Stun nearby street patrols within 11 units
   for (let i = 0; i < patrols.length; i++) {
     const guard = patrols[i];
@@ -381,6 +533,8 @@ function triggerShock() {
 
 function triggerSmoke() {
   smokeCooldown = 3.0;
+  gadgetPose = 'smoke';
+  gadgetPoseStart = clock.elapsedTime;
   const cloud = new THREE.Group();
   const smokeMat = new THREE.MeshBasicMaterial({ color: 0x778294, transparent: true, opacity: 0.24, depthWrite: false, blending: THREE.NormalBlending });
   for (let i = 0; i < 9; i++) {
@@ -570,7 +724,36 @@ function updateSimulation(dt) {
     }
   }
 
-  if (deployed) resolveCollisions(playerPos, playerVel, activeColliders);   // frozen while the gear menu is open
+  if (deployed) {
+    resolveCollisions(playerPos, playerVel, activeColliders);
+    // If a jump or glide ends in the harbor, return to the nearest clear quay.
+    // The water is decorative and cannot be used as a walking surface.
+    const outsideIsland = Math.max(Math.abs(playerPos.x), Math.abs(playerPos.z)) > islandHalf;
+    if (outsideIsland && playerPos.y <= waterLevel) {
+      const safeEdge = islandHalf - 6;
+      playerPos.set(
+        THREE.MathUtils.clamp(playerPos.x, -safeEdge, safeEdge),
+        0.2,
+        THREE.MathUtils.clamp(playerPos.z, -safeEdge, safeEdge)
+      );
+      playerVel.set(0, 0, 0);
+      grounded = false;
+      gliding = false;
+      grappleActive = false;
+      shockSlamPending = false;
+      grappleCable.visible = false;
+      anchorMarker.visible = false;
+      maxFall = 0;
+      landKick = 0;
+    }
+  }
+  if (deployed && shockSlamPending && grounded) {
+    shockSlamPending = false;
+    gadgetPose = 'shock';
+    gadgetPoseStart = clock.elapsedTime;
+    impactShake = Math.max(impactShake, 0.45);
+    emitShockImpact();
+  }
   updateCableVisual();
 
   const horizSpeed = Math.hypot(playerVel.x, playerVel.z);
@@ -582,14 +765,20 @@ function updateSimulation(dt) {
     facing += diff * Math.min(1, 14 * dt);
   }
   rig.root.position.copy(playerPos);
-  rig.root.rotation.y = facing;
+  rig.root.rotation.y = deployed ? facing : yaw;
   if (useGLB) {
-    animateModel(dt, horizSpeed);
-  } else {
-    animateVigilante(rig, { speed: horizSpeed, grounded, gliding, grappleActive, grappleThrowElapsed: clock.elapsedTime % 1, time: clock.elapsedTime, dt });
+    animateModel(dt, deployed ? horizSpeed : 0);
+  } else if (selectedCharacter === 'batman') {
+    animateVigilante(rig, { speed: deployed ? horizSpeed : 0, grounded: !deployed || grounded, gliding: deployed && gliding, grappleActive, grappleThrowElapsed: clock.elapsedTime % 1, time: clock.elapsedTime, dt });
   }
 
-  const pivot = new THREE.Vector3(playerPos.x, playerPos.y + 1.85 * HERO_SCALE, playerPos.z);
+  const pivot = new THREE.Vector3(playerPos.x, playerPos.y + (deployed ? 1.85 * HERO_SCALE : MODEL_HEIGHT * 0.53), playerPos.z);
+  // Leave the left side of the live city view open for loadout cards.
+  const previewOffset = !deployed && window.innerWidth > 650 ? -camera.getFilmWidth() * 0.23 : 0;
+  if (camera.filmOffset !== previewOffset) {
+    camera.filmOffset = previewOffset;
+    camera.updateProjectionMatrix();
+  }
   const camOffset = new THREE.Vector3(
     Math.sin(yaw) * Math.cos(pitch),
     Math.sin(pitch),
@@ -648,6 +837,7 @@ function animate() {
 
   updateSimulation(dt);
   updatePedestrians?.(dt);
+  updateHarbor(dt);
   renderer.render(scene, camera);
 }
 

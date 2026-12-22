@@ -1,0 +1,201 @@
+// The downloaded Joker is a single textured mesh in an A-pose, facing +Z.
+// Joint locations below are fitted to this asset's original units and pose.
+const JOINTS = [
+  ['pelvis', -1, 0, -0.045, -0.015],
+  ['chest', 0, 0, 0.34, -0.035],
+  ['head', 1, 0, 0.69, -0.015],
+  ['rightArm', 1, 0.225, 0.595, -0.035],
+  ['rightElbow', 3, 0.285, 0.245, -0.025],
+  ['rightHand', 4, 0.325, -0.025, -0.015],
+  ['leftArm', 1, -0.225, 0.595, -0.035],
+  ['leftElbow', 6, -0.285, 0.245, -0.025],
+  ['leftHand', 7, -0.325, -0.025, -0.015],
+  ['rightThigh', 0, 0.135, -0.14, -0.015],
+  ['rightShin', 9, 0.16, -0.52, -0.025],
+  ['rightFoot', 10, 0.172, -0.85, -0.065],
+  ['leftThigh', 0, -0.135, -0.14, -0.015],
+  ['leftShin', 12, -0.16, -0.52, -0.025],
+  ['leftFoot', 13, -0.172, -0.85, -0.065]
+];
+
+function skinData(position) {
+  const indices = new Uint16Array(position.count * 4);
+  const weights = new Float32Array(position.count * 4);
+  const smooth = THREE.MathUtils.smoothstep;
+
+  for (let v = 0; v < position.count; v++) {
+    const x = position.getX(v), y = position.getY(v);
+    const side = x >= 0;
+    const ax = Math.abs(x);
+    // The coat is attached to the torso. Blend the narrow shoulder seam, then
+    // isolate each sleeve and hand from the coat below the shoulder.
+    const sleeveEdge = y > 0.4 ? THREE.MathUtils.lerp(0.245, 0.17, smooth(y, 0.4, 0.61)) : 0.247;
+    const arm = smooth(ax, sleeveEdge - 0.022, sleeveEdge + 0.03)
+      * smooth(y, -0.27, -0.18) * (1 - smooth(y, 0.63, 0.72));
+    const leg = (1 - smooth(y, -0.24, -0.095)) * (1 - arm);
+    const body = Math.max(0, 1 - arm - leg);
+    const head = smooth(y, 0.635, 0.735);
+    const chest = smooth(y, -0.02, 0.35);
+    const elbow = 1 - smooth(y, 0.18, 0.31);
+    const wrist = 1 - smooth(y, -0.075, 0.035);
+    const knee = 1 - smooth(y, -0.59, -0.46);
+    const ankle = 1 - smooth(y, -0.90, -0.81);
+    const armIndex = side ? 3 : 6;
+    const legIndex = side ? 9 : 12;
+    const influences = [
+      [0, body * (1 - head) * (1 - chest)],
+      [1, body * (1 - head) * chest],
+      [2, body * head],
+      [armIndex, arm * (1 - elbow)],
+      [armIndex + 1, arm * elbow * (1 - wrist)],
+      [armIndex + 2, arm * elbow * wrist],
+      [legIndex, leg * (1 - knee)],
+      [legIndex + 1, leg * knee * (1 - ankle)],
+      [legIndex + 2, leg * knee * ankle]
+    ].sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const total = influences.reduce((sum, entry) => sum + entry[1], 0);
+    for (let i = 0; i < influences.length; i++) {
+      indices[v * 4 + i] = influences[i][0];
+      weights[v * 4 + i] = influences[i][1] / total;
+    }
+  }
+  return { indices, weights };
+}
+
+export function buildJokerRig(source) {
+  source.updateMatrixWorld(true);
+  const geometry = source.geometry.clone();
+  geometry.applyMatrix4(source.matrixWorld);
+  const { indices, weights } = skinData(geometry.attributes.position);
+  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(indices, 4));
+  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
+
+  const bones = {};
+  const list = JOINTS.map(([name]) => {
+    const bone = new THREE.Bone();
+    bone.name = name;
+    bones[name] = bone;
+    return bone;
+  });
+  JOINTS.forEach(([, parent, x, y, z], i) => {
+    list[i].position.set(x, y, z);
+    if (parent >= 0) {
+      const [, , px, py, pz] = JOINTS[parent];
+      list[i].position.sub(new THREE.Vector3(px, py, pz));
+      list[parent].add(list[i]);
+    }
+  });
+
+  const cloneMaterial = material => {
+    const copy = material.clone();
+    copy.skinning = true;
+    return copy;
+  };
+  const material = Array.isArray(source.material)
+    ? source.material.map(cloneMaterial)
+    : cloneMaterial(source.material);
+  const mesh = new THREE.SkinnedMesh(geometry, material);
+  mesh.add(list[0]);
+  mesh.updateMatrixWorld(true);
+  mesh.bind(new THREE.Skeleton(list));
+  mesh.frustumCulled = false;
+  return { mesh, bones, aim: new THREE.Quaternion(), aimDirection: new THREE.Vector3(), muzzle: new THREE.Vector3() };
+}
+
+function poseBone(bone, x, y, z, blend) {
+  bone.rotation.x += (x - bone.rotation.x) * blend;
+  bone.rotation.y += (y - bone.rotation.y) * blend;
+  bone.rotation.z += (z - bone.rotation.z) * blend;
+}
+
+export function poseJoker(rig, state) {
+  const { dt, time, phase, speed, deployed, grounded, gliding, grappling, verticalSpeed, land, gadget, gadgetAge, target } = state;
+  const b = rig.bones;
+  const blend = 1 - Math.exp(-15 * dt);
+  const run = Math.min(1, speed / 10.5);
+  const sprint = THREE.MathUtils.smoothstep(speed, 10, 15);
+  const swing = Math.sin(phase);
+  const step = Math.cos(phase);
+
+  let thigh = [0, 0], knee = [0, 0], foot = [0, 0];
+  let arm = [0.05, 0.05], elbow = [-0.12, -0.12], armZ = [0, 0];
+  let chestX = 0, chestY = 0, headX = 0;
+  let pelvisY = -0.045;
+
+  if (deployed && grappling) {
+    thigh = [-0.45, 0.22]; knee = [0.85, 0.42];
+    arm = [-1.5, -0.55]; elbow = [0, -0.45];
+    chestX = 0.08;
+  } else if (deployed && gadget === 'slam') {
+    thigh = [-0.13, -0.13]; knee = [0.32, 0.32];
+    arm = [-0.4, -0.4]; elbow = [-0.15, -0.15];
+    chestX = 0.23;
+  } else if (deployed && gliding) {
+    thigh = [0.24, 0.15]; knee = [0.2, 0.33];
+    arm = [-0.32, -0.32]; elbow = [-0.18, -0.18];
+    armZ = [1.32, -1.32];
+    chestX = 0.08;
+  } else if (deployed && !grounded) {
+    thigh = verticalSpeed > 0 ? [-0.78, 0.25] : [-0.35, 0.2];
+    knee = [0.95, 0.32];
+    arm = [-0.62, 0.3]; elbow = [-0.5, -0.65];
+  } else if (deployed && speed > 0.4) {
+    const drive = run * (0.5 + sprint * 0.35);
+    thigh = [-swing * drive, swing * drive];
+    knee = [Math.max(0, step) * run, Math.max(0, -step) * run];
+    foot = [-Math.max(0, -step) * 0.25, -Math.max(0, step) * 0.25];
+    arm = [swing * drive, -swing * drive];
+    elbow = [-0.48 - sprint * 0.35, -0.48 - sprint * 0.35];
+    chestY = swing * 0.08 * run;
+    chestX = run * 0.08;
+  }
+
+  if (deployed && gadget === 'shock') {
+    const strength = Math.sin(Math.PI * THREE.MathUtils.clamp(gadgetAge / 0.6, 0, 1));
+    thigh = [-0.5 * strength, -0.5 * strength];
+    knee = [0.9 * strength, 0.9 * strength];
+    arm = [-0.28 - strength * 0.55, -0.28 - strength * 0.55];
+    elbow = [-0.15, -0.15];
+    chestX += strength * 0.3;
+    pelvisY -= strength * 0.09;
+  } else if (deployed && gadget === 'smoke' && !grappling) {
+    const windup = Math.exp(-Math.pow((gadgetAge - 0.1) / 0.11, 2));
+    const flick = Math.exp(-Math.pow((gadgetAge - 0.25) / 0.13, 2));
+    arm[0] = -0.8 * windup - 0.35 * flick;
+    elbow[0] = -1.1 * windup - 0.15 * flick;
+    chestX += flick * 0.12;
+  }
+  if (deployed && land > 0) {
+    thigh = [-0.75 * land, -0.75 * land];
+    knee = [1.3 * land, 1.3 * land];
+    pelvisY -= land * 0.14;
+    chestX += land * 0.35;
+    headX -= land * 0.15;
+  }
+
+  b.pelvis.position.y += (pelvisY - b.pelvis.position.y) * blend;
+  poseBone(b.pelvis, 0, -chestY * 0.6, 0, blend);
+  poseBone(b.chest, chestX + Math.sin(time * 1.6) * 0.012, chestY, 0, blend);
+  poseBone(b.head, headX, Math.sin(time * 1.1) * (1 - run) * 0.05, 0, blend);
+  for (const [i, side] of ['right', 'left'].entries()) {
+    poseBone(b[side + 'Thigh'], thigh[i], 0, 0, blend);
+    poseBone(b[side + 'Shin'], knee[i], 0, 0, blend);
+    poseBone(b[side + 'Foot'], foot[i], 0, 0, blend);
+    if (i !== 0 || !grappling) poseBone(b[side + 'Arm'], arm[i], 0, armZ[i], blend);
+    poseBone(b[side + 'Elbow'], elbow[i], 0, 0, blend);
+    poseBone(b[side + 'Hand'], 0, 0, 0, blend);
+  }
+
+  if (deployed && grappling) {
+    // Convert the rooftop anchor into the shoulder parent's coordinate system
+    // before aiming, accounting for the character's current facing and lean.
+    b.rightArm.parent.updateWorldMatrix(true, false);
+    rig.aimDirection.copy(target);
+    b.rightArm.parent.worldToLocal(rig.aimDirection);
+    rig.aimDirection.sub(b.rightArm.position).normalize();
+    const restDirection = b.rightElbow.position.clone().normalize();
+    rig.aim.setFromUnitVectors(restDirection, rig.aimDirection);
+    b.rightArm.quaternion.slerp(rig.aim, blend);
+  }
+  b.rightHand.getWorldPosition(rig.muzzle);
+}
