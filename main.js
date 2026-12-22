@@ -1,10 +1,9 @@
-import { buildGothamCity } from './city.js?v=mainland-skyline-18';
+import { buildGothamCity } from './city.js?v=gothic-deco-19';
 import { createVigilanteRig, animateVigilante } from './player.js?v=loadout-14';
 import { buildRiggedBatman } from './batmanRig.js';
 import { buildJokerRig, poseJoker } from './jokerRig.js';
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x080d18, 0.00145);
 const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.85, 3400);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -13,9 +12,14 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// The city geometry is static. Refresh the local moonlight map only when
+// its snapped coverage area moves, rather than rendering it every frame.
+renderer.shadowMap.autoUpdate = false;
 document.body.appendChild(renderer.domElement);
 
-const { colliders, roofPerches, patrols, cars, updateTraffic, updatePedestrians, updateHarbor, islandHalf, waterLevel, spawnY } = buildGothamCity(scene);
+const { colliders, roofPerches, patrols, cars, updateTraffic, updatePedestrians, updateHarbor, updateLighting, islandHalf, waterLevel, spawnY } = buildGothamCity(scene);
 const rig = createVigilanteRig(scene);
 
 // ---- Batman GLB model: one static mesh (no skeleton), so the whole body is animated as a single piece ----
@@ -840,6 +844,7 @@ function animate() {
   updateSimulation(dt);
   updatePedestrians?.(dt);
   updateHarbor(dt);
+  if (updateLighting(playerPos)) renderer.shadowMap.needsUpdate = true;
   renderer.render(scene, camera);
 }
 

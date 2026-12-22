@@ -33,8 +33,8 @@ function createGothamEnvMap() {
       // Horizon skyline glow
       grad.addColorStop(0, '#0b152e');
       grad.addColorStop(0.52, '#1c355e');
-      grad.addColorStop(0.68, '#38e8ff');
-      grad.addColorStop(0.75, '#f2c14e');
+      grad.addColorStop(0.68, '#344d68');
+      grad.addColorStop(0.75, '#554938');
       grad.addColorStop(1, '#090d1a');
     }
     ctx.fillStyle = grad;
@@ -74,111 +74,195 @@ function createGothamEnvMap() {
   return cubeTex;
 }
 
-// Procedural building facades: gothic pointed and round arches, brick with stone lintels, curtain-wall glass.
-// Each style also makes a 'glow map' so only the lit windows light up at night.
-// Procedural Gotham facade textures (shared by the game and by this preview test)
-function createFacadeTextures(rand, style = 'glass') {
-  const visualRand = createSeededRandom(({ glass: 1049, brick: 2309, limestone: 4093, darkstone: 5101 })[style]);
-  const S = {
-    glass:     { wall: '#10151f', frame: '#222c3f', shape: 'flat',  brick: false, rough: 200, glassRough: 14, curtain: true },
-    brick:     { wall: '#4a2a22', frame: '#c2b9a6', shape: 'flat',  brick: true,  rough: 235, glassRough: 38 },
-    limestone: { wall: '#716f69', frame: '#b0ab9b', shape: 'point', brick: false, rough: 225, glassRough: 38 },
-    darkstone: { wall: '#272d3c', frame: '#566079', shape: 'round', brick: false, rough: 225, glassRough: 38 }
-  }[style];
-  const SIZE = 1024, N = 8, C = SIZE / N;                       // an 8 x 8 grid of windows, 128 px each
-  const mk = () => { const c = document.createElement('canvas'); c.width = SIZE; c.height = SIZE; return [c, c.getContext('2d')]; };
-  const [colorCanvas, ctx] = mk(), [roughCanvas, rCtx] = mk(), [emiCanvas, eCtx] = mk();
-  const grey = (v) => `rgb(${v},${v},${v})`;
-  ctx.fillStyle = S.wall; ctx.fillRect(0, 0, SIZE, SIZE);
-  rCtx.fillStyle = grey(S.rough); rCtx.fillRect(0, 0, SIZE, SIZE);
-  eCtx.fillStyle = '#000'; eCtx.fillRect(0, 0, SIZE, SIZE);
+// Shared stone, glass, relief and room-light atlases. Each tile is eight
+// vertical window bays by eight storeys and repeats at building-scale UVs.
+function createDecoFacadeTextures(seed, palette) {
+  const random = createSeededRandom(seed);
+  const width = 1024, height = 1024, columns = 8, rows = 8;
+  const cellW = width / columns, cellH = height / rows;
+  const canvas = () => {
+    const image = document.createElement('canvas');
+    image.width = width; image.height = height;
+    return image;
+  };
+  const diffuse = canvas(), bump = canvas(), roughness = canvas(), emissive = canvas();
+  const ctx = diffuse.getContext('2d'), relief = bump.getContext('2d');
+  const rough = roughness.getContext('2d'), glow = emissive.getContext('2d');
+  const gray = v => `rgb(${v},${v},${v})`;
 
-  if (S.brick) {                                                  // individual bricks, slightly different in colour
-    for (let y = 0; y < SIZE; y += 16) {
-      for (let x = (y / 16) % 2 ? -16 : 0; x < SIZE; x += 32) {
-        ctx.fillStyle = `rgb(${72 + (rand() * 34 | 0)}, ${38 + (rand() * 20 | 0)}, ${30 + (rand() * 14 | 0)})`;
-        ctx.fillRect(x + 2, y + 2, 28, 12);
-      }
+  ctx.fillStyle = palette.stone; ctx.fillRect(0, 0, width, height);
+  relief.fillStyle = gray(145); relief.fillRect(0, 0, width, height);
+  rough.fillStyle = gray(232); rough.fillRect(0, 0, width, height);
+  glow.fillStyle = '#000'; glow.fillRect(0, 0, width, height);
+
+  // Fine rain staining and irregular limestone/black granite joints.
+  for (let y = 0; y < height; y += 32) {
+    const shift = (Math.floor(y / 32) % 2) * 24;
+    for (let x = -shift; x < width; x += 48) {
+      const shade = random() > 0.52 ? '255,255,255' : '0,0,0';
+      ctx.fillStyle = `rgba(${shade},${0.025 + random() * 0.075})`;
+      ctx.fillRect(x + 1, y + 1, 46, 30);
+      ctx.fillStyle = '#171b22'; ctx.fillRect(x, y, 48, 1);
+      ctx.fillRect(x, y, 1, 32);
+      relief.fillStyle = gray(113);
+      relief.fillRect(x, y, 48, 1);
+      relief.fillRect(x, y, 1, 32);
     }
   }
-
-  // outline of a window opening: flat, round-arched or pointed (gothic)
-  function path(c, x0, y0, x1, y1, shape) {
-    const cx = (x0 + x1) / 2, w = x1 - x0;
-    c.beginPath(); c.moveTo(x0, y1);
-    if (shape === 'flat') { c.lineTo(x0, y0); c.lineTo(x1, y0); }
-    else if (shape === 'round') { c.lineTo(x0, y0 + w / 2); c.arc(cx, y0 + w / 2, w / 2, Math.PI, 0); }
-    else { c.lineTo(x0, y0 + w * 0.75); c.quadraticCurveTo(x0, y0 + w * 0.2, cx, y0); c.quadraticCurveTo(x1, y0 + w * 0.2, x1, y0 + w * 0.75); }
-    c.lineTo(x1, y1); c.closePath();
+  for (let i = 0; i < 8500; i++) {
+    const x = random() * width, y = random() * height;
+    const light = random() > 0.5;
+    ctx.fillStyle = light ? 'rgba(180,193,202,0.065)' : 'rgba(0,0,0,0.10)';
+    ctx.fillRect(x, y, 1 + random() * 2, 1 + random() * 3);
+    relief.fillStyle = gray(light ? 163 : 126);
+    relief.fillRect(x, y, 1, 2);
   }
 
-  for (let r = 0; r < N; r++) {
-    for (let c = 0; c < N; c++) {
-      const ox = c * C, oy = r * C, roll = rand();
-      const curtain = S.curtain;
-      const x0 = ox + (curtain ? 6 : 38), x1 = ox + (curtain ? 122 : 90);
-      const y0 = oy + (curtain ? 10 : 16), y1 = oy + (curtain ? 104 : 112);
-      const shape = S.shape;
+  // Stepped shoulders and a pointed central arch give the narrow bays their
+  // Gothic Art Deco character; the surrounding flutes are raised stone.
+  function opening(c, x0, y0, x1, y1) {
+    const mid = (x0 + x1) / 2, shoulder = (x1 - x0) * 0.22;
+    c.beginPath();
+    c.moveTo(x0, y1); c.lineTo(x0, y0 + 16);
+    c.lineTo(x0 + shoulder, y0 + 16); c.lineTo(x0 + shoulder, y0 + 9);
+    c.lineTo(mid, y0);
+    c.lineTo(x1 - shoulder, y0 + 9); c.lineTo(x1 - shoulder, y0 + 16);
+    c.lineTo(x1, y0 + 16); c.lineTo(x1, y1); c.closePath();
+  }
+  const amber = [
+    ['#ffe3a7', '#e6a65a'], ['#f4ca84', '#ab6c33'],
+    ['#fff0ce', '#d5ab70'], ['#dca45c', '#794a2b']
+  ];
+  for (let col = 0; col < columns; col++) {
+    const x = col * cellW;
+    const flute = ctx.createLinearGradient(x, 0, x + 18, 0);
+    flute.addColorStop(0, '#161b22'); flute.addColorStop(0.35, palette.edge);
+    flute.addColorStop(0.7, palette.stone); flute.addColorStop(1, '#141a21');
+    ctx.fillStyle = flute; ctx.fillRect(x, 0, 15, height);
+    relief.fillStyle = gray(195); relief.fillRect(x + 3, 0, 10, height);
+    relief.fillStyle = gray(106); relief.fillRect(x + 13, 0, 2, height);
+    for (let row = 0; row < rows; row++) {
+      const y = row * cellH;
+      const x0 = x + 24, x1 = x + cellW - 10;
+      const y0 = y + 10, y1 = y + cellH - 17;
+      const choice = random();
+      const lit = choice < 0.29;
+      const colors = amber[Math.floor(random() * amber.length)];
+      ctx.fillStyle = palette.edge;
+      opening(ctx, x0 - 5, y0 - 4, x1 + 5, y1 + 4); ctx.fill();
+      relief.fillStyle = gray(204);
+      opening(relief, x0 - 5, y0 - 4, x1 + 5, y1 + 4); relief.fill();
+      const glass = ctx.createLinearGradient(x0, y0, x1, y1);
+      glass.addColorStop(0, lit ? colors[0] : '#111c2a');
+      glass.addColorStop(1, lit ? colors[1] : '#080d15');
+      ctx.fillStyle = glass; opening(ctx, x0, y0, x1, y1); ctx.fill();
+      relief.fillStyle = gray(44); opening(relief, x0, y0, x1, y1); relief.fill();
+      rough.fillStyle = gray(30); opening(rough, x0, y0, x1, y1); rough.fill();
 
-      if (!curtain) {                                             // stone surround, lintel and sill
-        ctx.fillStyle = S.frame;
-        path(ctx, x0 - 7, y0 - 7, x1 + 7, y1, shape); ctx.fill();
-        ctx.fillRect(x0 - 11, y1, x1 - x0 + 22, 8);
-        ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(x0 - 11, y1 + 8, x1 - x0 + 22, 3);
-        if (style === 'brick') { ctx.fillStyle = S.frame; ctx.fillRect(x0 - 12, y0 - 16, x1 - x0 + 24, 10); }
-        rCtx.fillStyle = grey(150); path(rCtx, x0 - 7, y0 - 7, x1 + 7, y1, shape); rCtx.fill();
-      }
-
-      const lit = roll < 0.13 ? ['#ffe2a0', '#ffb25c'] : roll < 0.18 ? ['#bfe6ff', '#5aa0d8'] : roll < 0.22 ? ['#a8763a', '#6b4420'] : null;
-      const darkGlass = [
-        ['#080d17', '#111d30'], ['#0b1422', '#182940'], ['#101725', '#202b3b'],
-        ['#09121d', '#1a2c43'], ['#111a29', '#26354a'], ['#070c15', '#142238']
-      ];
-      const unlit = darkGlass[Math.floor(visualRand() * darkGlass.length)];
-      const g = ctx.createLinearGradient(x0, y0, x1, y1); const cols = lit || unlit; g.addColorStop(0, cols[0]); g.addColorStop(1, cols[1]);
-
-      ctx.save(); path(ctx, x0, y0, x1, y1, shape); ctx.clip();
-      ctx.fillStyle = g; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
       if (lit) {
-        if (rand() < 0.7) { ctx.fillStyle = 'rgba(80,30,20,0.5)'; ctx.fillRect(x0, y0, 9, y1 - y0); ctx.fillRect(x1 - 9, y0, 9, y1 - y0); }   // curtains
-        if (rand() < 0.25) { ctx.fillStyle = 'rgba(30,15,8,0.45)'; for (let y = y0; y < y0 + (y1 - y0) * 0.45; y += 7) ctx.fillRect(x0, y, x1 - x0, 3); }   // blinds
-        if (rand() < 0.08) { ctx.fillStyle = 'rgba(20,10,6,0.85)'; const mx = (x0 + x1) / 2; ctx.beginPath(); ctx.arc(mx, y1 - 34, 7, 0, 7); ctx.fill(); ctx.fillRect(mx - 9, y1 - 26, 18, 26); }   // someone at the window
-      } else {
-        // Layered, soft skyline reflections; the angle and strength vary from pane to pane.
-        const shine = 0.07 + visualRand() * 0.13;
-        const offset = 12 + visualRand() * 42;
-        ctx.fillStyle = `rgba(165,205,245,${shine})`;
-        ctx.beginPath(); ctx.moveTo(x0 + offset, y1); ctx.lineTo(x0 + offset + 20, y0); ctx.lineTo(x0 + offset + 37, y0); ctx.lineTo(x0 + offset + 17, y1); ctx.fill();
-        ctx.fillStyle = `rgba(56,232,255,${0.025 + visualRand() * 0.045})`;
-        ctx.fillRect(x0 + 5 + visualRand() * Math.max(1, (x1 - x0) * 0.45), y0, 2 + visualRand() * 5, y1 - y0);
-        ctx.fillStyle = 'rgba(210,225,255,0.08)';
-        ctx.fillRect(x0 + 4, y0 + (y1 - y0) * (0.18 + visualRand() * 0.5), x1 - x0 - 8, 1 + visualRand() * 2);
+        const light = glow.createLinearGradient(0, y0, 0, y1);
+        light.addColorStop(0, colors[0]); light.addColorStop(1, colors[1]);
+        glow.fillStyle = light; opening(glow, x0, y0, x1, y1); glow.fill();
+        // One partly closed blind or curtain, so adjacent offices vary.
+        glow.save(); opening(glow, x0, y0, x1, y1); glow.clip();
+        glow.fillStyle = 'rgba(40,22,12,0.56)';
+        const curtain = 5 + random() * 18;
+        glow.fillRect(random() > 0.5 ? x0 : x1 - curtain, y0, curtain, y1 - y0);
+        glow.restore();
       }
-      ctx.restore();
 
-      if (lit) {                                                  // the glow map only has the lit windows
-        const eg = eCtx.createLinearGradient(0, y0, 0, y1); eg.addColorStop(0, lit[0]); eg.addColorStop(1, lit[1]);
-        eCtx.save(); path(eCtx, x0, y0, x1, y1, shape); eCtx.clip(); eCtx.fillStyle = eg; eCtx.fillRect(x0, y0, x1 - x0, y1 - y0);
-        eCtx.fillStyle = 'rgba(0,0,0,0.55)'; eCtx.fillRect(x0, y0, 9, y1 - y0); eCtx.fillRect(x1 - 9, y0, 9, y1 - y0); eCtx.restore();
+      // Thin mullions, transom and strong horizontal sill.
+      const mid = (x0 + x1) / 2, transom = y0 + 34;
+      for (const target of [ctx, glow, relief, rough]) {
+        target.fillStyle = target === glow ? '#000' : target === relief ? gray(175)
+          : target === rough ? gray(220) : '#252a32';
+        target.fillRect(mid - 2, y0 + 8, 4, y1 - y0 - 8);
+        target.fillRect(x0, transom, x1 - x0, 3);
       }
-      rCtx.fillStyle = grey(lit ? S.glassRough + 20 : 8 + Math.floor(visualRand() * 25)); path(rCtx, x0, y0, x1, y1, shape); rCtx.fill();
-
-      // window bars: a vertical bar and a transom (curtain walls get two vertical bars)
-      ctx.fillStyle = curtain ? S.frame : '#0a0d14'; eCtx.fillStyle = '#000';
-      const bars = curtain ? [x0 + (x1 - x0) / 3, x0 + 2 * (x1 - x0) / 3] : [(x0 + x1) / 2];
-      bars.forEach((bx) => { ctx.fillRect(bx - 2, y0, 4, y1 - y0); eCtx.fillRect(bx - 2, y0, 4, y1 - y0); });
-      if (!curtain) { const ty = y0 + (y1 - y0) * 0.36; ctx.fillRect(x0, ty, x1 - x0, 4); eCtx.fillRect(x0, ty, x1 - x0, 4); }
-      if (curtain) { ctx.fillStyle = '#0c1018'; ctx.fillRect(ox, oy + 104, C, 24); }          // spandrel panel under each glass window
-    }
-    if (!S.curtain && r % 4 === 3) {                              // stone band every few floors
-      ctx.fillStyle = S.frame; ctx.fillRect(0, (r + 1) * C - 6, SIZE, 6);
-      ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(0, (r + 1) * C, SIZE, 3);
+      ctx.fillStyle = palette.edge; ctx.fillRect(x0 - 6, y1 + 3, x1 - x0 + 12, 5);
+      relief.fillStyle = gray(205); relief.fillRect(x0 - 6, y1 + 3, x1 - x0 + 12, 5);
+      if (row % 4 === 3) {
+        ctx.fillStyle = 'rgba(18,22,28,0.8)'; ctx.fillRect(x + 15, y + cellH - 3, cellW - 15, 3);
+      }
     }
   }
-  if (style === 'glass') for (let k = 0; k < 176 - N * N; k++) rand();   // keeps the rest of the city layout identical
 
-  const tex = (cv, srgb) => { const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.encoding = THREE.sRGBEncoding; return t; };
-  return { map: tex(colorCanvas, true), roughnessMap: tex(roughCanvas, false), emissiveMap: tex(emiCanvas, true) };
+  function makeTexture(image, srgb) {
+    const texture = new THREE.CanvasTexture(image);
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    // WebGL1 requires power-of-two dimensions for repeat/mipmaps.
+    texture.anisotropy = 8;
+    if (srgb) texture.encoding = THREE.sRGBEncoding;
+    return texture;
+  }
+  return {
+    map: makeTexture(diffuse, true),
+    bumpMap: makeTexture(bump, false),
+    roughnessMap: makeTexture(roughness, false),
+    emissiveMap: makeTexture(emissive, true)
+  };
+}
+
+// A single shared unit-box can have correctly sized windows on every instance.
+// Derive UV repeat from the instance's physical dimensions, and offset by a
+// whole window tile so neighbors don't repeat the same lit-room pattern.
+function scaleInstancedFacadeUV(material) {
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `
+      #include <uv_vertex>
+      #if defined(USE_INSTANCING) && defined(USE_UV)
+        vec3 size = vec3(length(instanceMatrix[0].xyz),
+                         length(instanceMatrix[1].xyz),
+                         length(instanceMatrix[2].xyz));
+        float faceWidth = abs(normal.x) > 0.5 ? size.z : size.x;
+        vec2 repeats = vec2(max(1.0, floor(faceWidth / 3.4 + 0.5)),
+                            max(1.0, floor(size.y / 4.4 + 0.5))) / 8.0;
+        vec3 location = instanceMatrix[3].xyz;
+        vec2 shift = floor(fract(vec2(
+          sin(dot(location, vec3(0.123, 0.158, 0.291))),
+          sin(dot(location, vec3(0.379, 0.076, 0.114)))
+        ) * 4375.758) * 8.0) / 8.0;
+        vUv = uv * repeats + shift;
+      #endif
+    `);
+  };
+  material.customProgramCacheKey = () => 'gotham-deco-facade-v1';
+}
+
+// Dark overcast sky baked once into a seamless panoramic texture. Its
+// background geometry follows the player, independent of the city footprint.
+function buildOvercastSky(scene) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024; canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  const pixels = ctx.createImageData(canvas.width, canvas.height);
+  const tau = Math.PI * 2;
+  for (let y = 0; y < canvas.height; y++) {
+    const v = y / (canvas.height - 1);
+    const horizon = Math.exp(-Math.pow((v - 0.5) * 5, 2));
+    for (let x = 0; x < canvas.width; x++) {
+      const u = x / canvas.width * tau;
+      const cloud = Math.sin(u * 3 + v * 8 + Math.sin(u * 2 - v * 10) * 1.5)
+        + 0.58 * Math.sin(u * 9 - v * 20 + Math.sin(u * 4 + v * 13))
+        + 0.22 * Math.sin(u * 19 + v * 37);
+      const band = THREE.MathUtils.clamp(0.5 + cloud * 0.23, 0, 1);
+      const fogGlow = horizon * (0.65 + band * 0.35);
+      const i = (y * canvas.width + x) * 4;
+      pixels.data[i] = 6 + fogGlow * 10 + band * 8;
+      pixels.data[i + 1] = 10 + fogGlow * 13 + band * 10;
+      pixels.data[i + 2] = 19 + fogGlow * 19 + band * 12;
+      pixels.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(pixels, 0, 0);
+  const map = new THREE.CanvasTexture(canvas);
+  map.encoding = THREE.sRGBEncoding;
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(2900, 32, 16),
+    new THREE.MeshBasicMaterial({ map, side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false }));
+  sky.frustumCulled = false;
+  sky.renderOrder = -1000;
+  scene.add(sky);
+  return sky;
 }
 
 // The island extends past the last city block, leaving room for a continuous
@@ -326,42 +410,61 @@ export function buildGothamCity(scene) {
 
   // Rooftop clutter is drawn as a few instanced batches so it costs almost nothing per frame.
   const rand2 = createSeededRandom(77);           // separate stream so the city layout does not change
-  const props = { box: [], tank: [], cone: [], ant: [], beacon: [] };
+  const props = { box: [], vent: [], tank: [], cone: [], ant: [], beacon: [], beaconAlt: [] };
+  const beaconMaterials = [new THREE.MeshBasicMaterial({ color: 0xff3b30 }), new THREE.MeshBasicMaterial({ color: 0xff3b30 })];
+  let beaconTime = 0;
   const _q = new THREE.Quaternion();
   const _e = new THREE.Euler();
   function inst(kind, x, y, z, sx, sy, sz, ry = 0) {
     _q.setFromEuler(_e.set(0, ry, 0));
     props[kind].push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), _q, new THREE.Vector3(sx, sy, sz)));
   }
+  function addWaterTower(x, z, roofY, scale = 1) {
+    const legH = 1.6 * scale;
+    for (const a of [-1, 1]) for (const b of [-1, 1]) {
+      inst('box', x + a * 0.9 * scale, roofY + legH / 2, z + b * 0.9 * scale,
+        0.14 * scale, legH, 0.14 * scale);
+    }
+    inst('tank', x, roofY + legH + 1.3 * scale, z, 2.5 * scale, 2.6 * scale, 2.5 * scale);
+    inst('cone', x, roofY + legH + 3.2 * scale, z, 2.8 * scale, 1.2 * scale, 2.8 * scale);
+    inst('box', x, roofY + legH - 0.08 * scale, z, 2.75 * scale, 0.16 * scale, 2.75 * scale);
+  }
   function decorateRoof(cx, cz, w, d, topY, isTop) {
-    const n = 1 + Math.floor(rand2() * 3);                       // air-conditioning units and vents
+    const n = 1 + Math.floor(rand2() * 3);
     for (let i = 0; i < n; i++) {
-      const bw = 1.2 + rand2() * 1.6, bh = 0.8 + rand2() * 0.9, bd = 1.2 + rand2() * 1.4;
-      inst('box', cx + (rand2() - 0.5) * Math.max(0, w - bw - 3), topY + bh / 2, cz + (rand2() - 0.5) * Math.max(0, d - bd - 3), bw, bh, bd, rand2() * Math.PI);
+      const bw = 1.2 + rand2() * 1.5, bh = 0.8 + rand2() * 0.7, bd = 1.2 + rand2() * 1.4;
+      const x = cx + (rand2() - 0.5) * Math.max(0, w - bw - 3);
+      const z = cz + (rand2() - 0.5) * Math.max(0, d - bd - 3);
+      inst('box', x, topY + bh / 2, z, bw, bh, bd);
+      // A darker fan grille and louvered front on the metal HVAC casing.
+      inst('vent', x, topY + bh + 0.035, z, bw * 0.72, 0.07, bd * 0.7);
+      for (let k = 0; k < 3; k++) {
+        inst('vent', x, topY + bh * (0.32 + k * 0.2), z + bd / 2 + 0.025, bw * 0.76, 0.055, 0.055);
+      }
     }
     if (!isTop) return;
-    if (rand2() < 0.45 && w > 7) {                               // wooden water tank on legs
-      const x = cx + w * 0.28, z = cz - d * 0.28, legH = 1.6;
-      [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([a, b]) => inst('box', x + a * 0.9, topY + legH / 2, z + b * 0.9, 0.14, legH, 0.14));
-      inst('tank', x, topY + legH + 1.3, z, 2.5, 2.6, 2.5);
-      inst('cone', x, topY + legH + 3.2, z, 2.8, 1.2, 2.8);
+    if (rand2() < 0.55 && w > 7 && d > 7) {
+      addWaterTower(cx + w * 0.25, cz - d * 0.25, topY);
     }
-    if (rand2() < 0.5) {                                         // antenna with a red beacon
-      const x = cx - w * 0.3, z = cz + d * 0.3, ah = 5 + rand2() * 6;
-      inst('ant', x, topY + ah / 2, z, 0.12, ah, 0.12);
-      inst('beacon', x, topY + ah + 0.1, z, 0.35, 0.35, 0.35);
+    if (rand2() < 0.7) {
+      const x = cx - w * 0.28, z = cz + d * 0.28, ah = 4 + rand2() * 5;
+      inst('ant', x, topY + ah / 2, z, 0.13, ah, 0.13);
+      inst(rand2() > 0.5 ? 'beacon' : 'beaconAlt', x, topY + ah + 0.16, z, 0.48, 0.48, 0.48);
     }
   }
   function buildRoofProps() {
     const unit = new THREE.BoxGeometry(1, 1, 1);
-    const metal = new THREE.MeshStandardMaterial({ color: 0x2b2f3a, roughness: 0.5, metalness: 0.6 });
-    const wood = new THREE.MeshStandardMaterial({ color: 0x4a3426, roughness: 0.9 });
+    const metal = new THREE.MeshStandardMaterial({ color: 0x323943, roughness: 0.58, metalness: 0.5 });
+    const vent = new THREE.MeshStandardMaterial({ color: 0x111820, roughness: 0.7, metalness: 0.4 });
+    const wood = new THREE.MeshStandardMaterial({ color: 0x45372b, roughness: 0.9 });
+    const bulbGeometry = new THREE.SphereGeometry(0.5, 6, 4);
     const defs = {
-      box: [unit, metal],
+      box: [unit, metal], vent: [unit, vent],
       tank: [new THREE.CylinderGeometry(0.5, 0.5, 1, 12), wood],
-      cone: [new THREE.ConeGeometry(0.5, 1, 12), new THREE.MeshStandardMaterial({ color: 0x353a4b, roughness: 0.85 })],
+      cone: [new THREE.ConeGeometry(0.5, 1, 12), new THREE.MeshStandardMaterial({ color: 0x373c44, roughness: 0.85 })],
       ant: [new THREE.CylinderGeometry(0.5, 0.5, 1, 5), metal],
-      beacon: [new THREE.SphereGeometry(0.5, 6, 4), new THREE.MeshBasicMaterial({ color: 0xff3b30 })]
+      beacon: [bulbGeometry, beaconMaterials[0]],
+      beaconAlt: [bulbGeometry, beaconMaterials[1]]
     };
     for (const k in defs) {
       const list = props[k];
@@ -369,22 +472,50 @@ export function buildGothamCity(scene) {
       const mesh = new THREE.InstancedMesh(defs[k][0], defs[k][1], list.length);
       list.forEach((mx, i) => mesh.setMatrixAt(i, mx));
       mesh.instanceMatrix.needsUpdate = true;
+      mesh.frustumCulled = false;
+      mesh.receiveShadow = k !== 'beacon' && k !== 'beaconAlt';
       scene.add(mesh);
     }
   }
 
   const envMap = createGothamEnvMap();
   scene.environment = envMap;
-  scene.background = new THREE.Color(0x060916);
-  scene.fog = new THREE.FogExp2(0x0b172b, 0.00055);
+  scene.background = new THREE.Color(0x101a2b);
+  scene.fog = new THREE.FogExp2(0x101b2c, 0.00068);
+  const sky = buildOvercastSky(scene);
+  scene.add(new THREE.HemisphereLight(0x8c9fbd, 0x17151d, 0.72));
 
-  scene.add(new THREE.HemisphereLight(0x88a6e8, 0x161224, 1.0));
+  // One cool grazing light, with a compact shadow map that follows the
+  // player. Static shadows only refresh when crossing a snapped cell.
+  const moonLight = new THREE.DirectionalLight(0xc3d5ff, 1.55);
+  const moonOffset = new THREE.Vector3(-185, 245, 105);
+  moonLight.position.copy(moonOffset);
+  moonLight.castShadow = true;
+  moonLight.shadow.mapSize.set(1536, 1536);
+  Object.assign(moonLight.shadow.camera, {
+    left: -112, right: 112, top: 112, bottom: -112, near: 1, far: 620
+  });
+  moonLight.shadow.camera.updateProjectionMatrix();
+  moonLight.shadow.bias = -0.00035;
+  moonLight.shadow.normalBias = 0.14;
+  moonLight.shadow.autoUpdate = false;
+  moonLight.shadow.needsUpdate = true;
+  scene.add(moonLight, moonLight.target);
+  const shadowCell = new THREE.Vector3(Infinity, Infinity, Infinity);
+  function updateLighting(playerPosition) {
+    sky.position.copy(playerPosition);
+    const x = Math.round(playerPosition.x / 24) * 24;
+    const y = Math.round(playerPosition.y / 24) * 24;
+    const z = Math.round(playerPosition.z / 24) * 24;
+    if (x === shadowCell.x && y === shadowCell.y && z === shadowCell.z) return false;
+    shadowCell.set(x, y, z);
+    moonLight.target.position.copy(shadowCell);
+    moonLight.position.copy(shadowCell).add(moonOffset);
+    moonLight.shadow.needsUpdate = true;
+    return true;
+  }
 
-  const moonLight = new THREE.DirectionalLight(0xd4e2ff, 1.55);
-  moonLight.position.set(-140, 220, 110);
-  scene.add(moonLight);
-
-  const cityBounceLight = new THREE.DirectionalLight(0x38e8ff, 0.55);
+  const cityBounceLight = new THREE.DirectionalLight(0x7197cf, 0.35);
   cityBounceLight.position.set(160, 80, -130);
   scene.add(cityBounceLight);
 
@@ -412,44 +543,30 @@ export function buildGothamCity(scene) {
   const updateHarbor = dt => {
     updateWater(dt);
     updateVessels(dt);
+    beaconTime += dt;
+    beaconMaterials.forEach((mat, i) => {
+      const pulse = (beaconTime + i * 0.75) % 1.5 < 0.16 ? 2.2 : 0.18;
+      mat.color.setRGB(pulse, pulse * 0.035, pulse * 0.018);
+    });
   };
 
-  const { map: facadeMap, roughnessMap: facadeRough, emissiveMap: facadeEmi } = createFacadeTextures(rand);
-
-  const glassTowerMat = new THREE.MeshPhysicalMaterial({
-    map: facadeMap,
-    roughnessMap: facadeRough,
-    emissive: 0xffffff,
-    emissiveMap: facadeEmi,
-    emissiveIntensity: 1.1,
-    roughness: 0.1,
-    metalness: 0.55,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.08,
-    envMap,
-    envMapIntensity: 2.15
-  });
-
-  glassTowerMat.userData.facade = true;
-
-  // Three stone styles (brick, limestone, dark stone) with their own textures
-  const stoneVariants = ['brick', 'limestone', 'darkstone'].map((style, i) => {
-    const tex = createFacadeTextures(createSeededRandom(31 + i), style);
-    const mat = new THREE.MeshStandardMaterial({
-      map: tex.map,
-      roughnessMap: tex.roughnessMap,
-      emissive: 0xffffff,
-      emissiveMap: tex.emissiveMap,
-      emissiveIntensity: 0.9,
-      roughness: 1,
-      metalness: 0.08,
-      envMap,
-      envMapIntensity: 0.7
+  const decoPalettes = [
+    { stone: '#343a45', edge: '#656d79' },  // dark blue-gray limestone
+    { stone: '#302e35', edge: '#625b5a' },  // weathered brown granite
+    { stone: '#252c34', edge: '#535d69' }   // charcoal basalt
+  ];
+  const decoMaterials = decoPalettes.map((palette, i) => {
+    const textures = createDecoFacadeTextures(7682 + i * 179, palette);
+    const material = new THREE.MeshStandardMaterial({
+      ...textures, bumpScale: 0.14, roughness: 0.92, metalness: 0.12,
+      envMap, envMapIntensity: 0.85, emissive: 0xffffff, emissiveIntensity: 1.05
     });
-    mat.userData.facade = true;
-    return mat;
+    material.userData.facade = true;
+    scaleInstancedFacadeUV(material);
+    return material;
   });
-  const gothicStoneMat = stoneVariants[1];
+  const gothicStoneMat = decoMaterials[0];
+  const charcoalTowerMat = decoMaterials[2]; // shared dark facade for the Wayne landmark
 
   const roofDeckMat = new THREE.MeshStandardMaterial({
     color: 0x14161f,
@@ -461,7 +578,7 @@ export function buildGothamCity(scene) {
   });
 
   const trimMat = new THREE.MeshStandardMaterial({
-    color: 0x5a6073,
+    color: 0x414a58,
     roughness: 0.8,
     metalness: 0.15,
     polygonOffset: true,
@@ -504,7 +621,7 @@ export function buildGothamCity(scene) {
   // Scale a box's texture coordinates so every window is the same real-world size (about 3.4 m x 3.6 m).
   function scaleFacadeUV(geo, w, d, h) {
     const uv = geo.attributes.uv;
-    const rows = Math.max(1, Math.round(h / 3.6)) / 8;
+    const rows = Math.max(1, Math.round(h / 4.4)) / 8;
     const colsW = Math.max(1, Math.round(w / 3.4)) / 8;
     const colsD = Math.max(1, Math.round(d / 3.4)) / 8;
     for (let i = 0; i < uv.count; i++) {
@@ -513,70 +630,228 @@ export function buildGothamCity(scene) {
     }
   }
 
-  // The outer ring of the city is built 'lite' (no collar, deck or rooftop props) so a much wider city stays smooth.
-  let lite = false;
-  const distantUnit = new THREE.BoxGeometry(1, 1, 1);
-  const distantStyles = [glassTowerMat, ...stoneVariants].map((mat) => ({ mat, matrices: [], colors: [] }));
-  const distantSidewalks = [];
-  const distantSpireMatrices = [], distantDomeMatrices = [];
-  const _distantPos = new THREE.Vector3(), _distantScale = new THREE.Vector3(), _distantQuat = new THREE.Quaternion();
-  const distantColor = new THREE.Color();
+  // One set of shared meshes for the entire regular skyline. Even the outer
+  // districts have real setbacks, stone pilasters, roof decks and parapets.
+  const unitBox = new THREE.BoxGeometry(1, 1, 1);
+  const unitSpire = new THREE.ConeGeometry(0.5, 1, 6);
+  const architecture = new Map();
+  const archPosition = new THREE.Vector3(), archScale = new THREE.Vector3();
+  const archRotation = new THREE.Quaternion();
+  const stoneRibMat = new THREE.MeshStandardMaterial({
+    color: 0x353e49, roughness: 0.84, metalness: 0.08, envMap, envMapIntensity: 0.45
+  });
+  const copingMat = new THREE.MeshStandardMaterial({ color: 0x3c434e, roughness: 0.86 });
+  const darkPortalMat = new THREE.MeshStandardMaterial({ color: 0x13171e, roughness: 0.91 });
+  const lobbyGlassMat = new THREE.MeshStandardMaterial({
+    color: 0xb27a42, emissive: 0xffb05c, emissiveIntensity: 1.15,
+    roughness: 0.16, metalness: 0.05
+  });
+  const crownGlowMat = new THREE.MeshStandardMaterial({
+    color: 0x8c643c, emissive: 0xc8883f, emissiveIntensity: 0.65, roughness: 0.5
+  });
+  const sideMaterials = mat => [mat, mat, roofDeckMat, roofDeckMat, mat, mat];
+  const facadeMaterials = decoMaterials.map(sideMaterials);
+  // The distant district reuses the same diffuse, roughness and emissive
+  // textures. Skip sub-pixel bump evaluation on its distant masonry.
+  const distantFacadeMaterials = decoMaterials.map(mat => {
+    const copy = mat.clone();
+    copy.bumpMap = null;
+    scaleInstancedFacadeUV(copy);
+    return sideMaterials(copy);
+  });
 
-  function addDistantBlock(gx, gz, R) {
-    const cx = gx * blockSpacing, cz = gz * blockSpacing;
-    _distantPos.set(cx, 0.21, cz); _distantScale.set(42, 0.42, 42); _distantQuat.identity();
-    distantSidewalks.push(new THREE.Matrix4().compose(_distantPos, _distantQuat, _distantScale));
-    colliders.push(new THREE.Box3(new THREE.Vector3(cx - 21, 0, cz - 21), new THREE.Vector3(cx + 21, 0.42, cz + 21)));
-    const type = distantStyles[Math.floor(R() * distantStyles.length)];
-    const form = R();
-    let width = form < 0.2 ? 18 + R() * 8 : 25 + R() * 13;
-    let depth = form < 0.2 ? 18 + R() * 8 : 25 + R() * 13;
-    const footprintW = width, footprintD = depth;
-    const tiers = form < 0.22 ? 1 : form < 0.66 ? 2 : 3;
-    let y = 0.42;
-    const tint = form < 0.3 ? 0x8994a8 : form < 0.66 ? 0x6e8195 : 0x9a8b83;
-    for (let t = 0; t < tiers; t++) {
-      const h = (form > 0.66 ? 54 : 30) + R() * 54;
-      const matrix = new THREE.Matrix4().compose(
-        _distantPos.set(cx, y + h / 2, cz), _distantQuat.identity(), _distantScale.set(width, h, depth)
-      );
-      type.matrices.push(matrix); type.colors.push(tint);
-      y += h;
-      width = Math.max(9, width - 3 - R() * 5);
-      depth = Math.max(9, depth - 3 - R() * 5);
-    }
-    let topY = y + 1;
-    if (R() < 0.26) {
-      const height = 7 + R() * 27;
-      distantSpireMatrices.push(new THREE.Matrix4().compose(_distantPos.set(cx, y + height / 2, cz), _distantQuat.identity(), _distantScale.set(Math.max(2.5, width * 0.2), height, Math.max(2.5, depth * 0.2))));
-      topY += height;
-    } else if (R() < 0.3) {
-      const radius = 4 + R() * 7;
-      distantDomeMatrices.push(new THREE.Matrix4().compose(_distantPos.set(cx, y + radius * 0.48, cz), _distantQuat.identity(), _distantScale.set(radius, radius, radius)));
-      topY += radius;
-    }
-    colliders.push(new THREE.Box3(new THREE.Vector3(cx - footprintW / 2 - 2, 0.42, cz - footprintD / 2 - 2), new THREE.Vector3(cx + footprintW / 2 + 2, topY, cz + footprintD / 2 + 2)));
+  function archBatch(name, geometry, material, castShadow, receiveShadow = true) {
+    const batch = { geometry, material, castShadow, receiveShadow, matrices: [] };
+    architecture.set(name, batch);
+  }
+  for (let i = 0; i < facadeMaterials.length; i++) {
+    archBatch('tower' + i, unitBox, facadeMaterials[i], true);
+    archBatch('towerFar' + i, unitBox, distantFacadeMaterials[i], true);
+  }
+  archBatch('sidewalk', unitBox, sidewalkMat, false);
+  archBatch('rib', unitBox, stoneRibMat, true);
+  archBatch('cornice', unitBox, trimMat, true);
+  archBatch('parapet', unitBox, copingMat, true);
+  archBatch('deck', unitBox, roofDeckMat, false);
+  archBatch('bronze', unitBox, goldAccentMat, false);
+  archBatch('portal', unitBox, darkPortalMat, false);
+  archBatch('lobby', unitBox, lobbyGlassMat, false);
+  archBatch('crownGlow', unitBox, crownGlowMat, false);
+  archBatch('spire', unitSpire, copperMat, true);
+
+  function archBox(kind, x, y, z, w, h, d) {
+    architecture.get(kind).matrices.push(new THREE.Matrix4().compose(
+      archPosition.set(x, y, z), archRotation, archScale.set(w, h, d)
+    ));
+  }
+  function solidBounds(cx, cz, w, d, y0, y1, noGrapple = false) {
+    const bounds = new THREE.Box3(
+      new THREE.Vector3(cx - w / 2, y0, cz - d / 2),
+      new THREE.Vector3(cx + w / 2, y1, cz + d / 2)
+    );
+    bounds.noGrapple = noGrapple;
+    colliders.push(bounds);
   }
 
-  function addDistantInstances() {
-    const sidewalkMesh = new THREE.InstancedMesh(distantUnit, sidewalkMat, distantSidewalks.length);
-    distantSidewalks.forEach((matrix, i) => sidewalkMesh.setMatrixAt(i, matrix));
-    sidewalkMesh.instanceMatrix.needsUpdate = true; sidewalkMesh.frustumCulled = false; scene.add(sidewalkMesh);
-    distantStyles.forEach(({ mat, matrices, colors }) => {
-      if (!matrices.length) return;
-      const mesh = new THREE.InstancedMesh(distantUnit, [mat, mat, roofDeckMat, roofDeckMat, mat, mat], matrices.length);
-      matrices.forEach((matrix, i) => { mesh.setMatrixAt(i, matrix); mesh.setColorAt(i, distantColor.setHex(colors[i])); });
-      mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      mesh.frustumCulled = false; scene.add(mesh);
-    });
-    const distantRoofMat = new THREE.MeshStandardMaterial({ color: 0x536e6b, roughness: 0.42, metalness: 0.52, envMap, envMapIntensity: 1.1 });
-    if (distantSpireMatrices.length) {
-      const spires = new THREE.InstancedMesh(new THREE.ConeGeometry(0.5, 1, 6), distantRoofMat, distantSpireMatrices.length);
-      distantSpireMatrices.forEach((matrix, i) => spires.setMatrixAt(i, matrix)); spires.instanceMatrix.needsUpdate = true; spires.frustumCulled = false; scene.add(spires);
+  function flushArchitecture() {
+    for (const batch of architecture.values()) {
+      if (!batch.matrices.length) continue;
+      const mesh = new THREE.InstancedMesh(batch.geometry, batch.material, batch.matrices.length);
+      batch.matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.frustumCulled = false;
+      mesh.castShadow = batch.castShadow;
+      mesh.receiveShadow = batch.receiveShadow;
+      scene.add(mesh);
     }
-    if (distantDomeMatrices.length) {
-      const domes = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), distantRoofMat, distantDomeMatrices.length);
-      distantDomeMatrices.forEach((matrix, i) => domes.setMatrixAt(i, matrix)); domes.instanceMatrix.needsUpdate = true; domes.frustumCulled = false; scene.add(domes);
+  }
+
+  function addPilasters(cx, cz, w, d, y0, h, detailed) {
+    for (const axis of ['x', 'z']) {
+      const length = axis === 'x' ? w : d;
+      const normalOffset = axis === 'x' ? d / 2 : w / 2;
+      const count = detailed ? Math.max(3, Math.min(7, Math.floor(length / 5) + 1)) : 2;
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < count; i++) {
+          const along = -length * 0.425 + i * length * 0.85 / (count - 1);
+          const x = axis === 'x' ? cx + along : cx + side * (normalOffset + 0.17);
+          const z = axis === 'x' ? cz + side * (normalOffset + 0.17) : cz + along;
+          const ribW = axis === 'x' ? 0.50 : 0.71;
+          const ribD = axis === 'x' ? 0.71 : 0.50;
+          archBox('rib', x, y0 + h / 2, z, ribW, h - 0.22, ribD);
+          if (detailed) {
+            archBox('cornice', x, y0 + 0.58, z, ribW + 0.25, 0.85, ribD + 0.25);
+            archBox('cornice', x, y0 + h - 0.50, z, ribW + 0.2, 0.68, ribD + 0.2);
+          }
+        }
+      }
+    }
+  }
+
+  function addParapets(cx, cz, w, d, roofY, detailed, top) {
+    const height = top && detailed ? 0.88 : 0.44;
+    const thickness = 0.47;
+    const centerY = roofY + height / 2;
+    const add = (x, z, pw, pd) => {
+      archBox('parapet', x, centerY, z, pw, height, pd);
+      if (detailed) archBox('cornice', x, roofY + height + 0.055, z, pw + 0.10, 0.11, pd + 0.1);
+      // The taller walkable top-floor parapets are solid. Lower setback
+      // coping is deliberately within the normal player step height.
+      if (top && detailed) solidBounds(x, z, pw, pd, roofY, roofY + height, true);
+    };
+    add(cx, cz - d / 2 + thickness / 2, w, thickness);
+    add(cx, cz + d / 2 - thickness / 2, w, thickness);
+    add(cx - w / 2 + thickness / 2, cz, thickness, d - thickness * 2);
+    add(cx + w / 2 - thickness / 2, cz, thickness, d - thickness * 2);
+  }
+
+  function addDecoTier(cx, cz, w, d, y0, h, style, detailed, top) {
+    archBox((detailed ? 'tower' : 'towerFar') + style, cx, y0 + h / 2, cz, w, h, d);
+    addPilasters(cx, cz, w, d, y0, h, detailed);
+    const topY = y0 + h;
+    archBox('cornice', cx, topY - 0.50, cz, w + 0.52, 0.48, d + 0.52);
+    archBox('deck', cx, topY + 0.11, cz, w - 0.15, 0.22, d - 0.15);
+    const roofY = topY + 0.22;
+    solidBounds(cx, cz, w, d, y0, roofY);
+    addParapets(cx, cz, w, d, roofY, detailed, top);
+    return roofY;
+  }
+
+  // A deep dark portal behind proud stone jambs and warm panes gives the
+  // effect of a recessed lobby without cutting an entire hole in the tower.
+  function addLobby(cx, cz, w, d, groundY, detailed) {
+    const faces = detailed ? ['north', 'south', 'east', 'west'] : ['north', 'south'];
+    for (const face of faces) {
+      const front = face === 'north' || face === 'south';
+      const sign = face === 'north' || face === 'east' ? 1 : -1;
+      const half = front ? d / 2 : w / 2;
+      function piece(kind, along, out, y, width, height, depth) {
+        const x = front ? cx + along : cx + sign * (half + out);
+        const z = front ? cz + sign * (half + out) : cz + along;
+        archBox(kind, x, groundY + y, z,
+          front ? width : depth, height, front ? depth : width);
+      }
+      piece('portal', 0, 0.09, 2.65, 5.8, 5.3, 0.18);
+      piece('lobby', -1.1, 0.21, 2.25, 1.78, 3.8, 0.16);
+      piece('lobby', 1.1, 0.21, 2.25, 1.78, 3.8, 0.16);
+      piece('bronze', 0, 0.31, 2.3, 0.18, 4.0, 0.18);
+      piece('lobby', 0, 0.21, 4.47, 4.15, 0.52, 0.16);
+      for (const side of [-1, 1]) {
+        piece('rib', side * 2.68, 0.42, 2.65, 0.66, 5.3, 0.86);
+        piece('bronze', side * 2.31, 0.54, 2.75, 0.11, 4.8, 0.13);
+      }
+      piece('cornice', 0, 0.58, 5.2, 6.05, 0.5, 1.12);
+      piece('crownGlow', 0, 0.88, 4.92, 4.55, 0.10, 0.13);
+      piece('cornice', 0, 0.53, 0.10, 5.4, 0.20, 0.9);
+    }
+  }
+
+  function addDecoTower(cx, cz, random, detailed) {
+    const type = random();
+    const tall = type > 0.69;
+    const low = type < 0.19;
+    const tierCount = tall ? 4 : 3;
+    const totalHeight = low ? 62 + random() * 46
+      : tall ? 222 + random() * 115 : 135 + random() * 87;
+    const shares = tierCount === 4 ? [0.36, 0.27, 0.21, 0.16] : [0.44, 0.33, 0.23];
+    let w = (tall ? 27 : 30) + random() * 6;
+    let d = (tall ? 25 : 28) + random() * 8;
+    const baseW = w, baseD = d;
+    const style = Math.floor(random() * decoMaterials.length);
+    const groundY = 0.42;
+    let y = groundY;
+
+    for (let tier = 0; tier < tierCount; tier++) {
+      const h = Math.round(totalHeight * shares[tier]);
+      const top = tier === tierCount - 1;
+      y = addDecoTier(cx, cz, w, d, y, h, style, detailed, top);
+      if (!top) {
+        // Stepped profile keeps an actual usable deck at every setback.
+        w = Math.max(8, w * (0.75 + random() * 0.08));
+        d = Math.max(8, d * (0.75 + random() * 0.08));
+      }
+    }
+
+    // Keep a few brownstone-style retail streets; tall towers have lit lobbies.
+    if (detailed && low) {
+      shopBlocks.push({ cx, cz, w: baseW, d: baseD, y0: groundY, h: totalHeight * shares[0] });
+      billboards.push({ cx, cz, w, d, topY: y });
+    } else {
+      addLobby(cx, cz, baseW, baseD, groundY, detailed);
+    }
+
+    // Capped rooftop lantern and a tapered spire mark the highest towers.
+    // Grounding bounds match the solid crown so rooftop landings stay valid.
+    if (tall) {
+      const crownW = w * 0.65, crownD = d * 0.65;
+      const crownH = 5.5 + random() * 4.5;
+      archBox((detailed ? 'tower' : 'towerFar') + style, cx, y + crownH / 2, cz, crownW, crownH, crownD);
+      solidBounds(cx, cz, crownW, crownD, y, y + crownH);
+      y += crownH;
+      archBox('crownGlow', cx, y + 0.25, cz, crownW + 0.22, 0.5, crownD + 0.22);
+      archBox('cornice', cx, y + 0.65, cz, crownW + 0.32, 0.3, crownD + 0.32);
+      const spireH = 15 + random() * 20, diameter = Math.min(crownW, crownD) * 0.52;
+      archBox('spire', cx, y + 0.8 + spireH / 2, cz, diameter, spireH, diameter);
+      solidBounds(cx, cz, diameter * 0.65, diameter * 0.65, y + 0.8, y + 0.8 + spireH);
+      inst(random() > 0.5 ? 'beacon' : 'beaconAlt', cx, y + spireH + 1.01, cz, 0.52, 0.52, 0.52);
+      if (detailed) roofPerches.push(new THREE.Vector3(cx, y + 0.8 + spireH, cz));
+      // HVAC and a water tank belong on the surrounding open setback,
+      // rather than in the center which is occupied by the crown.
+      if (detailed) {
+        const x = cx + w * 0.38, z = cz - d * 0.22;
+        inst('box', x, y - crownH + 0.5, z, 1.2, 1, 1.45);
+        inst('vent', x, y - crownH + 1.03, z, 0.85, 0.06, 1.0);
+      }
+      if (w > 11 && d > 11 && random() > 0.60) {
+        addWaterTower(cx - w * 0.35, cz + d * 0.35, y - crownH, 0.72);
+      }
+    } else if (detailed || random() > 0.48) {
+      decorateRoof(cx, cz, w, d, y, true);
+    }
+
+    if (detailed && !tall) {
+      // Leave the center clear for traversal; the small perch sits near an edge.
+      addRooftopGargoyle(cx, cz + d * 0.33, y);
     }
   }
 
@@ -585,28 +860,36 @@ export function buildGothamCity(scene) {
     const geo = new THREE.BoxGeometry(w, h, d);
     const facade = mat.userData && mat.userData.facade;
     if (facade) scaleFacadeUV(geo, w, d, h);
-    const material = lite && facade ? [mat, mat, roofDeckMat, roofDeckMat, mat, mat] : mat;   // dark roof, not a window texture
+    const material = facade ? [mat, mat, roofDeckMat, roofDeckMat, mat, mat] : mat;   // dark roof, not a window texture
     const mesh = new THREE.Mesh(geo, material);
     mesh.position.set(cx, y0 + h / 2, cz);
+    mesh.castShadow = facade;
+    mesh.receiveShadow = true;
     scene.add(mesh);
 
     let topY = y0 + h;
 
-    if (addRoofCap && !lite) {
+    if (addRoofCap) {
       // Cornice collar sits strictly below topY so it never shares the top face
       const collarH = 0.55;
       const collar = new THREE.Mesh(new THREE.BoxGeometry(w + 0.65, collarH, d + 0.65), trimMat);
       collar.position.set(cx, topY - collarH / 2 - 0.05, cz);
+      collar.castShadow = true; collar.receiveShadow = true;
       scene.add(collar);
 
       // Dedicated solid roof deck slab sitting cleanly ON TOP of the tower
       const deckH = 0.22;
       const deck = new THREE.Mesh(new THREE.BoxGeometry(w - 0.15, deckH, d - 0.15), roofDeckMat);
       deck.position.set(cx, topY + deckH / 2, cz);
+      deck.receiveShadow = true;
       scene.add(deck);
 
       topY += deckH;
-      decorateRoof(cx, cz, w, d, topY, isTop);
+      if (facade) {
+        addPilasters(cx, cz, w, d, y0, h, true);
+        addParapets(cx, cz, w, d, topY, true, isTop);
+      }
+      if (isTop) decorateRoof(cx, cz, w, d, topY, true);
     }
 
     colliders.push(
@@ -673,22 +956,15 @@ export function buildGothamCity(scene) {
 
   function addWayneTower(cx, cz) {
     addSolidBox(cx, cz, 42, 42, 0, 0.42, sidewalkMat, false);
-    const tiers = [[34, 42], [29, 55], [24, 62], [19, 48], [13, 32]];
+    const tiers = [[34, 54], [27, 65], [20, 67], [13, 54]];
     let y = 0.42;
     tiers.forEach(([width, height], i) => {
-      if (i === 0) shopBlocks.push({ cx, cz, w: width, d: width, y0: y, h: height });
-      y = addSolidBox(cx, cz, width, width, y, height, glassTowerMat, true, i === tiers.length - 1);
-      if (i < tiers.length - 1) {
-        const finMat = new THREE.MeshStandardMaterial({ color: 0x101e31, roughness: 0.22, metalness: 0.8, envMap, envMapIntensity: 1.6, emissive: 0x063750, emissiveIntensity: 0.28 });
-        for (const s of [-1, 1]) {
-          const fin = new THREE.Mesh(new THREE.BoxGeometry(0.42, height, 0.5), finMat);
-          fin.position.set(cx + s * (width / 2 + 0.08), y - height / 2, cz + width * 0.18); scene.add(fin);
-        }
-      }
+      if (i === 0) addLobby(cx, cz, width, width, y, true);
+      y = addSolidBox(cx, cz, width, width, y, height, charcoalTowerMat, true, i === tiers.length - 1);
     });
     const spireMat = new THREE.MeshStandardMaterial({ color: 0x8998aa, roughness: 0.23, metalness: 0.82, envMap, envMapIntensity: 1.8 });
     const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.45, 28, 8), spireMat); mast.position.set(cx, y + 14, cz); scene.add(mast);
-    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff334d })); beacon.position.set(cx, y + 28.4, cz); scene.add(beacon);
+    inst('beaconAlt', cx, y + 28.4, cz, 1.0, 1.0, 1.0);
     roofPerches.push(new THREE.Vector3(cx, y + 5, cz));
   }
 
@@ -834,145 +1110,54 @@ export function buildGothamCity(scene) {
 
   // Central Wayne / Gotham Clock Tower (Tall landmark)
   let ctY = addSolidBox(0, 0, 28, 28, 0, 75, gothicStoneMat, true);
-  ctY = addSolidBox(0, 0, 22, 22, ctY, 62, glassTowerMat, true);
+  ctY = addSolidBox(0, 0, 22, 22, ctY, 62, charcoalTowerMat, true);
   ctY = addSolidBox(0, 0, 15, 15, ctY, 48, gothicStoneMat, true, true);
-  addRooftopGargoyle(0, 8, ctY);
+  addRooftopGargoyle(0, 6.0, ctY);
+  addLobby(0, 0, 28, 28, 0, true);
 
   // A wide Gotham: a detailed core (-5..5) and a simpler outer ring.
-  const shopBlocks = [{ cx: 0, cz: 0, w: 28, d: 28, y0: 0, h: 75 }];   // ground floors that get shops and signs
+  const shopBlocks = []; // lower retail blocks keep their shopfronts
   const billboards = [];
-  function buildBlock(gx, gz, R) {
-    const cx = gx * blockSpacing;
-    const cz = gz * blockSpacing;
-    if (lite) { addDistantBlock(gx, gz, R); return; }
+  function buildBlock(gx, gz, random, detailed) {
+    const cx = gx * blockSpacing, cz = gz * blockSpacing;
+    archBox('sidewalk', cx, 0.21, cz, 42, 0.42, 42);
+    solidBounds(cx, cz, 42, 42, 0, 0.42, true);
 
-    // Raised sidewalk apron around every building block, with joints and a curb at the road edge.
-    let currentY = addSolidBox(cx, cz, 42, 42, 0, 0.42, sidewalkMat, false);
-    const jointY = currentY + 0.008;
-    for (let p = -19.5; p <= 19.5; p += 3.25) {
-      _sidewalkPos.set(cx + p, jointY, cz); _sidewalkQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0);
-      sidewalkJointInstances.push(new THREE.Matrix4().compose(_sidewalkPos.clone(), _sidewalkQuat.clone(), _sidewalkScale));
-      _sidewalkPos.set(cx, jointY, cz + p); _sidewalkQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
-      sidewalkJointInstances.push(new THREE.Matrix4().compose(_sidewalkPos.clone(), _sidewalkQuat.clone(), _sidewalkScale));
-    }
-    const curbH = 0.12;
-    [
-      [42, curbH, 0.22, cx, currentY + curbH / 2, cz - 20.9],
-      [42, curbH, 0.22, cx, currentY + curbH / 2, cz + 20.9],
-      [0.22, curbH, 42, cx - 20.9, currentY + curbH / 2, cz],
-      [0.22, curbH, 42, cx + 20.9, currentY + curbH / 2, cz]
-    ].forEach(([w, h, d, x, y, z]) => curbInstances.push({ w, h, d, x, y, z }));
-
-    // Height archetypes: 0 = low brownstone block, 1 = mid-rise, 2 = supertall skyscraper
-    const archetypeRoll = R();
-    const isGlass = R() > 0.38;
-    const buildingMat = isGlass ? glassTowerMat : stoneVariants[Math.floor(rand2() * 3)];
-    // Distinct skyline families: deco, neo-gothic, industrial, brownstone, and glass.
-    const facadeFamily = archetypeRoll < 0.2 ? 0 : archetypeRoll < 0.42 ? 1 : archetypeRoll < 0.62 ? 2 : archetypeRoll < 0.8 ? 3 : 4;
-
-    let tiers;
-    let baseMinH;
-    let baseRangeH;
-    if (archetypeRoll < 0.28) {
-      // Low-rise block: one or two tiers of 21 m - 42 m
-      tiers = 1 + Math.floor(R() * 2);
-      baseMinH = 21;
-      baseRangeH = 21;
-    } else if (archetypeRoll < 0.72) {
-      // Mid-rise tower: two or three tiers of 33 m - 69 m (about 65 m - 205 m)
-      tiers = 2 + Math.floor(R() * 2);
-      baseMinH = 33;
-      baseRangeH = 36;
-    } else {
-      // Supertall skyscraper: three or four tiers of 45 m - 93 m (about 135 m - 370 m)
-      tiers = 3 + Math.floor(R() * 2);
-      baseMinH = 45;
-      baseRangeH = 48;
-    }
-
-    let width = 24 + Math.floor(R() * 12);
-    if (archetypeRoll < 0.28) width = 28 + Math.floor(R() * 13);
-    else if (archetypeRoll > 0.72) width = 17 + Math.floor(R() * 17);
-    const baseWidth = width;
-    let depth = Math.min(39, R() < 0.38 ? width * (0.68 + R() * 0.5) : 23 + Math.floor(R() * 18));
-    const baseDepth = depth;
-
-    for (let t = 0; t < tiers; t++) {
-      const tierH = baseMinH + R() * baseRangeH;
-      if (!lite && t === 0) shopBlocks.push({ cx, cz, w: width, d: depth, y0: currentY, h: tierH });
-      currentY = addSolidBox(cx, cz, width, depth, currentY, tierH, buildingMat, true);
-      const trimMat = facadeFamily === 0 ? goldAccentMat : facadeFamily === 1 ? gothicStoneMat : facadeFamily === 2 ? roofDeckMat : copperMat;
-      // Family-specific vertical ribs, heavy mechanical bands, or deco setback crown details.
-      if (facadeFamily === 0 || facadeFamily === 1) {
-        const ribCount = facadeFamily === 0 ? 6 : 4;
-        for (let rib = 0; rib < ribCount; rib++) {
-          const x = cx - width * 0.42 + rib * width * 0.84 / (ribCount - 1);
-          const fin = new THREE.Mesh(new THREE.BoxGeometry(0.42, tierH, 0.58), trimMat); fin.position.set(x, currentY - tierH / 2, cz + depth / 2 + 0.13); scene.add(fin);
-        }
-      } else if (facadeFamily === 2) {
-        for (let band = 0; band < 3; band++) { const ledge = new THREE.Mesh(new THREE.BoxGeometry(width + 0.55, 0.32, depth + 0.55), trimMat); ledge.position.set(cx, currentY - tierH + (band + 1) * tierH / 4, cz); scene.add(ledge); }
+    if (detailed) {
+      const jointY = 0.428;
+      for (let p = -19.5; p <= 19.5; p += 3.25) {
+        _sidewalkPos.set(cx + p, jointY, cz);
+        _sidewalkQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0);
+        sidewalkJointInstances.push(new THREE.Matrix4().compose(_sidewalkPos, _sidewalkQuat, _sidewalkScale));
+        _sidewalkPos.set(cx, jointY, cz + p);
+        _sidewalkQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+        sidewalkJointInstances.push(new THREE.Matrix4().compose(_sidewalkPos, _sidewalkQuat, _sidewalkScale));
       }
-      width = Math.max(9, width - (facadeFamily === 0 ? 7 : 4 + Math.floor(R() * 3)));
-      depth = Math.max(9, depth - (facadeFamily === 0 ? 7 : 4 + Math.floor(R() * 3)));
+      [
+        [42, 0.22, cx, cz - 20.9], [42, 0.22, cx, cz + 20.9],
+        [0.22, 42, cx - 20.9, cz], [0.22, 42, cx + 20.9, cz]
+      ].forEach(([w, d, x, z]) => curbInstances.push({ w, h: 0.12, d, x, y: 0.48, z }));
     }
-
-    if (!lite && archetypeRoll < 0.28) billboards.push({ cx, cz, w: width, d: depth, topY: currentY });
-
-    // Penthouse / spire crown
-    const crownY = addSolidBox(
-      cx,
-      cz,
-      Math.max(5.5, width - 2.5),
-      Math.max(5.5, depth - 2.5),
-      currentY,
-      2.6 + R() * 3.5,
-      copperMat,
-      true,
-      true
-    );
-    if (!lite) addRooftopGargoyle(cx, cz + Math.max(2.6, depth * 0.34), crownY);
-    if (!lite) {
-      const silhouette = R();
-      if (silhouette < 0.22 && archetypeRoll > 0.28) {
-        const spireH = 10 + R() * 26;
-        const spireMat = isGlass ? goldAccentMat : copperMat;
-        const spire = new THREE.Mesh(new THREE.ConeGeometry(Math.max(1.2, width * 0.15), spireH, silhouette < 0.1 ? 4 : 8), spireMat);
-        spire.position.set(cx, crownY + spireH / 2, cz); scene.add(spire);
-        colliders.push(new THREE.Box3(new THREE.Vector3(cx - 2, crownY, cz - 2), new THREE.Vector3(cx + 2, crownY + spireH, cz + 2)));
-        roofPerches.push(new THREE.Vector3(cx, crownY + spireH, cz));
-      } else if (silhouette < 0.48 && archetypeRoll < 0.3) {
-        const turretGeo = new THREE.CylinderGeometry(1.1, 1.5, 9, 10);
-        const capGeo = new THREE.ConeGeometry(1.8, 4.5, 8);
-        for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-          const x = cx + sx * Math.max(4, baseWidth * 0.4), z = cz + sz * Math.max(4, baseDepth * 0.4);
-          const turret = new THREE.Mesh(turretGeo, buildingMat); turret.position.set(x, currentY + 4.5, z); scene.add(turret);
-          const cap = new THREE.Mesh(capGeo, copperMat); cap.position.set(x, currentY + 11.25, z); scene.add(cap);
-        }
-      } else if (silhouette > 0.84) {
-        const dome = new THREE.Mesh(new THREE.SphereGeometry(Math.max(3, width * 0.24), 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), copperMat);
-        dome.position.set(cx, crownY + 2.5, cz); scene.add(dome);
-      }
-    }
+    addDecoTower(cx, cz, random, detailed);
   }
 
+  // Preserve the special downtown landmarks, park, and existing street grid.
   for (let gx = -5; gx <= 5; gx++) {
     for (let gz = -5; gz <= 5; gz++) {
       if (gx === 0 && gz === 0) continue;
       if (gx === 0 && gz === -1) { addJusticeHall(0, -blockSpacing); continue; }
       if (gx === 1 && gz === 0) { addWayneTower(blockSpacing, 0); continue; }
       if (gx >= 3 && gx <= 4 && gz >= 3 && gz <= 4) continue;
-      buildBlock(gx, gz, rand);                                  // the original core keeps its layout
+      buildBlock(gx, gz, rand, true);
     }
   }
-  lite = true;
-  const rand3 = createSeededRandom(555);
+  const distantRandom = createSeededRandom(555);
   for (let gx = -outerGridRadius; gx <= outerGridRadius; gx++) {
     for (let gz = -outerGridRadius; gz <= outerGridRadius; gz++) {
-      if (Math.max(Math.abs(gx), Math.abs(gz)) > 5) buildBlock(gx, gz, rand3);
+      if (Math.max(Math.abs(gx), Math.abs(gz)) > 5) buildBlock(gx, gz, distantRandom, false);
     }
   }
-  lite = false;
-  addDistantInstances();
+  flushArchitecture();
   addRobinsonPark(blockSpacing * 3.5, blockSpacing * 3.5);
   addCreatorBalloon();
 
@@ -989,6 +1174,7 @@ export function buildGothamCity(scene) {
   });
   curbMesh.instanceMatrix.needsUpdate = true;
   curbMesh.frustumCulled = false;
+  curbMesh.receiveShadow = true;
   scene.add(curbMesh);
 
   // Rain-dark asphalt with fine aggregate and irregular reflective puddle streaks.
@@ -1041,5 +1227,5 @@ export function buildGothamCity(scene) {
   // Traffic (moving cars on every street) comes from streetLife.js
   const cars = street.cars;
 
-  return { colliders, roofPerches, patrols, cars, updatePedestrians: street.updatePedestrians, updateTraffic: street.updateTraffic, updateHarbor, islandHalf, waterLevel, spawnY: ctY + 2 };
+  return { colliders, roofPerches, patrols, cars, updatePedestrians: street.updatePedestrians, updateTraffic: street.updateTraffic, updateHarbor, updateLighting, islandHalf, waterLevel, spawnY: ctY + 2 };
 }
