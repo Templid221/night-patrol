@@ -1,15 +1,17 @@
-import {createDispatch} from './dispatch.js';
+import {createDispatch} from './dispatch.js?v=29';
 
 export function createCrimeSystem(world) {
-  const {scene,nearby,camera,driving,ranRed,stations,blockSpacing:step}=world;
+  const {scene,nearby,camera,driving,ranRed,stations,blockSpacing:step,civilians,hitCivilian,airPatrol}=world;
   const dispatch=createDispatch(world);
   const panel=document.getElementById('dispatch');
   const title=document.getElementById('assignment');
   const stats=document.getElementById('crimeStats');
   const alert=document.getElementById('pursuit');
   const marker=document.getElementById('waypoint');
+  const challenge=document.getElementById('crimeChallenge');
+  const healthLabel=document.getElementById('jokerHealth');
   const store='night-patrol.stats.1';
-  const scores={stopped:0,arrests:0,committed:0,chaos:0};
+  const scores={stopped:0,arrests:0,committed:0,chaos:0,civilianDeaths:0};
   try {
     const saved=JSON.parse(localStorage.getItem(store));
     for(const k in scores) if(Number.isSafeInteger(saved?.[k])) scores[k]=saved[k];
@@ -43,7 +45,11 @@ export function createCrimeSystem(world) {
       part(root,coat,s*0.39,1.24,0.14,0.17,0.64,0.18).rotation.x=-0.52;
       legs.push(part(root,0x171824,s*0.17,0.42,0,0.24,0.84,0.3));
     }
-    return {root,down:0,police,legs,stride:0,corner:new THREE.Vector3(),nextHit:0};
+    if(police){
+      part(root,0x22282e,0.35,1.22,0.5,0.16,0.13,0.49);
+      part(root,0x15191d,0.35,1.11,0.32,0.12,0.21,0.13);
+    }
+    return {root,down:0,health:2,stagger:0,police,legs,stride:0,corner:new THREE.Vector3(),nextHit:0,nextShot:0};
   }
   const gang=Array.from({length:4},()=>actor(false));
   const officers=dispatch.cops.map(()=>actor(true));
@@ -52,8 +58,54 @@ export function createCrimeSystem(world) {
   const ring=part(beacon,0xffbd48,0,0.1,0,1,1,1,new THREE.TorusGeometry(3,0.09,5,36),true);
   ring.rotation.x=Math.PI/2;
   for(const s of [-1,1]) part(beacon,0xffbd48,s*0.4,4,0,1.15,0.16,0.16,cube,true).rotation.z=s*0.65;
-  part(target,0x313741,0,0.87,0,1.6,1.74,1);
-  part(target,0xa8fb7e,0,1.13,0.52,1.1,0.5,0.05,cube,true);
+  const objectives=new Map();
+  function objectiveShape(name,build){
+    const root=new THREE.Group();root.visible=false;target.add(root);build(root);objectives.set(name,root);
+  }
+  objectiveShape('vault',r=>{
+    part(r,0x303a44,0,0.85,0,1.65,1.7,1.25);
+    part(r,0x53616c,0,0.85,0.65,1.35,1.35,0.15);
+    part(r,0xd6b878,0,0.85,0.75,0.54,0.54,0.07,new THREE.CylinderGeometry(0.5,0.5,1,12)).rotation.x=Math.PI/2;
+    part(r,0x151b24,0.48,0.85,0.78,0.12,0.47,0.08);
+  });
+  objectiveShape('grid',r=>{
+    part(r,0x4a5058,0,1,0,1.25,2,0.85);
+    part(r,0x9ef681,0,1.35,0.45,0.89,0.37,0.06,cube,true);
+    for(let i=0;i<4;i++)part(r,0xffb32f,-0.44+i*0.29,0.72,0.45,0.10,0.32,0.05,cube,true);
+    part(r,0x24303d,0,2.23,0,0.1,0.45,0.1);
+  });
+  objectiveShape('cargo',r=>{
+    for(const x of [-0.7,0.7]){
+      part(r,0x665238,x,0.55,0,1.25,1.1,1.05);
+      for(const y of [0.17,0.93])part(r,0x9b794e,x,y,0.54,1.22,0.11,0.06);
+      part(r,0x323e49,x,0.6,0.56,0.23,0.20,0.09);
+    }
+    part(r,0x9cbbbd,0,1.25,0,0.85,0.35,0.58);
+  });
+  objectiveShape('barrier',r=>{
+    part(r,0x59616d,0,0.7,0,2.6,1.05,0.72);
+    for(let i=0;i<6;i++)part(r,i%2?0x171e25:0xffb74b,-1.05+i*0.42,0.82,0.38,0.37,0.26,0.06);
+    for(const x of [-0.96,0.96])part(r,0xcc3026,x,1.34,0,0.2,0.19,0.22,cube,true);
+  });
+  objectiveShape('charge',r=>{
+    part(r,0x222735,0,0.35,0,0.95,0.65,0.8);
+    for(let i=0;i<3;i++)part(r,0xa43e26,-0.27+i*0.27,0.75,0,0.24,0.48,0.24,new THREE.CylinderGeometry(0.5,0.5,1,8));
+    part(r,0xff462e,0,0.51,0.42,0.45,0.16,0.05,cube,true);
+  });
+  objectiveShape('evidence',r=>{
+    part(r,0x293742,0,0.4,0,1.15,0.65,0.83);
+    part(r,0xd8b76d,0,0.79,0,0.56,0.12,0.12);
+    part(r,0x98c2ca,0,0.45,0.43,0.59,0.23,0.06);
+  });
+  const hostage=actor(false);
+  hostage.root.visible=false;
+  const shotMaterial=new THREE.LineBasicMaterial({color:0xffcf73,transparent:true,opacity:0.88});
+  const tracers=officers.map(()=>{
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.BufferAttribute(new Float32Array(6),3));
+    const line=new THREE.Line(geometry,shotMaterial);line.visible=false;line.frustumCulled=false;scene.add(line);
+    return {line,life:0};
+  });
   for(let i=0;i<10;i++) {
     part(blaze,i%2?0xff5b0c:0xffca22,Math.sin(i)*1.5,1.2,Math.cos(i)*1.5,0.7,1.6,0.7,ball,true);
     part(burst,0xffcf6d,Math.cos(i*2),0.35*Math.sin(i),Math.sin(i*2),0.08,0.08,0.08,ball,true);
@@ -78,17 +130,35 @@ export function createCrimeSystem(world) {
     return true;
   }
   let role, joker, time=0, sequence=0, mission=null, next=0;
-  let wanted=0, pending=0, pendingChaos=0, escape=0, caught=0, blind=0;
+  let wanted=0, pending=0, pendingQuota=0, pendingChaos=0, escape=0, caught=0, blind=0;
+  let round=1,roundProgress=0,roundQuota=3,roundRemaining=360,failed=null;
+  let wounds=0,hitGrace=0,violentHeat=0,airTracking=false,opportunisticCredited=false;
+  const detentionTime=3;
   let message='', notice=0, violation=0, cooldown=0, swing=0, shot=null, flash=0, fumes=0;
   let fireTime=0, spray=0, previousCar=null;
   const lastSeen=new THREE.Vector3();
   const previous=new THREE.Vector3(), player=new THREE.Vector3();
   function say(text) { message=text;notice=2.8; }
-  function raise(reason) {
+  function raise(reason,minimum=0) {
     if(!wanted) lastSeen.copy(player);
-    wanted=Math.min(5,wanted+1);
+    wanted=Math.min(5,Math.max(minimum,wanted+1));
     escape=0;
     say(reason);
+  }
+  function fail(reason,kind='quota') {
+    failed={reason,kind,role,round,progress:roundProgress,quota:roundQuota};
+    dispatch.mute();
+    panel.hidden=marker.hidden=true;
+  }
+  function creditIncident(count=1) {
+    roundProgress+=count;
+    if(roundProgress>=roundQuota){
+      round++;
+      roundProgress=0;
+      roundQuota=Math.min(5,3+Math.floor((round-1)/2));
+      roundRemaining=Math.max(240,360-(round-1)*20);
+      say('Quota met · next round begins');
+    }
   }
   function ignite(pos) {
     blaze.visible=true;
@@ -96,71 +166,136 @@ export function createCrimeSystem(world) {
     fireTime=0;
     spray=0;
   }
-  function start() {
-    const types=joker?['Vault heist','Grid sabotage']:['Robbery','Gang holdout','Building fire'];
-    const type=types[sequence%types.length];
-    const anchor=stations[sequence%stations.length];
-    const pos=new THREE.Vector3(anchor.x+10,0.45,anchor.z+17);
-    if(sequence>0 || player.distanceTo(pos)>600) {
-      // Pick a nearby sidewalk, including on the mainland.
-      for(let i=0;i<12;i++) {
-        const angle=sequence*2.4+i;
-        const x=Math.round(player.x/step+4*Math.sin(angle))*step;
-        const z=Math.round(player.z/step+4*Math.cos(angle))*step;
-        const r=Math.max(Math.abs(x),Math.abs(z))/step;
-        if(r>world.coast || (r>world.outerGridRadius && r<world.inland) || (x>=174&&x<=232&&z>=174&&z<=232)) continue;
-        pos.set(x+9,0.45,z+19);
-        break;
-      }
+  const areaNames=['East End','South Docks','West Coventry','Bristol Heights'];
+  const areaSites=[
+    {x:1392,z:116},{x:116,z:1334},{x:-1392,z:-116},{x:-116,z:-1392}
+  ];
+  const batTypes=[
+    {type:'Store robbery',prop:'evidence',count:3,hp:2},
+    {type:'Cargo raid',prop:'cargo',count:4,hp:2},
+    {type:'Bridge sabotage',prop:'charge',count:3,hp:2},
+    {type:'Hostage rescue',prop:'barrier',count:4,hp:3,hostage:true},
+    {type:'Building fire',fire:true},
+    {type:'Gang blockade',prop:'barrier',count:4,hp:3},
+    {type:'Evidence theft',prop:'evidence',count:3,hp:2},
+    {type:'Bridge ambush',prop:'charge',count:3,hp:3},
+    {type:'Electrical fire',fire:true}
+  ];
+  const jokerTypes=[
+    {type:'Vault heist',prop:'vault',hp:3},
+    {type:'Harbor cargo theft',prop:'cargo',hp:2},
+    {type:'Bridge charge',prop:'charge',hp:3,fire:true},
+    {type:'Grid sabotage',prop:'grid',hp:3,fire:true},
+    {type:'Evidence heist',prop:'evidence',hp:2},
+    {type:'Traffic control sabotage',prop:'grid',hp:3},
+    {type:'Armored cash raid',prop:'vault',hp:3},
+    {type:'Bridge blockade',prop:'barrier',hp:3},
+    {type:'Supply depot arson',prop:'cargo',hp:3,fire:true}
+  ];
+  function siteFor(index,bridgeMission){
+    if(index===0){
+      const station=stations[0];
+      return {pos:new THREE.Vector3(station.x+10,0.45,station.z+17),region:'Old Gotham'};
     }
+    if(bridgeMission){
+      const b=world.bridgeRoutes[(Math.floor(index/9)+(index%9===2?6:4))%world.bridgeRoutes.length];
+      const along=b.start+0.5*(b.end-b.start);
+      const longitudinal=b.sign*(b.islandHalf+along);
+      const lateral=b.offset+(b.roadWidth/2+1.25);
+      return {pos:new THREE.Vector3(b.axis==='x'?longitudinal:lateral,b.roadHeight(along)+b.sidewalkHeight,b.axis==='z'?longitudinal:lateral),region:b.name,bridge:b};
+    }
+    const district=Math.floor((index-1)/2)%areaSites.length;
+    const anchor=areaSites[district];
+    const offset=index%2===0?step:0;
+    return {pos:new THREE.Vector3(anchor.x+9+offset,0.45,anchor.z+20),region:areaNames[district]};
+  }
+  function start() {
+    const table=joker?jokerTypes:batTypes;
+    const definition=table[sequence%table.length];
+    const bridgeMission=definition.type.includes('Bridge');
+    const {pos,region,bridge}=siteFor(sequence,bridgeMission);
     sequence++;
-    mission={type,pos};
-    beacon.visible=true;
-    beacon.position.copy(pos);
-    if(joker) {
-      target.position.copy(pos);
-      target.visible=true;
-    } else if(type==='Building fire') ignite(pos);
-    else gang.forEach((a,i)=>{
-      a.root.visible=i<(type==='Robbery'?2:4);
-      a.root.rotation.set(0,0,0);
-      a.down=0;
-      a.root.position.copy(pos);
-      a.root.position.x+=(i-1)*2.2;
-    });
+    const {type,prop,count=0,hp=2,fire=false}=definition;
+    mission={type,pos,region,remaining:bridge||player.distanceTo(pos)>700?135:95,health:hp,maxHealth:hp,fire,bridge,prop};
+    beacon.visible=true;beacon.position.copy(pos);
+    target.position.copy(pos);
+    for(const [name,obj] of objectives)obj.visible=name===prop;
+    target.visible=Boolean(prop);target.scale.setScalar(1);
+    if(bridge)target.rotation.y=bridge.axis==='x'?Math.PI/2:0;
+    else target.rotation.y=0;
+    if(!joker){
+      if(fire)ignite(pos);
+      else gang.forEach((a,i)=>{
+        a.root.visible=i<count;
+        a.root.rotation.set(0,0,0);
+        a.down=0;a.health=hp;a.stagger=0;a.blocker=null;
+        a.root.position.copy(pos);
+        const offset=(i-(count-1)/2)*2.2;
+        if(bridge){
+          if(bridge.axis==='x')a.root.position.x+=offset;
+          else a.root.position.z+=offset;
+        }else a.root.position.x+=offset;
+      });
+      hostage.root.visible=Boolean(definition.hostage);
+      if(definition.hostage){hostage.root.position.copy(pos);hostage.root.position.z+=2;hostage.root.rotation.x=-0.25;}
+    }
   }
   function complete() {
     if(joker) {
       pending++;
+      pendingQuota++;
       raise('Crime committed · evade police');
     } else {
       scores.stopped++;
       save();
       say('Incident resolved');
+      creditIncident();
     }
     mission=null;
-    beacon.visible=target.visible=false;
-    next=9;
+    beacon.visible=target.visible=hostage.root.visible=false;
+    next=5;
   }
-  function impact(pos,radius,explosive=false) {
+  function abandonMission(){
+    if(!mission)return;
+    if(!joker && mission.fire)blaze.visible=false;
+    mission=null;beacon.visible=target.visible=hostage.root.visible=false;
+    if(!joker)for(const a of gang)a.root.visible=false;
+    next=5;
+    say('Objective expired');
+  }
+  function impact(pos,radius,explosive=false,onlyActor=null) {
     burst.position.copy(pos);
     burst.position.y+=0.6;
     flash=0.33;
     if(explosive) {
       gas.position.copy(pos);
       fumes=2.4;
-      blind=3;
+      blind=2;
     }
     if(joker && mission && pos.distanceTo(mission.pos)<=radius && clear(pos,mission.pos)) {
-      if(explosive || mission.type==='Grid sabotage') ignite(mission.pos);
-      complete();
+      if(!wanted)raise('Alarm triggered · police dispatched');
+      mission.health--;
+      target.scale.setScalar(0.9+0.035*mission.health);
+      if(mission.health<=0){
+        if(explosive || mission.fire)ignite(mission.pos);
+        complete();
+      }else say('Target damaged · '+mission.health+' more hits');
     } else if(joker && explosive && pos.y<3 && !blaze.visible) {
       ignite(pos);
       pending++;
+      if(!opportunisticCredited){pendingQuota++;opportunisticCredited=true;}
       raise('Arson reported');
     }
     for(const a of actors) {
-      if(!a.root.visible || a.down || a.police!==joker || a.root.position.distanceTo(pos)>radius || !clear(pos,a.root.position)) continue;
+      if((onlyActor&&a!==onlyActor) || !a.root.visible || a.down || a.police!==joker || a.root.position.distanceTo(pos)>radius || !clear(pos,a.root.position)) continue;
+      if(a.stagger>0)continue;
+      a.health--;
+      a.stagger=0.22;
+      if(a.health>0){
+        a.root.rotation.x=-0.14;
+        say(a.police?'Officer staggered':'Suspect staggered');
+        continue;
+      }
       a.down=1;
       if(joker) {
         pendingChaos++;
@@ -171,14 +306,41 @@ export function createCrimeSystem(world) {
         save();
       }
     }
-    if(!joker && mission && !blaze.visible && !gang.some(a=>a.root.visible&&!a.down)) complete();
+    if(!joker && mission && !mission.fire && !gang.some(a=>a.root.visible&&!a.down)) complete();
   }
   function attack(ranged) {
-    if(cooldown>0 || driving.car || !role) return;
-    cooldown=ranged?0.68:0.38;
+    if(cooldown>0 || driving.car || !role || failed) return;
+    cooldown=ranged?0.9:0.48;
     swing=0.34;
     bar.visible=joker && !ranged;
-    if(!ranged) { impact(player,4.6);return; }
+    if(!ranged) {
+      const facing=world.heading();
+      const forward=new THREE.Vector3(Math.sin(facing),0,Math.cos(facing));
+      let selected=null,best=3.3;
+      function consider(position,actor,sample){
+        const d=position.distanceTo(player);
+        if(d>best || Math.abs(position.y-player.y)>2)return;
+        const direction=position.clone().sub(player);direction.y=0;
+        if(direction.lengthSq()>0.1 && direction.normalize().dot(forward)<0.18)return;
+        if(!clear(player.clone().add(new THREE.Vector3(0,0.7,0)),position.clone().add(new THREE.Vector3(0,0.7,0))))return;
+        selected={position,actor,sample};best=d;
+      }
+      for(const a of actors)if(a.root.visible&&!a.down&&a.police===joker)consider(a.root.position,a,null);
+      if(joker&&mission)consider(mission.pos,null,null);
+      if(joker)for(const sample of civilians)consider(sample.position,null,sample);
+      if(!selected)return;
+      if(selected.sample){
+        const result=hitCivilian(selected.sample);
+        burst.position.copy(selected.position);burst.position.y+=0.8;flash=0.33;
+        violentHeat=25;
+        if(result==='fatal'){
+          scores.civilianDeaths++;save();pending++;pendingChaos++;
+          if(!opportunisticCredited){pendingQuota++;opportunisticCredited=true;}
+          raise('Civilian killed · all units respond',5);
+        }else raise('Civilian assault · police dispatched',4);
+      }else impact(selected.position,1.2,false,selected.actor);
+      return;
+    }
     if(shot) shot.mesh.visible=false;
     const mesh=joker?canister:boomerang;
     const start=world.hand().clone();
@@ -211,16 +373,21 @@ export function createCrimeSystem(world) {
     if(blocked || contact || p.y<0.55 || shot.life<=0 || (joker && mission && mission.pos.distanceTo(p)<2)) {
       mesh.visible=false;
       shot=null;
-      impact(p,joker?8:2.8,joker);
+      impact(p,joker?5.5:2.4,joker);
     }
   }
   function reset(newRole) {
     role=newRole;
     joker=role==='joker';
-    wanted=pending=pendingChaos=escape=caught=sequence=next=blind=cooldown=swing=fumes=flash=notice=0;
+    wanted=pending=pendingQuota=pendingChaos=escape=caught=sequence=next=blind=cooldown=swing=fumes=flash=notice=0;
+    round=1;roundProgress=0;roundQuota=3;roundRemaining=360;failed=null;
+    wounds=hitGrace=violentHeat=0;airTracking=false;opportunisticCredited=false;hostage.root.visible=false;
+    for(const t of tracers){t.life=0;t.line.visible=false;}
+    time=violation=fireTime=spray=0;previousCar=null;message='';
+    dispatch.reset();
     mission=shot=null;
-    for(const obj of [beacon,target,blaze,boomerang,canister,gas,burst]) obj.visible=false;
-    for(const actor of actors) {actor.root.visible=false;actor.down=0;}
+    for(const obj of [beacon,target,blaze,boomerang,canister,gas,burst,bar]) obj.visible=false;
+    for(const actor of actors) {actor.root.visible=false;actor.down=0;actor.health=2;actor.stagger=0;actor.nextHit=actor.nextShot=0;actor.blocker=null;}
   }
   // Follow the visible corner with the shortest remaining path around a
   // blocked sidewalk. Inflate the collision bounds by the actor's radius.
@@ -269,6 +436,11 @@ export function createCrimeSystem(world) {
     for(const box of boxes) {
       if(stepPoint.x<box.min.x-0.32 || stepPoint.x>box.max.x+0.32 ||
          stepPoint.z<box.min.z-0.32 || stepPoint.z>box.max.z+0.32) continue;
+      if(box.bridgeDeck){
+        const surface=box.surfaceY(stepPoint.x,stepPoint.z);
+        if(surface!==null && surface<=p.y+0.5)ground=Math.max(ground,surface);
+        continue;
+      }
       if(box.max.y<=p.y+0.5) ground=Math.max(ground,box.max.y);
       else if(box.min.y<p.y+1.9) return;
     }
@@ -284,6 +456,20 @@ export function createCrimeSystem(world) {
     a.stride+=dt*speed*2.7;
     for(const [i,leg] of a.legs.entries()) leg.rotation.x=(i?1:-1)*Math.sin(a.stride)*0.41;
   }
+  function shoot(a,index,dt){
+    if(!joker || !wanted || blind>0 || a.down || a.stagger>0 || hitGrace>0 || time<a.nextShot)return;
+    const start=a.root.position.clone().add(new THREE.Vector3(0,1.3,0));
+    const end=player.clone().add(new THREE.Vector3(0,1.15,0));
+    const distance=start.distanceTo(end);
+    if(distance>33 || distance<2 || !clear(start,end))return;
+    a.nextShot=time+1.55+index%3*0.24;
+    const tracer=tracers[index];
+    tracer.line.geometry.attributes.position.array.set([start.x,start.y,start.z,end.x,end.y,end.z]);
+    tracer.line.geometry.attributes.position.needsUpdate=true;tracer.line.visible=true;tracer.life=0.11;
+    wounds++;hitGrace=0.75;
+    if(wounds>=5){fail('Joker was eliminated after five police hits.','eliminated');return;}
+    say('Joker wounded · '+(5-wounds)+'/5 health');
+  }
   function updateActors(dt) {
     const backup=!joker && mission && !blaze.visible && !wanted;
     const destination=wanted?lastSeen:backup?mission.pos:null;
@@ -292,10 +478,12 @@ export function createCrimeSystem(world) {
       if(!destination || !cop.mesh.visible || cop.claimed || !cop.siren) {
         a.root.visible=false;
         a.down=0;
+        a.health=2;
         continue;
       }
-      if(!a.root.visible && p.distanceTo(destination)<31 && !cop.disabled) {
+      if(!a.root.visible && p.distanceTo(destination)<38 && !cop.disabled) {
         a.root.visible=true;
+        a.health=2;a.stagger=0;
         a.root.position.copy(p);
         a.root.position.x+=Math.sin(cop.mesh.rotation.y)*2;
         a.root.position.z+=Math.cos(cop.mesh.rotation.y)*2;
@@ -317,6 +505,11 @@ export function createCrimeSystem(world) {
         if(!a.down) a.root.visible=false;
         continue;
       }
+      if(a.stagger>0){
+        a.stagger=Math.max(0,a.stagger-dt);
+        a.root.rotation.x=-0.14*a.stagger/0.22;
+        continue;
+      }
       if(blind>0 && (a.police || !joker)) continue;
       let goal=player;
       if(a.police && backup) {
@@ -330,9 +523,13 @@ export function createCrimeSystem(world) {
         }
       } else if(!a.police) {
         if(!mission || p.distanceTo(player)>24 || player.distanceTo(mission.pos)>32) continue;
-      } else goal=lastSeen;
+      } else{
+        goal=lastSeen;
+        shoot(a,officers.indexOf(a),dt);
+        if(failed)return;
+      }
       a.root.rotation.y=Math.atan2(goal.x-p.x,goal.z-p.z);
-      walk(a,goal,dt,a.police?5.6:3.2);
+      walk(a,goal,dt,a.police?6.3:4.2);
     }
   }
   function pursuit(dt) {
@@ -348,26 +545,36 @@ export function createCrimeSystem(world) {
     }
     previousCar=car;
     previous.copy(player);
+    airTracking=false;
     if(!wanted) return;
     const distance=Math.min(...dispatch.cops.filter(c=>c.mesh.visible&&!c.claimed&&!c.disabled)
       .map(c=>c.mesh.position.distanceTo(player)));
     const close=officers.some(a=>a.root.visible&&!a.down&&a.root.position.distanceTo(player)<3);
-    const radius=90+wanted*18;
-    const seen=blind<=0 && (distance<radius || close);
-    if(seen && player.y<12) lastSeen.copy(player);
+    const radius=90+wanted*18+(violentHeat>0?35:0);
+    const aerial=blind<=0 && airPatrol.detects(player,wanted);
+    airTracking=aerial;
+    const seen=blind<=0 && (distance<radius || close || aerial);
+    if(seen && (player.y<12||aerial))lastSeen.copy(player);
     const outside=Math.hypot(player.x-lastSeen.x,player.z-lastSeen.z)>radius;
     const hidden=!seen && outside;
     escape=hidden && !speedingNow()?escape+dt:0;
-    caught=seen && (car?distance<9&&Math.abs(driving.speed)<1:close)?caught+dt:0;
-    if(escape>=8 || caught>=4) {
-      const escaped=escape>=8;
+    const detained=seen && player.y<12 && (car?distance<9&&Math.abs(driving.speed)<1:close || distance<5);
+    caught=detained?caught+dt:Math.max(0,caught-dt*1.6);
+    if(escape>=(violentHeat>0?12:8) || caught>=detentionTime) {
+      const escaped=escape>=(violentHeat>0?12:8);
       if(escaped && joker) {
         scores.committed+=pending;
         scores.chaos+=pendingChaos;
         save();
+        creditIncident(pendingQuota);
       }
-      say(escaped?'Search cleared':joker?'Caught · unbanked haul lost':'Citation issued');
-      wanted=pending=pendingChaos=escape=caught=0;
+      if(!escaped && joker){
+        fail('GCPD apprehended Joker. The unbanked haul was lost.');
+        return;
+      }
+      say(escaped?'Search cleared':'Citation issued');
+      wanted=pending=pendingQuota=pendingChaos=escape=caught=0;
+      opportunisticCredited=false;
       violation=4;
     }
   }
@@ -378,18 +585,30 @@ export function createCrimeSystem(world) {
     if(element.textContent!==text) element.textContent=text;
   }
   function display() {
-    const location=wanted?null:mission?.pos || (!joker && blaze.visible?blaze.position:null);
+    const location=mission?.pos || (!wanted && !joker && blaze.visible?blaze.position:null);
     const distance=location?Math.round(location.distanceTo(player)):0;
-    const task=wanted?'Evade pursuit':mission?.type || (blaze.visible?'Fire response':'Monitoring dispatch');
+    const task=mission?.type || (wanted?'Evade pursuit':blaze.visible?'Fire response':'Monitoring dispatch');
     const text=task+(location?' · '+distance+' m':'');
-    label(title,text);
-    label(stats,joker?'Crimes committed '+scores.committed+' · Chaos / takedowns '+scores.chaos:
+    if(mission)label(title,text+' · '+mission.region);
+    const seconds=Math.max(0,Math.ceil(roundRemaining));
+    const clock=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+    label(challenge,'ROUND '+round+' · '+roundProgress+'/'+roundQuota+' '+(joker?'CRIMES BANKED':'CRIMES STOPPED')+' · '+clock);
+    challenge.classList.toggle('urgent',seconds<=45);
+    if(!mission)label(title,text);
+    healthLabel.hidden=!joker;
+    if(joker){label(healthLabel,'HEALTH '+(5-wounds)+'/5'+(wounds>=4?' · GRAPPLE / GLIDE / SHOCK LOCKED':wounds>=3?' · SHOCK LOCKED':wounds?' · MOVEMENT IMPAIRED':''));healthLabel.classList.toggle('urgent',wounds>=3);}
+    label(stats,joker?'Crimes committed '+scores.committed+' · Chaos '+scores.chaos+' · Civilian deaths '+scores.civilianDeaths:
       'Crimes stopped '+scores.stopped+' · Criminals apprehended '+scores.arrests);
     let advice=joker?'Strike or throw gas at the target':blaze.visible?'Approach fire to extinguish':'Strike, throw or use shock';
-    if(!mission) advice='';
-    if(spray>0 && !joker) advice='Extinguishing · '+Math.min(100,Math.round(40*spray))+'%';
-    if(wanted) advice=caught>0?'Detention in '+Math.ceil(4-caught)+'s':escape>0?'Losing police · '+Math.ceil(8-escape)+'s':'Police in pursuit';
-    if(wanted && caught===0 && escape===0 && joker) advice='Escape the red search area';
+    if(mission){
+      if(joker)advice='Target · '+mission.health+' hits remaining';
+      else if(!mission.fire)advice=gang.filter(a=>a.root.visible&&!a.down).length+' suspects remaining';
+      advice+=' · '+Math.ceil(mission.remaining)+'s';
+    }else advice='';
+    if(spray>0 && !joker) advice='Extinguishing · '+Math.min(100,Math.round(25*spray))+'%';
+    if(wanted) advice=caught>0?'Detention in '+Math.ceil(detentionTime-caught)+'s':escape>0?'Losing police · '+Math.ceil((violentHeat>0?12:8)-escape)+'s':'Police in pursuit';
+    if(wanted && caught===0 && escape===0 && joker) advice=mission?'Police responding · '+mission.health+' hits left · '+Math.ceil(mission.remaining)+'s':'Escape the red search area';
+    if(airTracking&&wanted&&notice<=0)advice+=' · GCPD air tracking';
     if(notice>0) advice=message;
     if(joker && pending+pendingChaos>0) advice+=' · Pending '+pending+' / '+pendingChaos;
     label(alert,(joker?'Wanted '+ '★'.repeat(wanted)+'☆'.repeat(5-wanted)+'  ':'')+advice);
@@ -409,9 +628,21 @@ export function createCrimeSystem(world) {
     panel.hidden=!deployed;
     if(!deployed) {marker.hidden=true;dispatch.mute();return;}
     if(role!==selected) reset(selected);
+    if(failed){panel.hidden=marker.hidden=true;return;}
     player.copy(pos);
     if(!wanted && pos.y<12) lastSeen.copy(pos);
     time+=dt;
+    hitGrace=Math.max(0,hitGrace-dt);violentHeat=Math.max(0,violentHeat-dt);
+    for(const t of tracers){t.life-=dt;t.line.visible=t.life>0;}
+    roundRemaining-=dt;
+    if(roundRemaining<=0) {
+      fail(joker?'Time expired before enough crimes were banked.':'Time expired before enough crimes were stopped.');
+      return;
+    }
+    if(mission){
+      mission.remaining-=dt;
+      if(mission.remaining<=0)abandonMission();
+    }
     for(const car of dispatch.cops) if(car.disabled>0) car.disabled=Math.max(0,car.disabled-dt);
     cooldown-=dt; swing-=dt; notice-=dt; blind-=dt; flash-=dt; fumes-=dt;
     if(!mission && !wanted && (joker || !blaze.visible) && (next-=dt)<=0) start();
@@ -425,9 +656,11 @@ export function createCrimeSystem(world) {
     const steps=Math.ceil(dt*54);
     for(let i=0;shot && i<steps;i++) projectile(dt/steps);
     pursuit(dt);
+    if(failed)return;
     dispatch.update(dt,lastSeen,driving.car,wanted>0,!joker&&mission&&!blaze.visible?mission.pos:null,
       blaze.visible?blaze.position:null,wanted,blind>0);
     updateActors(dt);
+    if(failed)return;
     ring.scale.setScalar(1+0.16*Math.sin(time*5));
     beacon.rotation.y=time*2;
     burst.visible=flash>0;
@@ -440,7 +673,7 @@ export function createCrimeSystem(world) {
       const helping=!joker && player.distanceTo(blaze.position)<(driving.car?.emergency==='fire'?22:6);
       spray=responding||helping?spray+dt:0;
       blaze.children.forEach((p,i)=>p.scale.y=1.8+Math.sin(time*9+i)*0.65);
-      if(spray>2.5 || (joker&&fireTime>45)) {
+      if(spray>4 || (joker&&fireTime>45)) {
         blaze.visible=false;
         if(!joker && mission) {
           if(helping) complete();
@@ -448,18 +681,27 @@ export function createCrimeSystem(world) {
             say('Fire contained by Engine 14');
             mission=null;
             beacon.visible=false;
-            next=9;
+            next=5;
           }
         }
       }
     }
     display();
   }
-  return {update,attack, toggle:()=>dispatch.toggle(driving.car),
-    shock(){impact(player,11);}, smoke(){blind=5;},
+  return {update,attack,reset, get failed(){return failed;}, toggle:()=>dispatch.toggle(driving.car),
+    shock(){if(role&&!failed&&wounds<3)impact(player,7);}, smoke(){if(role&&!failed)blind=3;},
+    get movementFactor(){return joker?Math.max(0.44,1-0.14*wounds):1;},
+    get wounds(){return joker?wounds:0;},
+    get actorPositions(){return [...actors,hostage].filter(a=>a.root.visible&&!a.down).map(a=>a.root.position);},
+    get objectiveSolid(){
+      if(!mission?.prop || !target.visible)return null;
+      const p=mission.pos,b=new THREE.Box3(new THREE.Vector3(p.x-0.65,p.y,p.z-0.55),new THREE.Vector3(p.x+0.65,p.y+1.2,p.z+0.55));
+      b.noGrapple=true;return b;
+    },
+    get airUnits(){return airPatrol.units;},
     get responders(){return dispatch.cops;},
     get searchCenter(){return lastSeen;},
-    get searchRadius(){return joker && wanted ? 90+wanted*18 : 0;},
+    get searchRadius(){return joker && wanted ? 90+wanted*18+(violentHeat>0?35:0) : 0;},
     get action(){return Math.max(0,swing/0.34);},
     get objective(){return mission?.pos || (blaze.visible?blaze.position:null);}};
 }

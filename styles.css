@@ -517,3 +517,47 @@ canvas {
   padding:9px 15px; font:700 14px Inter,sans-serif; letter-spacing:.1em; cursor:pointer;
 }
 #skipOpening:hover,#skipOpening:focus-visible {background:#374055;color:#fff;}
+
+#crimeChallenge {
+  font: 700 12px/1.25 'JetBrains Mono', monospace;
+  letter-spacing: .025em;
+  padding-bottom:6px;
+  color:#f3d081;
+  border-bottom:1px solid #96774755;
+  margin-bottom:5px;
+}
+#crimeChallenge.urgent { color:#ff6d51; }
+#gameOver {
+  position:fixed; inset:0; z-index:29;
+  display:grid; place-items:center;
+  padding:24px;
+  background:radial-gradient(ellipse at center,#111a2c99,#04060ee8);
+  backdrop-filter:blur(5px);
+}
+#gameOver[hidden] {display:none;}
+.failure-panel {
+  width:min(620px,100%);
+  padding:clamp(24px,5vw,54px);
+  background:linear-gradient(140deg,#111a2b,#090d16);
+  border:1px solid #947b46;
+  border-top:4px solid #d5ac58;
+  box-shadow:0 22px 100px #000b;
+}
+.failure-kicker {color:#d9b96b;font:700 13px Inter,sans-serif;letter-spacing:.18em;}
+.failure-panel h1 {margin:12px 0;font:900 clamp(33px,7vw,66px)/1 Cinzel,Georgia,serif;color:#f3e4c0;}
+.failure-panel p {color:#c5d0df;line-height:1.6;margin:14px 0 20px;}
+#failureProgress {display:block;color:#ffcd73;font:700 15px 'JetBrains Mono',monospace;}
+.failure-actions {display:flex; flex-wrap:wrap;gap:10px;margin-top:32px;}
+.failure-actions button {padding:14px 19px; font:800 15px Inter,sans-serif;letter-spacing:.065em;cursor:pointer;border:1px solid #d6b35b;background:#e0b857;color:#141925;}
+.failure-actions button+button {background:#172234;color:#eee4cd;border-color:#778398;}
+.failure-actions button:hover,.failure-actions button:focus-visible {filter:brightness(1.2);}
+
+#minimap.city-map {
+  width: min(67vh, 680px, calc(100vw - 40px));
+}
+@media(max-width:600px) {
+  #minimap.city-map { width:min(68vh,calc(100vw - 16px)); }
+}
+
+#jokerHealth { color:#afefb9;font:700 12px/1.4 'JetBrains Mono',monospace;margin:5px 0; }
+#jokerHealth.urgent {color:#ff705b;}

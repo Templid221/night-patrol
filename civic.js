@@ -12,7 +12,7 @@ export const landmarks = [
   {name:'CENTRAL LIBRARY', x:290,z:58, accent:0x664631, title:'GOTHAM PUBLIC LIBRARY'}
 ];
 
-export function buildCivic(scene, colliders, bridges, shores) {
+export function buildCivic(scene, colliders, bridges, shores,benches) {
   const box=new THREE.BoxGeometry(), round=new THREE.CylinderGeometry(0.5,0.5,1,12);
   const sphere=new THREE.SphereGeometry(0.5,10,8);
   const solid=new THREE.MeshStandardMaterial({roughness:0.63,metalness:0.18});
@@ -85,33 +85,23 @@ export function buildCivic(scene, colliders, bridges, shores) {
     const normal=inner?-sign:sign;
     const edge=sign*radius-normal*0.65;
     const angle=axis==='x'?normal*Math.PI/2:normal===1?0:Math.PI;
-    const gaps=sea?[]:bridges.filter(b=>b.axis===axis && b.sign===sign).map(b=>b.offset).sort((a,b)=>a-b);
+    const gaps=sea?[]:bridges.filter(b=>b.axis===axis && b.sign===sign).sort((a,b)=>a.offset-b.offset);
     let start=-radius;
-    for (const gap of [...gaps,radius+9]) {
-      const end=gap-9, mid=(start+end)/2, span=end-start;
+    for (const gap of [...gaps,{offset:radius+9,width:18}]) {
+      const end=gap.offset-gap.width/2, mid=(start+end)/2, span=end-start;
       const x=axis==='x'?edge:mid, z=axis==='x'?mid:edge;
       origin(x,z,angle);
       wall(x,z,axis==='x'?0.25:span,axis==='x'?span:0.25,0,1.5);
       for (const h of [0.48,0.88,1.35]) part(h>1?chrome:iron,0,h,0,span,0.085,0.09);
       const count=Math.ceil(span/3.8);
       for (let j=0;j<=count;j++) part(iron,j*span/count-span/2,0.7,0,0.115,1.4,0.115);
-      start=gap+9;
+      start=gap.offset+gap.width/2;
     }
     for (let along=-870;along<=870;along+=290) {
-      if (gaps.some(g=>Math.abs(g-along)<20)) continue;
+      if (gaps.some(g=>Math.abs(g.offset-along)<g.width/2+11)) continue;
       const depth=edge-normal*(inner?5:2.25);
       const x=axis==='x'?depth:along,z=axis==='x'?along:depth;
-      origin(x,z,angle);
-      for (const s of [-1,1]) part(iron,s*1.15,0.26,0,0.12,0.52,0.65);
-      for (let i=0;i<4;i++) {
-        part(0x804529,0,0.49,i*0.15-0.23,3,0.075,0.13);
-        part(0x804529,0,0.67+i*0.15,-0.3,3,0.12,0.07);
-      }
-      wall(x,z,axis==='x'?0.7:3,axis==='x'?3:0.7,0,1.15);
-      if (along%580===0) for (const s of [-1,1]) {
-        yaw=angle-s*0.53;
-        person(s*0.58,0.02,-0.25,'guest',s);
-      }
+      benches.add(x,z,angle+Math.PI,0.08);
     }
   }
 

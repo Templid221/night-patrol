@@ -1,5 +1,5 @@
-import {landmarks,districtSites} from './civic.js?v=25';
-export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSpacing, outerGridRadius, inland, coast, bridgeRoutes, terminalX }) {
+import {landmarks,districtSites} from './civic.js?v=29';
+export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSpacing, outerGridRadius, inland, coast, bridgeRoutes, terminalX, batmobile }) {
   const panel = document.getElementById('minimap');
   const canvas = document.getElementById('mapCanvas');
   const location = document.getElementById('mapLocation');
@@ -42,15 +42,30 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
     { name: 'WAYNE TOWER', x: 58, z: 0, landmark: true },
     { name: 'JUSTICE HALL', x: 0, z: -58, landmark: true },
     { name: 'EAST TERMINAL', x: terminalX, z: 29, landmark: true },
-    { name: 'TRICORNER RIVER', x: 120, z: -1095, water: true },
-    { name: 'TRICORNER RIVER', x: -1095, z: 70, water: true, vertical: true },
-    { name: 'TRICORNER RIVER', x: -140, z: 1095, water: true },
-    { name: 'TRICORNER RIVER', x: 1095, z: -70, water: true, vertical: true },
+    { name: 'TRICORNER RIVER', x: 315, z: -1095, water: true },
+    { name: 'TRICORNER RIVER', x: -1095, z: 315, water: true, vertical: true },
+    { name: 'TRICORNER RIVER', x: -315, z: 1095, water: true },
+    { name: 'TRICORNER RIVER', x: 1095, z: -315, water: true, vertical: true },
     { name: 'BLACKGATE OCEAN', x: 0, z: -2370, water: true },
     { name: 'BLACKGATE OCEAN', x: 0, z: 2370, water: true },
     { name: 'BLACKGATE OCEAN', x: 2370, z: 0, water: true, vertical: true },
     { name: 'BLACKGATE OCEAN', x: -2370, z: 0, water: true, vertical: true }
   ];
+  const bridgeLabels=bridgeRoutes.map(bridge=>{
+    const mid=bridge.sign*(islandHalf+(bridge.start+bridge.end)/2);
+    return {
+      name:bridge.name.toUpperCase(),bridge,
+      x:bridge.axis==='x'?mid:bridge.offset,
+      z:bridge.axis==='z'?mid:bridge.offset
+    };
+  });
+  function bridgeAt(pos) {
+    return bridgeRoutes.find(bridge=>{
+      const along=bridge.sign*(bridge.axis==='x'?pos.x:pos.z)-islandHalf;
+      const across=(bridge.axis==='x'?pos.z:pos.x)-bridge.offset;
+      return along>=bridge.start && along<=bridge.end && Math.abs(across)<=bridge.width/2;
+    });
+  }
 
   paint.fillStyle = '#183649';
   paint.fillRect(0,0,map.width,map.height);
@@ -88,9 +103,9 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
   paint.beginPath(); paint.arc(park,park,10,0,Math.PI*2); paint.fill();
 
   for (const bridge of bridgeRoutes) {
-    const a=bridge.sign*(islandHalf-9), b=bridge.sign*(mainlandEdge+9);
+    const a=bridge.sign*(islandHalf+bridge.start), b=bridge.sign*(islandHalf+bridge.end);
     paint.strokeStyle = '#e0dbc5';
-    paint.lineWidth = 18;
+    paint.lineWidth = bridge.width;
     paint.beginPath();
     if (bridge.axis==='x') { paint.moveTo(a,bridge.offset); paint.lineTo(b,bridge.offset); }
     else { paint.moveTo(bridge.offset,a); paint.lineTo(bridge.offset,b); }
@@ -107,8 +122,14 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
   const north=document.querySelector('.map-north');
   let local = true, elapsed = 1, rotation = 0;
   mode.textContent='M · CITY MAP';
-  function toggle() { local = !local; elapsed = 1; mode.textContent = local ? 'M · CITY MAP' : 'M · STREET MAP'; }
+  function toggle() {
+    local=!local;elapsed=1;
+    panel.classList.toggle('city-map',!local);
+    mode.textContent=local?'M · CITY MAP':'M · STREET MAP';
+  }
   function region(pos) {
+    const bridge=bridgeAt(pos);
+    if(bridge)return bridge.name;
     const r=Math.max(Math.abs(pos.x),Math.abs(pos.z));
     if (r>mainlandOuter) return 'Blackgate Ocean';
     if (r>islandHalf && r<mainlandEdge) return 'Tricorner River';
@@ -137,7 +158,7 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
   };
   function labelStreets(pos,point) {
     const ix=Math.floor(pos.x/blockSpacing), iz=Math.floor(pos.z/blockSpacing);
-    streetName.textContent=land(pos.x,pos.z) ? roadName(true,ix)+'  ×  '+roadName(false,iz) : '';
+    streetName.textContent=bridgeAt(pos)?'TRICORNER RIVER':land(pos.x,pos.z)?roadName(true,ix)+'  ×  '+roadName(false,iz):'';
     ctx.save();
     ctx.font='bold 17px Arial';
     ctx.textAlign='center';
@@ -147,7 +168,7 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
     ctx.lineWidth=5;
     // Keep a clear central area for the arrow, objectives and downtown landmarks.
     const occupied=[];
-    for (const item of names) {
+    for (const item of [...names,...bridgeLabels]) {
       const [x,y]=point(item.x,item.z);
       if (x>80 && x<size-80 && y>12 && y<size-12)
         occupied.push({x,y:y-(item.landmark?23:0),w:item.name.length*4.7,h:18});
@@ -231,20 +252,92 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
       ctx.stroke();
       ctx.restore();
     }
-    // Region names are drawn at display resolution for clarity at both zoom levels.
+    // Reserve screen-space labels so all bridge names can remain legible.
+    const mapLabelBounds=[];
+    const reserveLabel=(x,y,w,h)=>mapLabelBounds.push({x,y,w,h});
     for (const item of names) {
       if (!local && item.landmark && item.name !== 'ROBINSON PARK') continue;
       const [x,y]=point(item.x,item.z);
       if (x<12 || y<12 || x>size-12 || y>size-12 || (local && (x<80 || x>size-80))) continue;
       ctx.save();
       ctx.translate(x,y-(item.landmark && local ? 23 : 0));
-      if (item.water) ctx.rotate((item.vertical?-Math.PI/2:0)-rotation+Math.PI*Math.round((rotation+(item.vertical?Math.PI/2:0))/Math.PI));
+      const textAngle=item.water?(item.vertical?-Math.PI/2:0)-rotation+Math.PI*Math.round((rotation+(item.vertical?Math.PI/2:0))/Math.PI):0;
+      if(item.water)ctx.rotate(textAngle);
       ctx.font = item.water ? 'italic 18px Inter, sans-serif' : (item.landmark ? '700 17px Inter, sans-serif' : (item.island ? '800 17px Inter, sans-serif' : '800 20px Inter, sans-serif'));
       ctx.textAlign='center'; ctx.textBaseline='middle';
       ctx.lineWidth=5; ctx.strokeStyle='#14232d'; ctx.fillStyle=item.water?'#b7eef9':'#f3f2e9';
       const words=item.name.split(' ');
       const lines=!item.water && (!item.landmark || !local) && words.length>1 ? [words.slice(0,-1).join(' '),words.at(-1)] : [item.name];
+      const textWidth=Math.max(...lines.map(line=>ctx.measureText(line).width))/2+4;
+      const textHeight=lines.length*10.5+4;
+      reserveLabel(x,y-(item.landmark&&local?23:0),Math.abs(Math.cos(textAngle))*textWidth+Math.abs(Math.sin(textAngle))*textHeight,Math.abs(Math.sin(textAngle))*textWidth+Math.abs(Math.cos(textAngle))*textHeight);
       lines.forEach((line,i)=>{ const yy=(i-(lines.length-1)/2)*21; ctx.strokeText(line,0,yy); ctx.fillText(line,0,yy); });
+      ctx.restore();
+    }
+    for(const item of bridgeLabels){
+      const [x,y]=point(item.x,item.z);
+      if(x<18 || y<18 || x>size-18 || y>size-18)continue;
+      ctx.save();
+      ctx.font=local?'700 16px Inter, sans-serif':'800 13px Inter, sans-serif';
+      ctx.textAlign='center';
+      ctx.textBaseline='middle';
+      ctx.lineWidth=4;
+      ctx.strokeStyle='#14212a';
+      ctx.fillStyle='#ffe2a0';
+      if(local){
+        const angle=(item.bridge.axis==='x'?0:Math.PI/2)-rotation;
+        ctx.translate(x,y);
+        ctx.rotate(angle-Math.round(angle/Math.PI)*Math.PI);
+        ctx.strokeText(item.name,0,-15);
+        ctx.fillText(item.name,0,-15);
+      }else{
+        const base=item.name.replace(/ BRIDGE$/,'');
+        const w=ctx.measureText(base).width/2+5,h=14;
+        // Try compact callouts outside the island first. The leader always
+        // points to the exact crossing, even when the map rotates.
+        const outerX=item.bridge.axis==='x'?item.bridge.sign:0;
+        const outerZ=item.bridge.axis==='z'?item.bridge.sign:0;
+        const dx=outerX*c+outerZ*s,dy=outerZ*c-outerX*s;
+        const candidates=[];
+        for(const distance of [22,34,48,65,82,104,126,148]){
+          for(const side of [0,-28,28,-56,56,-84,84]){
+            candidates.push({x:x+dx*distance-dy*side,y:y+dy*distance+dx*side});
+          }
+        }
+        // The interior bank is a fallback if an outer district is crowded.
+        for(const distance of [24,42,62,85,110])for(const side of [0,-30,30,-60,60,-90,90])
+          candidates.push({x:x-dx*distance-dy*side,y:y-dy*distance+dx*side});
+        function available(p){
+          return p.x>w+8 && p.x<size-w-8 && p.y>h+8 && p.y<size-h-8 &&
+            !mapLabelBounds.some(b=>Math.abs(b.x-p.x)<b.w+w+4 && Math.abs(b.y-p.y)<b.h+h+3);
+        }
+        candidates.sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y));
+        let position=candidates.find(available);
+        if(!position){
+          // Scan the canvas only if the nearby options are crowded.
+          let nearest=Infinity;
+          for(let px=w+10;px<size-w-10;px+=22)for(let py=h+10;py<size-h-10;py+=22){
+            const distance=Math.hypot(px-x,py-y);
+            if(distance<nearest && available({x:px,y:py})){
+              nearest=distance;position={x:px,y:py};
+            }
+          }
+        }
+        position??={x,y};
+        const lx=position.x,ly=position.y;
+        reserveLabel(lx,ly,w,h);
+        ctx.strokeStyle='#ffda87';
+        ctx.lineWidth=1.5;
+        ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(lx,ly);ctx.stroke();
+        ctx.fillStyle='#ffda87';
+        ctx.beginPath();ctx.arc(x,y,3,0,Math.PI*2);ctx.fill();
+        ctx.fillStyle='#13212ee8';
+        ctx.fillRect(lx-w,ly-h,2*w,2*h);
+        ctx.fillStyle='#ffe2a0';
+        ctx.fillText(base,lx,ly-5);
+        ctx.font='700 10px Inter, sans-serif';
+        ctx.fillText('BRIDGE',lx,ly+7);
+      }
       ctx.restore();
     }
     for (const site of districtSites) {
@@ -297,6 +390,14 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
       ctx.fillRect(-6,-5,12,4);
       ctx.restore();
     }
+    for(const unit of crime.airUnits||[]){
+      const [x,y]=point(unit.mesh.position.x,unit.mesh.position.z);
+      if(x<10||x>size-10||y<10||y>size-10)continue;
+      ctx.save();ctx.translate(x,y);ctx.rotate(-unit.mesh.rotation.y-rotation);
+      ctx.fillStyle='#9cddff';ctx.strokeStyle='#223747';ctx.lineWidth=2;
+      ctx.beginPath();ctx.moveTo(10,0);ctx.lineTo(-7,-7);ctx.lineTo(-3,0);ctx.lineTo(-7,7);ctx.closePath();
+      ctx.fill();ctx.stroke();ctx.restore();
+    }
     if(objective) {
       const [worldX,worldY]=point(objective.x,objective.z);
       const px=Math.max(16,Math.min(size-16,worldX));
@@ -315,6 +416,44 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
       ctx.strokeText('◆',px,py);
       ctx.fillText('◆',px,py);
     }
+    // The unique car is recorded directly from its live world position, even
+    // after it is parked on the far side of the city.
+    const carPos=batmobile.mesh.position;
+    const [carX,carY]=point(carPos.x,carPos.z);
+    const edge=Math.max(Math.abs(carX-size/2),Math.abs(carY-size/2));
+    const outside=edge>size/2-24;
+    const pinScale=outside?(size/2-24)/edge:1;
+    const pinX=size/2+(carX-size/2)*pinScale;
+    const pinY=size/2+(carY-size/2)*pinScale;
+    const sizeFactor=local?1:0.84;
+    ctx.save();
+    ctx.translate(pinX,pinY);
+    ctx.scale(sizeFactor,sizeFactor);
+    ctx.fillStyle='#ffd45b';
+    ctx.strokeStyle='#1b1720';
+    ctx.lineWidth=3;
+    ctx.beginPath();ctx.arc(0,0,14,0,Math.PI*2);ctx.fill();ctx.stroke();
+    ctx.fillStyle='#151a26';
+    // Car-shaped marker with a pointed armored nose.
+    ctx.beginPath();
+    ctx.moveTo(0,-10);ctx.lineTo(7,-4);ctx.lineTo(7,8);ctx.lineTo(-7,8);
+    ctx.lineTo(-7,-4);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#ffd45b';ctx.fillRect(-4,-3,8,2);ctx.fillRect(-4,5,8,1);
+    if(outside){
+      const a=Math.atan2(carY-size/2,carX-size/2);
+      ctx.save();ctx.rotate(a);
+      ctx.fillStyle='#ffd45b';ctx.beginPath();ctx.moveTo(18,0);ctx.lineTo(11,-5);ctx.lineTo(11,5);ctx.closePath();ctx.fill();
+      ctx.restore();
+    }
+    ctx.font='800 12px Inter, sans-serif';
+    ctx.textAlign=pinX>size-95?'right':pinX<95?'left':'center';
+    const labelX=pinX>size-95?10:pinX<95?-10:0;
+    const labelY=pinY>size-42?-22:25;
+    const distance=Math.round(Math.hypot(carPos.x-pos.x,carPos.z-pos.z));
+    const label=outside&&local?'BATMOBILE · '+distance+' M':'BATMOBILE';
+    ctx.lineWidth=4;ctx.strokeStyle='#171923';ctx.fillStyle='#ffdd7b';
+    ctx.strokeText(label,labelX,labelY);ctx.fillText(label,labelX,labelY);
+    ctx.restore();
     const [rawX,rawY]=point(pos.x,pos.z);
     const x=Math.max(14,Math.min(size-14,rawX)), y=Math.max(14,Math.min(size-14,rawY));
     ctx.save(); ctx.translate(x,y);

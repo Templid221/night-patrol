@@ -1,13 +1,15 @@
+import {createAirPatrol} from './airPatrol.js';
+import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js';
-import {createCrimeSystem} from './crimeSystem.js';
-import { createDriving } from './driving.js?v=27';
-import { createMinimap } from './minimap.js?v=25';
+import {createCrimeSystem} from './crimeSystem.js?v=29';
+import { createDriving } from './driving.js?v=29';
+import { createMinimap } from './minimap.js?v=29';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js';
-import { buildGothamCity, landmarks } from './city.js?v=bridges-27';
+import { buildGothamCity, landmarks } from './city.js?v=patrol-29';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=streets-26';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
-import { buildJokerRig, poseJoker } from './jokerRig.js';
+import { buildJokerRig, poseJoker } from './jokerRig.js?v=28';
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.85, 3400);
@@ -26,8 +28,8 @@ renderer.shadowMap.autoUpdate = false;
 document.body.appendChild(renderer.domElement);
 
 const {
-  fleet, ranRed, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, terminalX, terminalY, colliders, roofPerches, patrols, cars,
-  updateTraffic, updatePedestrians, updateHarbor, updateLighting, islandHalf,
+  fleet, batmobile, ranRed, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, terminalX, terminalY, colliders, roofPerches, patrols, cars,
+  updateTraffic, updatePedestrians, civilians,hitCivilian,resetCivilians,updateHarbor, updateLighting,boatBounds, islandHalf,
   mainlandEdge, mainlandOuter, waterLevel, spawnY
 } = buildGothamCity(scene);
 const rig = createVigilanteRig(scene);
@@ -36,13 +38,15 @@ const rush = createRush(camera);
 const up = new THREE.Vector3(0,1,0);
 const zipline = buildZipline(scene, colliders, spawnY-2, terminalX, terminalY);
 const nearby = indexBounds(colliders);
-const driving = createDriving({cars,takeCar,leaveCar,nearby,bridgeRoutes,blockSpacing,islandHalf,mainlandEdge,mainlandOuter});
+const grappleBounds=indexBounds(colliders.filter(b=>!b.noGrapple));
+const airPatrol=createAirPatrol(scene,batmobile,nearby);
+const driving = createDriving({cars,takeCar,leaveCar,nearby,bridgeRoutes,blockSpacing,islandHalf,mainlandEdge,mainlandOuter,civilians});
 function speedLimit(pos) {
   const radius=Math.max(Math.abs(pos.x),Math.abs(pos.z));
   return radius>islandHalf && radius<mainlandEdge ? 80 : 50;
 }
 const crime=createCrimeSystem({scene,camera,nearby,driving,fleet,cars,ranRed,speedLimit,
-  bridgeRoutes,blockSpacing,outerGridRadius,inland,coast,stations:landmarks,heading:()=>facing,
+  bridgeRoutes,blockSpacing,outerGridRadius,inland,coast,stations:landmarks,civilians,hitCivilian,airPatrol,heading:()=>facing,
   hand:()=>{
     if(selectedCharacter==='joker' && jokerRig) return jokerRig.muzzle;
     if(useGLB && batRig) return batRig.faP.localToWorld(new THREE.Vector3(0.27,-0.23,0.07));
@@ -51,7 +55,7 @@ const crime=createCrimeSystem({scene,camera,nearby,driving,fleet,cars,ranRed,spe
 const controlHints = document.getElementById('controlHints');
 const walkingControls = controlHints.textContent;
 const drivingControls = 'B Favorite · WASD Drive · Space Brake · Shift Boost · G Exit · M Map · Tab Gear';
-const minimap = createMinimap({islandHalf,mainlandEdge,mainlandOuter,blockSpacing,outerGridRadius,inland,coast,bridgeRoutes,terminalX});
+const minimap = createMinimap({islandHalf,mainlandEdge,mainlandOuter,blockSpacing,outerGridRadius,inland,coast,bridgeRoutes,terminalX,batmobile});
 
 // ---- Batman GLB model: one static mesh (no skeleton), so the whole body is animated as a single piece ----
 const visual = new THREE.Group();               // pivots at the hips so leaning looks natural
@@ -142,7 +146,7 @@ function animateJoker(dt, speed) {
 
   poseJoker(jokerRig, {
     dt, time: clock.elapsedTime, phase: stridePhase, speed, deployed, grounded,
-    gliding, grappling: grappleActive || zipline.riding, verticalSpeed: playerVel.y, land: landKick,
+    gliding, grappling: grappleActive || zipline.riding, throwAge:grappleActive?grappleAge:null, verticalSpeed: playerVel.y, land: landKick,
     gadget: activeGadget, gadgetAge: age, target: zipline.riding ? direction.copy(playerPos).addScaledVector(up,3.5) : grappleTarget
   });
 }
@@ -203,7 +207,7 @@ function animateModel(dt, speed) {
   else if (deployed && !prevGrounded) { if (maxFall < -8) { landKick = 1; impactShake = Math.min(0.7, Math.abs(maxFall) * 0.025); spawnLandingDust(); } maxFall = 0; }
   if (deployed) prevGrounded = grounded;
   landKick = Math.max(0, landKick - dt * 4.5);
-  const walking = selectedCharacter==='batman' && deployed && grounded;
+  const walking = deployed && grounded;
   stridePhase += dt * (walking ? Math.min(speed*1.88, speed>11 ? 12.8 : 8.3) : speed*0.9);
 
   const run = deployed && grounded ? Math.min(1, speed / (walking?5:10)) : 0;
@@ -334,6 +338,9 @@ const gadgetReadout = document.getElementById('gadgetReadout');
 const reticle = document.getElementById('reticle');
 const grappleBadge = document.getElementById('grappleBadge');
 const loadoutOverlay = document.getElementById('loadoutOverlay');
+const gameOver=document.getElementById('gameOver');
+const retryRun=document.getElementById('retryRun');
+const returnToGear=document.getElementById('returnToGear');
 const selectionStatus = document.getElementById('selectionStatus');
 const deployBtn = document.getElementById('deployBtn');
 const cards = Array.from(document.querySelectorAll('.card[data-gear]'));
@@ -398,8 +405,8 @@ cards.forEach(card => {
 
 characterCards.forEach(card => {
   card.addEventListener('click', () => {
-    if (driving.car?.emergency && card.dataset.character==='joker') {
-      selectionStatus.textContent='Exit the emergency vehicle with G before switching to Joker.';
+    if ((driving.car?.emergency || driving.car?.owner==='batman') && card.dataset.character==='joker') {
+      selectionStatus.textContent='Exit the Batman-only vehicle with G before switching to Joker.';
       return;
     }
     selectedCharacter = card.dataset.character;
@@ -424,6 +431,7 @@ function openMenu() {
 }
 
 function closeMenuAndLock() {
+  if(!gameOver.hidden)return;
   if (!selectedGear || !characterReady()) return;
   loadoutOverlay.classList.add('hidden');
   reticle.classList.toggle('hidden', Boolean(driving.car));
@@ -432,6 +440,46 @@ function closeMenuAndLock() {
   hasDeployed = true;
   renderer.domElement.requestPointerLock?.();
 }
+
+function showFailure(failure){
+  if(!gameOver.hidden)return;
+  deployed=false;
+  keys.clear();
+  grappleActive=false;
+  grappleCable.visible=hook.visible=anchorMarker.visible=false;
+  gliding=false;
+  zipline.stop();
+  loadoutOverlay.classList.add('hidden');
+  reticle.classList.add('hidden');
+  hud.classList.add('menu-open');
+  document.getElementById('failureTitle').textContent=failure.role==='joker'?
+    (failure.kind==='eliminated'?'ELIMINATED':failure.reason.startsWith('GCPD')?'BUSTED':'HEIST FAILED'):'PATROL FAILED';
+  document.getElementById('failureReason').textContent=failure.reason;
+  document.getElementById('failureProgress').textContent='ROUND '+failure.round+' · '+failure.progress+'/'+failure.quota+' OBJECTIVES COMPLETED';
+  retryRun.textContent=failure.role==='joker'?'RETRY HEIST':'RETRY PATROL';
+  gameOver.hidden=false;
+  if(document.pointerLockElement)document.exitPointerLock();
+  retryRun.focus();
+}
+function restartRun(toMenu){
+  driving.reset();
+  zipline.stop();
+  playerPos.set(0,spawnY,10);
+  playerVel.set(0,0,0);
+  grounded=gliding=grappleActive=shockSlamPending=false;
+  shockCooldown=smokeCooldown=0;
+  maxFall=landKick=0;
+  yaw=0;pitch=0.12;facing=Math.PI;smoothedCamDist=CAM_DIST;
+  keys.clear();
+  syncCharacterVisibility();
+  resetCivilians();
+  crime.reset(selectedCharacter);
+  gameOver.hidden=true;
+  if(toMenu)openMenu();
+  else closeMenuAndLock();
+}
+retryRun.addEventListener('click',()=>restartRun(false));
+returnToGear.addEventListener('click',()=>restartRun(true));
 
 deployBtn.addEventListener('click', closeMenuAndLock);
 
@@ -465,6 +513,7 @@ window.addEventListener('keydown', (e) => {
     if(e.code==='Escape')intro.finish();
     return;
   }
+  if(!gameOver.hidden)return;
   if (e.code === 'Escape') creditsModal.classList.add('hidden');
   if (e.code === 'Tab' && deployed) {
     e.preventDefault();
@@ -527,15 +576,15 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Space') {
     if (grappleActive) return;
     if (grounded) {
-      playerVel.y = 11.5;
+      playerVel.y=11.5*crime.movementFactor;
       grounded = false;
       gliding = false;
     } else if (!gliding && playerVel.y < 2) {
-      if (!shockSlamPending) gliding = true;
+      if(!shockSlamPending && crime.wounds<4)gliding=true;
     }
   } else if (e.code === 'KeyE') {
     triggerGrapple();
-  } else if (e.code === 'KeyF' && shockCooldown <= 0) {
+  } else if (e.code === 'KeyF' && shockCooldown <= 0 && crime.wounds<3) {
     triggerShock();
   } else if (e.code === 'KeyQ' && smokeCooldown <= 0) {
     triggerSmoke();
@@ -548,6 +597,26 @@ window.addEventListener('keyup', (e) => {
     gliding = false;
   }
 });
+
+// Rooftop antennas, water tanks and statues are physical objects. Pick
+// a nearby clear landing point when a nominal perch is inside one of them.
+function clearGrappleLanding(dest,origin){
+  const boxes=nearby(dest,8);
+  const clear=p=>!boxes.some(b=>!b.bridgeDeck && p.y<b.max.y-STEP_HEIGHT &&
+    p.y+PLAYER_HEIGHT>b.min.y && p.x+PLAYER_RADIUS>b.min.x && p.x-PLAYER_RADIUS<b.max.x &&
+    p.z+PLAYER_RADIUS>b.min.z && p.z-PLAYER_RADIUS<b.max.z);
+  if(clear(dest))return dest;
+  const angle=Math.atan2(origin.z-dest.z,origin.x-dest.x);
+  for(const radius of [1.4,2.1,3,4.2]){
+    for(const offset of [0,Math.PI/4,-Math.PI/4,Math.PI/2,-Math.PI/2,Math.PI]){
+      const candidate=dest.clone();
+      candidate.x+=Math.cos(angle+offset)*radius;
+      candidate.z+=Math.sin(angle+offset)*radius;
+      if(clear(candidate))return candidate;
+    }
+  }
+  return null;
+}
 
 function findGrappleDestination() {
   const origin = camera.position;
@@ -563,7 +632,8 @@ function findGrappleDestination() {
     if (dist > 3 && dist < 170) {
       toPerch.normalize();
       if (dir.dot(toPerch) > 0.965) {
-        return perch.clone().add(new THREE.Vector3(0, 0.8, 0));
+        const destination=clearGrappleLanding(perch.clone().add(new THREE.Vector3(0,0.8,0)),origin);
+        if(destination)return destination;
       }
     }
   }
@@ -571,7 +641,7 @@ function findGrappleDestination() {
   const ray = new THREE.Ray(origin, dir);
   const hit = new THREE.Vector3();
   let distance = 170, destination = null;
-  for (const box of nearby(origin, distance)) {
+  for (const box of grappleBounds(origin, distance)) {
     if (box.noGrapple || !ray.intersectBox(box, hit)) continue;
     const d = hit.distanceTo(origin);
     if (d < 2 || d > distance) continue;
@@ -580,11 +650,11 @@ function findGrappleDestination() {
       THREE.MathUtils.clamp(hit.x, box.min.x+1.5, box.max.x-1.5), box.max.y+1.1,
       THREE.MathUtils.clamp(hit.z, box.min.z+1.5, box.max.z-1.5));
   }
-  return destination;
+  return destination?clearGrappleLanding(destination,origin):null;
 }
 
 function triggerGrapple() {
-  if (shockSlamPending || grappleActive) return;
+  if (shockSlamPending || grappleActive || crime.wounds>=4) return;
   const dest = findGrappleDestination();
   if (!dest) return;
   grappleAge = 0;
@@ -646,21 +716,49 @@ function triggerSmoke() {
   smokeCooldown = 3.0;
   gadgetPose = 'smoke';
   gadgetPoseStart = clock.elapsedTime;
-  const cloud = new THREE.Group();
-  const smokeMat = new THREE.MeshBasicMaterial({ color: 0x778294, transparent: true, opacity: 0.24, depthWrite: false, blending: THREE.NormalBlending });
-  for (let i = 0; i < 9; i++) {
-    const puff = new THREE.Sprite(new THREE.SpriteMaterial({ color: i % 3 === 0 ? 0x99745b : 0x8290a3, transparent: true, opacity: 0.25, depthWrite: false }));
-    puff.position.set(Math.sin(i * 2.4) * 1.2, (i % 3) * 0.55, Math.cos(i * 2.4) * 1.2);
-    puff.scale.set(2.2 + (i % 3) * 0.45, 2.8 + (i % 2) * 0.5, 1); cloud.add(puff);
+  const cloud=new THREE.Group();
+  if(activeSmokeCloud)scene.remove(activeSmokeCloud);
+  const smokeCanvas=document.createElement('canvas');
+  smokeCanvas.width=smokeCanvas.height=128;
+  const ctx=smokeCanvas.getContext('2d'),gradient=ctx.createRadialGradient(64,64,5,64,64,62);
+  gradient.addColorStop(0,'rgba(223,231,238,0.96)');
+  gradient.addColorStop(0.36,'rgba(178,190,204,0.66)');
+  gradient.addColorStop(0.76,'rgba(104,115,139,0.29)');
+  gradient.addColorStop(1,'rgba(60,72,92,0)');
+  ctx.fillStyle=gradient;ctx.fillRect(0,0,128,128);
+  const texture=new THREE.CanvasTexture(smokeCanvas);
+  for(let i=0;i<24;i++){
+    const material=new THREE.SpriteMaterial({map:texture,color:i%3===0?0xa6adb9:0x68758d,transparent:true,opacity:0.85,depthWrite:false});
+    const puff=new THREE.Sprite(material);
+    const radius=i<5?0.5:1.2+(i%5)*0.48;
+    puff.position.set(Math.sin(i*2.4)*radius,(i%5)*0.52,Math.cos(i*2.4)*radius);
+    puff.scale.set(3.2+(i%3)*0.55,3.5+(i%4)*0.45,1);
+    cloud.add(puff);
   }
-  cloud.position.set(playerPos.x, playerPos.y + 0.65, playerPos.z); scene.add(cloud); activeSmokeCloud = cloud;
-  const smokeCanvas = document.createElement('canvas'); smokeCanvas.width = smokeCanvas.height = 128; const smokeCtx = smokeCanvas.getContext('2d'); const smokeGrad = smokeCtx.createRadialGradient(64, 64, 3, 64, 64, 62); smokeGrad.addColorStop(0, 'rgba(220,228,240,0.72)'); smokeGrad.addColorStop(0.42, 'rgba(142,158,180,0.38)'); smokeGrad.addColorStop(1, 'rgba(60,72,92,0)'); smokeCtx.fillStyle = smokeGrad; smokeCtx.fillRect(0, 0, 128, 128); const smokeTexture = new THREE.CanvasTexture(smokeCanvas); cloud.children.forEach((p) => { p.material.map = smokeTexture; p.material.needsUpdate = true; });
-  const born = clock.elapsedTime; const animateSmoke = () => { const age = clock.elapsedTime - born; cloud.scale.setScalar(0.7 + Math.min(age, 1.3)); cloud.position.y += 0.003; cloud.children.forEach((p, i) => { p.material.opacity = Math.max(0, 0.28 * (1 - age / 3.4)); p.position.x += Math.sin(age * 1.5 + i) * 0.002; }); if (age < 3.4) requestAnimationFrame(animateSmoke); else { scene.remove(cloud); if (activeSmokeCloud === cloud) activeSmokeCloud = null; } }; requestAnimationFrame(animateSmoke);
+  cloud.position.copy(playerPos);cloud.position.y+=0.65;
+  scene.add(cloud);activeSmokeCloud=cloud;
+  const born=clock.elapsedTime;
+  function animateSmoke(){
+    const age=clock.elapsedTime-born;
+    cloud.scale.setScalar(0.72+0.75*THREE.MathUtils.smoothstep(age,0,0.55));
+    cloud.position.y+=0.004;
+    cloud.children.forEach((p,i)=>{
+      p.material.opacity=0.85*(1-THREE.MathUtils.smoothstep(age,2.25,3));
+      p.position.x+=Math.sin(age*1.5+i)*0.004;
+    });
+    if(age<3)requestAnimationFrame(animateSmoke);
+    else{
+      scene.remove(cloud);if(activeSmokeCloud===cloud)activeSmokeCloud=null;
+      for(const puff of cloud.children)puff.material.dispose();
+      texture.dispose();
+    }
+  }
+  requestAnimationFrame(animateSmoke);
 
   for (let i = 0; i < patrols.length; i++) {
     const guard = patrols[i];
     if (guard.mesh.position.distanceTo(playerPos) < 15) {
-      guard.blindTimer = 4.5;
+      guard.blindTimer = 3;
     }
   }
 
@@ -688,7 +786,7 @@ function updatePatrolsAndCars(dt) {
 }
 
 function getDynamicColliders() {
-  const dynamicBoxes = nearby(playerPos,12);
+  const dynamicBoxes=nearby(playerPos,16).filter(b=>b.max.y>=playerPos.y-8 && b.min.y<=playerPos.y+13);
   for (let c = 0; c < cars.length; c++) {
     const car = cars[c];
     if (car === driving.car) continue;
@@ -706,14 +804,29 @@ function getDynamicColliders() {
     bounds.noGrapple = true;
     dynamicBoxes.push(bounds);
   }
+  function dynamicPerson(p,halfW=0.31,height=1.72){
+    if(Math.abs(p.x-playerPos.x)>9 || Math.abs(p.z-playerPos.z)>9 || Math.abs(p.y-playerPos.y)>4)return;
+    const b=new THREE.Box3(new THREE.Vector3(p.x-halfW,p.y,p.z-halfW),new THREE.Vector3(p.x+halfW,p.y+height,p.z+halfW));
+    b.noGrapple=true;dynamicBoxes.push(b);
+  }
+  for(const sample of civilians)dynamicPerson(sample.position);
+  for(const p of crime.actorPositions)dynamicPerson(p,0.36,2);
+  for(const guard of patrols)dynamicPerson(guard.mesh.position,0.35,1.75);
+  if(crime.objectiveSolid)dynamicBoxes.push(crime.objectiveSolid);
+  dynamicBoxes.push(...boatBounds(playerPos));
+  for(const u of airPatrol.units){
+    const p=u.mesh.position;
+    if(Math.abs(p.x-playerPos.x)<12&&Math.abs(p.z-playerPos.z)<12&&Math.abs(p.y-playerPos.y)<8)
+      dynamicBoxes.push(new THREE.Box3(new THREE.Vector3(p.x-4,p.y-1.3,p.z-4),new THREE.Vector3(p.x+4,p.y+2.4,p.z+4)));
+  }
   return dynamicBoxes;
 }
 
-function resolveCollisions(pos, vel, activeColliders) {
+function resolveCollisions(pos, vel, activeColliders,stepDt=lastDt) {
   const wasGrounded=grounded;
   grounded = false;
 
-  pos.x += vel.x * lastDt;
+  pos.x += vel.x * stepDt;
   for (let i = 0; i < activeColliders.length; i++) {
     const b = activeColliders[i];
     if(b.bridgeDeck)continue;
@@ -733,7 +846,7 @@ function resolveCollisions(pos, vel, activeColliders) {
     }
   }
 
-  pos.z += vel.z * lastDt;
+  pos.z += vel.z * stepDt;
   for (let i = 0; i < activeColliders.length; i++) {
     const b = activeColliders[i];
     if(b.bridgeDeck)continue;
@@ -754,7 +867,7 @@ function resolveCollisions(pos, vel, activeColliders) {
   }
 
   const previousY = pos.y;
-  pos.y += vel.y * lastDt;
+  pos.y += vel.y * stepDt;
   let bridgeFloor=null;
   for (let i = 0; i < activeColliders.length; i++) {
     const b = activeColliders[i];
@@ -794,14 +907,26 @@ function resolveCollisions(pos, vel, activeColliders) {
     }
   }
 
+  for(let iteration=0;iteration<2;iteration++){
+    for(const b of activeColliders){
+      if(b.bridgeDeck || pos.y>=b.max.y-STEP_HEIGHT || pos.y+PLAYER_HEIGHT<=b.min.y ||
+        pos.x+PLAYER_RADIUS<=b.min.x || pos.x-PLAYER_RADIUS>=b.max.x ||
+        pos.z+PLAYER_RADIUS<=b.min.z || pos.z-PLAYER_RADIUS>=b.max.z)continue;
+      const choices=[
+        ['x',b.min.x-PLAYER_RADIUS-pos.x],['x',b.max.x+PLAYER_RADIUS-pos.x],
+        ['z',b.min.z-PLAYER_RADIUS-pos.z],['z',b.max.z+PLAYER_RADIUS-pos.z]
+      ];
+      choices.sort((a,b)=>Math.abs(a[1])-Math.abs(b[1]));
+      const [axis,offset]=choices[0];
+      pos[axis]+=offset;vel[axis]=0;
+    }
+  }
+
 }
 
 const cableStart = new THREE.Vector3(), direction = new THREE.Vector3();
 const armAxis = new THREE.Vector3(0.53,-0.48,0.15).normalize();
 const aimRotation = new THREE.Quaternion();
-const pocket = new THREE.Vector3(-0.08,-0.73,0.14).normalize();
-const backswing = new THREE.Vector3(0.53,0.16,-0.42).normalize();
-const overhead = new THREE.Vector3(0.29,0.66,0.18).normalize();
 const throwAim = new THREE.Vector3();
 const hook = new THREE.Group();
 const steel = new THREE.MeshStandardMaterial({color:0x536476,metalness:0.72,roughness:0.26});
@@ -814,7 +939,6 @@ for (let i=0;i<3;i++) {
   tine.rotation.set(0,-0.82,angle,'ZYX');
   hook.add(tine);
 }
-const releaseTime=0.43, latchTime=0.61;
 hook.visible = false;
 scene.add(hook);
 let grappleAge = 0;
@@ -830,8 +954,7 @@ function pullGrapple(dt) {
   // Extend the hook first, then reel in. Limit travel at the roof lip.
   // Accelerate vertically first on steep pulls so the last metre clears the coping.
   if (direction.y > 0) direction.y += Math.min(3, Math.hypot(direction.x,direction.z)*0.35);
-  const latch = selectedCharacter==='batman' ? latchTime : 0.16;
-  const speed = 76 * THREE.MathUtils.smoothstep(grappleAge,latch,latch+0.30);
+  const speed=76*crime.movementFactor*THREE.MathUtils.smoothstep(grappleAge,latchTime,latchTime+0.30);
   playerVel.copy(direction).multiplyScalar(Math.min(speed/direction.length(),1/dt));
 }
 
@@ -843,14 +966,7 @@ function updateCableVisual(dt) {
     const {chest,uaP,faP} = batRig;
     chest.updateWorldMatrix(true,false);
     const aim = chest.worldToLocal(cableStart.copy(target)).sub(uaP.position).normalize();
-    if (grappleActive && grappleAge<releaseTime) {
-      const step=THREE.MathUtils.smoothstep;
-      throwAim.copy(pocket)
-        .lerp(backswing,step(grappleAge,0.12,0.26))
-        .lerp(overhead,step(grappleAge,0.26,0.34))
-        .lerp(aim,step(grappleAge,0.34,releaseTime));
-      aim.copy(throwAim).normalize();
-    }
+    aimThroughThrow(aim,grappleActive?grappleAge:null,throwAim);
     aimRotation.setFromUnitVectors(armAxis,aim);
     uaP.quaternion.slerp(aimRotation, 1-Math.exp(-36*dt));
     faP.rotation.x *= Math.exp(-32*dt);
@@ -862,13 +978,11 @@ function updateCableVisual(dt) {
     rig.rightArm.elbow.localToWorld(cableStart.set(0,-0.37,0));
   }
   if (!grappleActive) return;
-  const throwing = selectedCharacter==='batman';
-  const flight = throwing ? THREE.MathUtils.smoothstep(grappleAge,releaseTime,latchTime)
-                          : THREE.MathUtils.smoothstep(grappleAge,0.055,0.18);
-  hook.visible = !throwing || grappleAge>=0.11;
+  const flight=THREE.MathUtils.smoothstep(grappleAge,releaseTime,latchTime);
+  hook.visible=grappleAge>=0.11;
   grappleCable.visible = flight>0;
   hook.position.copy(cableStart).lerp(grappleTarget,flight);
-  if (throwing) hook.position.y += Math.sin(Math.PI*flight)*Math.min(3,cableStart.distanceTo(grappleTarget)*0.08);
+  hook.position.y += Math.sin(Math.PI*flight)*Math.min(3,cableStart.distanceTo(grappleTarget)*0.08);
   hook.lookAt(cableStart);
   hook.rotateZ(flight*Math.PI*2);
   grappleCable.position.copy(cableStart).lerp(hook.position,0.5);
@@ -878,9 +992,17 @@ function updateCableVisual(dt) {
 
 function updateSimulation(dt) {
   updatePatrolsAndCars(dt);
-  const riding = zipline.riding;
+  const riding=zipline.riding;
+  const beforeRide=riding?playerPos.clone():null;
   zipline.update(dt,playerPos,deployed);
-  if (driving.car && deployed) driving.update(dt,keys,playerPos);
+  if(beforeRide){
+    const obstacles=nearby(playerPos,5);
+    if(obstacles.some(b=>!b.bridgeDeck && b.max.y>playerPos.y+0.5 && b.min.y<playerPos.y+PLAYER_HEIGHT &&
+      playerPos.x+PLAYER_RADIUS>b.min.x&&playerPos.x-PLAYER_RADIUS<b.max.x&&playerPos.z+PLAYER_RADIUS>b.min.z&&playerPos.z-PLAYER_RADIUS<b.max.z)){
+      zipline.stop();playerPos.copy(beforeRide);playerVel.set(0,-1,0);
+    }
+  }
+  if (driving.car && deployed) driving.update(dt,keys,playerPos,crime.movementFactor);
   updateTraffic(dt,playerPos);
   if (grappleActive) pullGrapple(dt);
   const activeColliders = getDynamicColliders();
@@ -901,7 +1023,7 @@ function updateSimulation(dt) {
       .addScaledVector(right, moveR);
     if (wish.lengthSq() > 0) wish.normalize();
 
-    const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 15.5 : selectedCharacter==="batman" && grounded ? 4.5 : 10.5;
+    const speed=(keys.has('ShiftLeft') || keys.has('ShiftRight')?15.5:grounded?4.5:10.5)*crime.movementFactor;
     if (!grappleActive) {
       const accel = grounded ? 14 : gliding ? 6.5 : 8.5;
       playerVel.x = THREE.MathUtils.lerp(playerVel.x, wish.x * speed, Math.min(1, accel * dt));
@@ -920,7 +1042,12 @@ function updateSimulation(dt) {
   }
 
   if (deployed && !riding && !driving.car) {
-    resolveCollisions(playerPos, playerVel, activeColliders);
+    const steps=Math.max(1,Math.ceil(playerVel.length()*dt/0.28));
+    for(let i=0;i<steps;i++)resolveCollisions(playerPos,playerVel,activeColliders,dt/steps);
+    if(grappleActive && grappleAge>latchTime+0.45 && playerVel.length()<0.8 &&
+      playerPos.distanceTo(grappleTarget)>5){
+      grappleActive=false;anchorMarker.visible=false;
+    }
     // If a jump or glide ends in the harbor, return to the nearest clear quay.
     // The water is decorative and cannot be used as a walking surface.
     const outsideIsland = Math.max(Math.abs(playerPos.x), Math.abs(playerPos.z)) > islandHalf;
@@ -1033,8 +1160,8 @@ function updateSimulation(dt) {
   } else if (!grounded) {
     status = 'AIRBORNE';
   } else if (driving.closest(playerPos)) {
-    status = driving.closest(playerPos).emergency && selectedCharacter==='joker'
-      ? 'EMERGENCY VEHICLE · BATMAN ONLY' : 'G · ENTER VEHICLE';
+    status = (driving.closest(playerPos).emergency || driving.closest(playerPos).owner==='batman') && selectedCharacter==='joker'
+      ? 'RESTRICTED VEHICLE · BATMAN ONLY' : 'G · ENTER '+driving.closest(playerPos).model.toUpperCase();
   } else {
     status = 'PATROL ACTIVE';
   }
@@ -1113,14 +1240,21 @@ function animate() {
       updateDistricts(camera);
       if(updateLighting(camera.position))renderer.shadowMap.needsUpdate=true;
       updateHarbor(dt);
+      airPatrol.update(dt,camera.position,false);
       renderer.render(scene,camera);
     }
     return;
   }
+  airPatrol.update(dt,playerPos,crime.searchRadius>0);
   updateSimulation(dt);
   updatePedestrians(dt,playerPos);
   camera.updateMatrixWorld();
   crime.update(dt,playerPos,selectedCharacter,deployed);
+  if(crime.wounds>=4){
+    gliding=false;
+    if(grappleActive){grappleActive=false;anchorMarker.visible=false;}
+  }
+  if(crime.failed && deployed)showFailure(crime.failed);
   minimap.update(dt, playerPos, driving.car ? Math.PI/2-driving.car.mesh.rotation.y : Math.PI-facing, deployed, Boolean(driving.car),crime);
   updateDistricts(camera);
   updateHarbor(dt);

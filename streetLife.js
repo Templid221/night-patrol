@@ -82,7 +82,7 @@ function signTexture(text, color) {
   return t;
 }
 
-export function buildStreetLife(scene, { fleet, districts, blocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes = [], outerGridRadius, inland, coast }) {
+export function buildStreetLife(scene, { fleet, batmobile, districts, blocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes = [], outerGridRadius, inland, coast,benchSeats=[] }) {
   const rand = seeded(2024);
   const pick = (arr) => arr[Math.floor(rand() * arr.length)];
   const box = new THREE.BoxGeometry(1, 1, 1), plane = new THREE.PlaneGeometry(1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
@@ -177,6 +177,31 @@ export function buildStreetLife(scene, { fleet, districts, blocks, billboards, b
     }
     hydrant.add(cx + (rand() - 0.5) * 30, 0.42 + 0.4, cz + (rand() < 0.5 ? 20.2 : -20.2), 0.35, 0.8, 0.35);
     for (let i = 0; i < 3; i++) bin.add(cx + (rand() < 0.5 ? 20.3 : -20.3), 0.42 + 0.45, cz + (rand() - 0.5) * 34, 0.55, 0.9, 0.55);
+  }
+
+  // Register the large physical street fittings before the city builds its
+  // spatial collision index. Decorative light strips stay non-solid.
+  function solid(x,y,z,w,h,d){
+    const b=new THREE.Box3(new THREE.Vector3(x-w/2,y,z-d/2),new THREE.Vector3(x+w/2,y+h,z+d/2));
+    b.noGrapple=true;colliders.push(b);
+  }
+  for(const batch of [pole,hydrant,bin,backing,metal,awning,lampArm,lampHead]){
+    for(const matrix of batch.m){
+      const b=new THREE.Box3(new THREE.Vector3(-0.5,-0.5,-0.5),new THREE.Vector3(0.5,0.5,0.5)).applyMatrix4(matrix);
+      b.noGrapple=true;colliders.push(b);
+    }
+  }
+  for(let i=-coast;i<=coast;i++)for(let j=-coast;j<=coast;j++){
+    const r=Math.max(Math.abs(i),Math.abs(j));
+    if(r<=5 || (r>outerGridRadius && r<inland))continue;
+    for(const side of [-1,1])solid(i*blockSpacing+side*20,0.42,j*blockSpacing+side*15,0.22,5.8,0.22);
+  }
+  for(let i=-coast-1;i<=coast;i++)for(let j=-coast-1;j<=coast;j++){
+    const r=Math.max(Math.abs(i+0.5),Math.abs(j+0.5));
+    if(r>outerGridRadius+0.5&&r<inland-0.5)continue;
+    if(i===3&&j===3)continue;
+    for(const x of [-9,9])for(const z of [-9,9])
+      solid((i+0.5)*blockSpacing+x,0,(j+0.5)*blockSpacing+z,0.22,6.3,0.22);
   }
 
   // Reuse one set of buffers around the observer. Routes and pedestrians
@@ -415,6 +440,7 @@ export function buildStreetLife(scene, { fleet, districts, blocks, billboards, b
   });
   function takeCar(source) {
     if (source.emergency) { controlled=source; source.claimed=true; source.siren=false; return source; }
+    if(source===batmobile){controlled=source;return source;}
     const existing = freeCars.includes(source);
     if (existing) { controlled = source; return source; }
     if (source.id !== undefined) claimed.add(source.id);
@@ -454,6 +480,7 @@ export function buildStreetLife(scene, { fleet, districts, blocks, billboards, b
       drawCar(car,observer);
     }
     for (const car of fleet) if(car.mesh.visible!==false) traffic.reserve(car);
+    traffic.reserve(batmobile);
     for (const [id,car] of active) {
       if (claimed.has(id) || car.mesh.position.distanceToSquared(observer)>400**2) active.delete(id);
       else traffic.reserve(car);
@@ -516,7 +543,7 @@ export function buildStreetLife(scene, { fleet, districts, blocks, billboards, b
       }
     });
     lights.count = cars.length;
-    cars.push(...fleet);
+    cars.push(...fleet.filter(car=>car.mesh.visible!==false),batmobile);
     for (const batch of [body,wheels,lights,distantCars]) upload(batch);
   }
 
@@ -525,20 +552,111 @@ export function buildStreetLife(scene, { fleet, districts, blocks, billboards, b
   const coats = [0x714934,0x324767,0x834141,0x356057,0x514456,0x38383c];
   const torsos = pool(new THREE.CylinderGeometry(0.17,0.23,0.65,8),std(0xffffff),1500,true);
   const heads = pool(new THREE.SphereGeometry(0.15,7,5),std(0xffffff),1500,true);
-  const limbs = pool(new THREE.CylinderGeometry(0.062,0.075,0.63,6),std(0xffffff),6000,true);
-  function walk(x,y,z,yaw,phase,id) {
-    const c = Math.cos(yaw), s = Math.sin(yaw), coat = coats[id % coats.length];
+  const limbs = pool(new THREE.CylinderGeometry(0.062,0.075,0.63,6),std(0xffffff),9000,true);
+  const civilians=[],civilianState=new Map();
+  const fallen=new Map();
+  const samplePool=[];
+  function recordCivilian(key,x,y,z,yaw,id){
+    let sample=samplePool[civilians.length];
+    if(!sample){sample={key,position:new THREE.Vector3(),yaw,id};samplePool.push(sample);}
+    sample.key=key;sample.position.set(x,y,z);sample.yaw=yaw;sample.id=id;
+    civilians.push(sample);
+  }
+  function drawFallen(entry){
+    const {x,y,z,yaw,id}=entry;
+    const coat=coats[id%coats.length],sx=Math.sin(yaw),sz=Math.cos(yaw);
+    stamp(torsos,x+sx*0.45,y+0.24,z+sz*0.45,yaw,coat,Math.PI/2);
+    stamp(heads,x+sx*0.95,y+0.19,z+sz*0.95,yaw,id%2?0xd7a885:0x966353);
+    for(const side of [-1,1]){
+      stamp(limbs,x-sx*0.05+sz*side*0.13,y+0.13,z-sz*0.05-sx*side*0.13,yaw,0x222633,Math.PI/2);
+      stamp(limbs,x+sx*0.36+sz*side*0.32,y+0.16,z+sz*0.36-sx*side*0.32,yaw,coat,Math.PI/2);
+    }
+  }
+  function hitCivilian(sample){
+    const health=(civilianState.get(sample.key)?.health??2)-1;
+    civilianState.set(sample.key,{health,until:time+25});
+    if(health<=0){
+      const {x,y,z}=sample.position;
+      fallen.set(sample.key,{x,y,z,yaw:sample.yaw,id:sample.id,until:time+25});
+      return 'fatal';
+    }
+    return 'injured';
+  }
+  function resetCivilians(){civilianState.clear();fallen.clear();}
+  function walk(x,y,z,yaw,phase,id,key,seated=false) {
+    const state=civilianState.get(key);
+    if(state && state.health<=0)return;
+    recordCivilian(key,x,y,z,yaw,id);
+    if(state)phase*=0.55;
+    const c=Math.cos(yaw),s=Math.sin(yaw),coat=coats[id%coats.length];
+    if(seated){
+      stamp(torsos,x,y+0.38,z,yaw,coat);
+      stamp(heads,x,y+0.86,z,yaw,id%2?0xd7a885:0x966353);
+      for(const side of [-1,1]){
+        stamp(limbs,x+c*side*0.13+s*0.26,y+0.03,z-s*side*0.13+c*0.26,yaw,0x222633,Math.PI/2);
+        stamp(limbs,x+c*side*0.13+s*0.5,y-0.23,z-s*side*0.13+c*0.5,yaw,0x222633,0);
+        const gesture=side===1?Math.max(0,Math.sin(time*1.6+id))*0.45:0;
+        stamp(limbs,x+c*side*0.24,y+0.33,z-s*side*0.24,yaw,coat,-0.35-gesture);
+      }
+      return;
+    }
     stamp(torsos,x,y+1,z,yaw,coat);
     stamp(heads,x,y+1.48,z,yaw,id%2 ? 0xd7a885 : 0x966353);
     for (const side of [-1,1]) {
-      const tilt = side * Math.sin(phase) * 0.44, swing = Math.sin(tilt)*0.31;
+      const tilt=side*Math.sin(phase)*0.44,swing=Math.sin(tilt)*0.31;
       stamp(limbs,x+c*side*0.11-s*swing,y+0.35,z-s*side*0.11-c*swing,yaw,0x222633,tilt);
       stamp(limbs,x+c*side*0.24+s*swing,y+0.99,z-s*side*0.24+c*swing,yaw,coat,-tilt);
     }
   }
+  function bridgePedestrians(observer) {
+    for(const [index,bridge] of bridgeRoutes.entries()){
+      const midpoint=(bridge.start+bridge.end)/2;
+      const center=bridge.sign*(bridge.islandHalf+midpoint);
+      const x=bridge.axis==='x'?center:bridge.offset;
+      const z=bridge.axis==='z'?center:bridge.offset;
+      if(Math.hypot(observer.x-x,observer.z-z)>650)continue;
+      const radius=0.6;
+      const first=bridge.start+2,last=bridge.end-2;
+      const straight=last-first,arc=Math.PI*radius,loop=2*(straight+arc);
+      const middle=bridge.roadWidth/2+1.25;
+      for(const side of [-1,1]){
+        for(let i=0;i<16;i++){
+          let d=(time*1.65+(i+index*0.43+side*0.18)*loop/16+loop)%loop;
+          let along,across,da,dc;
+          if(d<straight){
+            along=first+d;across=middle-radius;da=1;dc=0;
+          }else if((d-=straight)<arc){
+            const a=d/radius;
+            along=last+radius*Math.sin(a);across=middle-radius*Math.cos(a);
+            da=Math.cos(a);dc=Math.sin(a);
+          }else if((d-=arc)<straight){
+            along=last-d;across=middle+radius;da=-1;dc=0;
+          }else{
+            const a=(d-straight)/radius;
+            along=first-radius*Math.sin(a);across=middle+radius*Math.cos(a);
+            da=-Math.cos(a);dc=-Math.sin(a);
+          }
+          const longitudinal=bridge.sign*(bridge.islandHalf+along);
+          const lateral=bridge.offset+side*across;
+          const px=bridge.axis==='x'?longitudinal:lateral;
+          const pz=bridge.axis==='z'?longitudinal:lateral;
+          if(Math.hypot(px-observer.x,pz-observer.z)>510)continue;
+          const dx=bridge.axis==='x'?bridge.sign*da:side*dc;
+          const dz=bridge.axis==='z'?bridge.sign*da:side*dc;
+          walk(px,bridge.roadHeight(along)+bridge.sidewalkHeight,pz,Math.atan2(dx,dz),time*6+i,index*32+i+(side===1?16:0),'bridge:'+index+':'+side+':'+i);
+        }
+      }
+    }
+  }
   const crossingStates=new Map();
   function updatePedestrians(dt, observer) {
-    torsos.count = heads.count = limbs.count = 0;
+    torsos.count=heads.count=limbs.count=0;
+    civilians.length=0;
+    for(const [key,state] of civilianState)if(state.until<=time)civilianState.delete(key);
+    for(const [key,state] of fallen){
+      if(state.until<=time){fallen.delete(key);continue;}
+      if(Math.hypot(state.x-observer.x,state.z-observer.z)<245)drawFallen(state);
+    }
     for (const {cx,cz,phase} of nearbyBlocks) {
       if ((cx-observer.x)**2+(cz-observer.z)**2 > 245**2) continue;
       const tick = time*(0.78+(phase%7)*0.075);
@@ -546,7 +664,7 @@ export function buildStreetLife(scene, { fleet, districts, blocks, billboards, b
         const u = (tick+phase+i*25.2)%151.2, side = Math.floor(u/37.8);
         const a = u%37.8-18.9;
         walk(cx+[a,18.9,-a,-18.9][side],cx||cz?0.42:0,cz+[-18.9,a,18.9,-a][side],
-          (1-side)*Math.PI/2,tick*5+i,i+phase);
+          (1-side)*Math.PI/2,tick*5+i,i+phase,'block:'+cx+':'+cz+':'+i);
       }
     }
     // Every four-way and waterfront junction gets a protected pedestrian
@@ -581,7 +699,7 @@ export function buildStreetLife(scene, { fleet, districts, blocks, billboards, b
         const px=x+(axis==='x'?along:across-k*0.8);
         const pz=z+(axis==='z'?along:across-k*0.8);
         walk(px,Math.abs(along)>8?0.42:0,pz,axis==='z'?(direction>0?Math.PI:0):(direction>0?-Math.PI/2:Math.PI/2),
-          u>0&&u<1?time*9:0,k+Math.abs(i+j));
+          u>0&&u<1?time*9:0,k+Math.abs(i+j),'cross:'+i+':'+j+':'+k);
       }
     }
     if(crossingStates.size>1000){
@@ -590,16 +708,30 @@ export function buildStreetLife(scene, { fleet, districts, blocks, billboards, b
     if (Math.hypot(observer.x-park,observer.z-park)<300) {
       for (let i=0;i<16;i++) {
         const a = i*Math.PI/8+time*0.095;
-        walk(park+11.5*Math.sin(a),0.425,park+11.5*Math.cos(a),a+Math.PI/2,time*5+i,i);
+        walk(park+11.5*Math.sin(a),0.425,park+11.5*Math.cos(a),a+Math.PI/2,time*5+i,i,'park:circle:'+i);
       }
       for (let i=0;i<4;i++) for (let j=0;j<6;j++) {
         const a=i*Math.PI/2, u=(time+j*12)%72, d=13+Math.min(u,72-u), lane=u<36?1.3:-1.3;
         walk(park+d*Math.sin(a)+lane*Math.cos(a),0.26,park+d*Math.cos(a)-lane*Math.sin(a),
-          a+(u<36?0:Math.PI),time*5+j,i+j);
+          a+(u<36?0:Math.PI),time*5+j,i+j,'park:cross:'+i+':'+j);
       }
     }
+    if(Math.hypot(observer.x-park,observer.z-park)<300){
+      for(const radius of [25,42])for(let i=0;i<24;i++){
+        const length=radius*2,route=length*4;
+        const t=(i*route/24+time*(radius===25?1.35:1.55))%route;
+        const side=Math.floor(t/length),u=t%length-radius;
+        const x=[u,radius,-u,-radius][side],z=[-radius,u,radius,-u][side];
+        walk(park+x,0.27,park+z,(1-side)*Math.PI/2,time*6+i,i,'park:ring:'+radius+':'+i);
+      }
+    }
+    for(const [i,seat] of benchSeats.entries()){
+      if(i%3===2 || Math.hypot(seat.x-observer.x,seat.z-observer.z)>235)continue;
+      walk(seat.x,seat.y,seat.z,seat.yaw,0,i,'bench:'+i,true);
+    }
+    bridgePedestrians(observer);
     for (const mesh of [torsos,heads,limbs]) upload(mesh);
   }
   const ranRed=(from,to)=>signals.crossedRed(from,to,time);
-  return { ranRed, cars, takeCar, leaveCar, updateTraffic, updatePedestrians };
+  return {ranRed,cars,takeCar,leaveCar,updateTraffic,updatePedestrians,civilians,hitCivilian,resetCivilians};
 }

@@ -1,13 +1,14 @@
 // All crossings follow the city's half-block avenue coordinates.
+export const BRIDGE_DECK_WIDTH=22;
 export const BRIDGE_LAYOUT = [
-  { axis: 'z', sign: -1, offset: -145 },
-  { axis: 'z', sign: -1, offset: -609 },
-  { axis: 'z', sign: 1, offset: 145 },
-  { axis: 'z', sign: 1, offset: 609 },
-  { axis: 'x', sign: -1, offset: -87 },
-  { axis: 'x', sign: -1, offset: -551 },
-  { axis: 'x', sign: 1, offset: 87 },
-  { axis: 'x', sign: 1, offset: 551 }
+  { axis: 'z', sign: -1, offset: -145, name: 'Raven Gate Bridge' },
+  { axis: 'z', sign: -1, offset: -609, name: 'Candlewick Bridge' },
+  { axis: 'z', sign: 1, offset: 145, name: 'Blackwater Bridge' },
+  { axis: 'z', sign: 1, offset: 609, name: 'Ferryman Bridge' },
+  { axis: 'x', sign: -1, offset: -87, name: 'Ironveil Bridge' },
+  { axis: 'x', sign: -1, offset: -551, name: 'Coventry Crown Bridge' },
+  { axis: 'x', sign: 1, offset: 87, name: 'Duskwatch Bridge' },
+  { axis: 'x', sign: 1, offset: 551, name: 'Nightfall Bridge' }
 ];
 
 // Split shore paving and coping at the bridge mouths.
@@ -16,11 +17,12 @@ export function shoreSegments(axis,sign,min,max) {
     .map(b=>b.offset).sort((a,b)=>a-b);
   const segments=[];
   let start=min;
+  const halfWidth=BRIDGE_DECK_WIDTH/2;
   for(const offset of gaps) {
-    if(offset+9<=min || offset-9>=max)continue;
-    const end=Math.min(max,offset-9);
+    if(offset+halfWidth<=min || offset-halfWidth>=max)continue;
+    const end=Math.min(max,offset-halfWidth);
     if(end>start)segments.push([start,end]);
-    start=Math.max(start,offset+9);
+    start=Math.max(start,offset+halfWidth);
   }
   if(start<max)segments.push([start,max]);
   return segments;
@@ -123,7 +125,7 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
   }
 
   const bridgeRoutes = [];
-  const deckWidth=18,deckHeight=8.5;
+  const deckWidth=BRIDGE_DECK_WIDTH,roadWidth=16,deckHeight=8.5;
   const start=-9,end=channelWidth+9;
   const deckLength=end-start;
   const deckY=along=>{
@@ -168,11 +170,11 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
   const dashes=[];
   for(let along=start+3;along+2<end;along+=8)dashes.push([along,along+2.8]);
   const deckParts=[
-    [deckStrip(-9,9,-0.94,0,fullSpan),asphalt],
-    [deckStrip(-9,-8,0,0.15,fullSpan),paving],
-    [deckStrip(8,9,0,0.15,fullSpan),paving],
-    [deckStrip(-8.88,-8.72,0.15,1.3,fullSpan),steel],
-    [deckStrip(8.72,8.88,0.15,1.3,fullSpan),steel],
+    [deckStrip(-11,11,-0.94,0,fullSpan),asphalt],
+    [deckStrip(-11,-8,0,0.15,fullSpan),paving],
+    [deckStrip(8,11,0,0.15,fullSpan),paving],
+    [deckStrip(-10.88,-10.72,0.15,1.3,fullSpan),steel],
+    [deckStrip(10.72,10.88,0.15,1.3,fullSpan),steel],
     [deckStrip(-0.06,0.06,0.014,0.014,dashes,false),paint],
     [deckStrip(-6.86,-6.74,0.012,0.012,fullSpan,false),white],
     [deckStrip(6.74,6.86,0.012,0.012,fullSpan,false),white]
@@ -186,9 +188,9 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
       ? new THREE.Vector3(sign * (islandHalf + along), y, offset + across)
       : new THREE.Vector3(offset + across, y, sign * (islandHalf + along));
     bridgeRoutes.push({
-      axis, sign, offset, islandHalf,
+      axis, sign, offset, name:bridge.name, islandHalf,
       minAlong: -241, maxAlong: channelWidth + 253,
-      roadHeight: deckY, start, end, width:deckWidth
+      roadHeight: deckY, start, end, width:deckWidth, roadWidth, sidewalkHeight:0.15
     });
     const group=new THREE.Group();
     group.position.copy(world(0,0,0));
@@ -230,7 +232,7 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
       bounds.surfaceY=surfaceY;
       colliders.push(bounds);
       for(const edge of [-1,1]) {
-        const rail=world(along,edge*8.8,0);
+        const rail=world(along,edge*10.8,0);
         const railX=axis==='x'?segmentLength/2:0.08;
         const railZ=axis==='x'?0.08:segmentLength/2;
         const railBounds=new THREE.Box3(
@@ -243,8 +245,8 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
       if(i%6===0) {
         for(const edge of [-1,1]) {
           const y=deckY(along);
-          bridgeBox(along,edge*8.1,y+2.1,0.14,0.14,4.2,steel);
-          bridgeBox(along,edge*7.7,y+4.1,0.8,0.45,0.22,warm);
+          bridgeBox(along,edge*10.45,y+2.1,0.14,0.14,4.2,steel,true);
+          bridgeBox(along,edge*10.05,y+4.1,0.8,0.45,0.22,warm);
         }
       }
     }
@@ -255,13 +257,13 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
     const towerTop = 39;
     for (const along of towerLocations) {
       for (const edge of [-1, 1]) {
-        bridgeBox(along, edge * 10.1, 15.8, 4.6, 4.6, 47, concrete, true, false);
-        bridgeBox(along, edge * 10.1, 38.9, 5.5, 5.5, 1.5, steel);
-        bridgeBox(along, edge * 10.1, 40.0, 0.55, 0.55, 0.55, red);
-        bridgeBox(along, edge * 10.1, waterLevel + 0.65, 5.6, 5.6, 1.3, stone);
+        bridgeBox(along, edge * 13.2, 15.8, 4.6, 4.6, 47, concrete, true, false);
+        bridgeBox(along, edge * 13.2, 38.9, 5.5, 5.5, 1.5, steel);
+        bridgeBox(along, edge * 13.2, 40.0, 0.55, 0.55, 0.55, red);
+        bridgeBox(along, edge * 13.2, waterLevel + 0.65, 5.6, 5.6, 1.3, stone);
       }
-      bridgeBox(along, 0, 32, 2.3, 23, 2.6, steel);
-      bridgeBox(along, 0, 37, 2.1, 23, 1.8, steel);
+      bridgeBox(along, 0, 32, 2.3, 29, 2.6, steel);
+      bridgeBox(along, 0, 37, 2.1, 29, 1.8, steel);
     }
 
     function cableY(along) {
@@ -272,7 +274,7 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
       return 15 + (towerTop - 15) * Math.pow(2 * t - 1, 2);
     }
     for (const edge of [-1, 1]) {
-      const across = edge * 9.1;
+      const across = edge * 11.1;
       // Sample each cable span independently so both tower tops are exact.
       const anchors = [start, ...towerLocations, end];
       for (let span = 0; span < anchors.length - 1; span++) {
@@ -437,7 +439,7 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
       root.add(wake, hull);
       root.position.y = waterLevel;
       scene.add(root);
-      boats.push({ root, hull, lane, total, distance: (i + 0.35) * total / boatCount, phase: rand() * Math.PI * 2 });
+      boats.push({ root, hull, lane, total, length,width, distance: (i + 0.35) * total / boatCount, phase: rand() * Math.PI * 2 });
     }
   }
 
@@ -456,6 +458,20 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
       hull.rotation.x = Math.cos(time * 1.1 + phase) * 0.014;
     }
   }
+  function boatBounds(pos){
+    const boxes=[];
+    for(const boat of boats){
+      const {root,length,width}=boat,p=root.position;
+      if(Math.abs(p.x-pos.x)>28||Math.abs(p.z-pos.z)>28||Math.abs(p.y-pos.y)>10)continue;
+      const c=Math.abs(Math.cos(root.rotation.y)),s=Math.abs(Math.sin(root.rotation.y));
+      for(const [w,l,bottom,top] of [[width,length,-0.48,1.05],[width*0.68,length*0.38,1.05,3.1]]){
+        const hx=(w*c+l*s)/2,hz=(w*s+l*c)/2;
+        const box=new THREE.Box3(new THREE.Vector3(p.x-hx,p.y+bottom,p.z-hz),new THREE.Vector3(p.x+hx,p.y+top,p.z+hz));
+        box.noGrapple=true;boxes.push(box);
+      }
+    }
+    return boxes;
+  }
   updateVessels(0);
-  return { updateVessels, bridgeRoutes, mainlandEdge, mainlandOuter };
+  return { updateVessels, boatBounds,bridgeRoutes, mainlandEdge, mainlandOuter };
 }

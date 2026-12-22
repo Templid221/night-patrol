@@ -76,10 +76,23 @@ export function createDispatch(world) {
     return {...source,mesh,lights,claimed:false,siren:false,goal:null,curb:null,avoid:null};
   }
   for(let i=0;i<3;i++) cops.push(reserveUnit(patrol));
+  // Permanently stationed patrols in each mainland district shorten response
+  // times when an assault happens far from headquarters.
+  for(const [x,z] of [[-1566,-145],[1566,145],[-145,-1566],[145,1566],[-319,-319],[319,319]]){
+    const unit=reserveUnit(patrol);
+    const node=nearest({x,z});
+    unit.home=new THREE.Vector3(node.x,0,node.z);
+    unit.mesh.position.copy(unit.home);
+    unit.district=true;
+    unit.route=[node,nearest({x:node.x+step*3,z:node.z}),nearest({x:node.x+step*3,z:node.z+step*3}),nearest({x:node.x,z:node.z+step*3})];
+    unit.routeIndex=1;
+    unit.mesh.visible=true;unit.goal=node;
+    fleet.push(unit);cops.push(unit);
+  }
   function deploy(unit) {
-    if(unit.mesh.visible || fleet.some(v=>v.mesh.position.distanceTo(unit.home)<9)) return;
+    if(unit.mesh.visible || fleet.some(v=>v.mesh.visible && v!==unit && v.mesh.position.distanceTo(unit.home)<9)) return;
     unit.mesh.visible=true;
-    fleet.push(unit);
+    if(!fleet.includes(unit))fleet.push(unit);
   }
   const circuit=[[-3,1],[-3,-3],[3,-3],[3,1]].map(([x,z])=>nearest({x:x*step,z:z*step}));
   let index=0;
@@ -87,7 +100,7 @@ export function createDispatch(world) {
   function drive(unit,target,dt,speed) {
     const p=unit.mesh.position;
     if(unit.disabled>0) return;
-    if(!unit.goal) unit.goal={x:unit.home.x,z:unit.home.z+16};
+    if(!unit.goal)unit.goal=unit.district?nearest(unit.home):{x:unit.home.x,z:unit.home.z+16};
     const destination=nearest(target);
     if(Math.hypot(p.x-unit.goal.x,p.z-unit.goal.z)<0.1) {
       p.x=unit.goal.x;
@@ -170,19 +183,26 @@ export function createDispatch(world) {
       gain.gain.setTargetAtTime(driven?.siren?0.047:0,audio.currentTime,0.025);
       tone.frequency.setTargetAtTime(780+310*Math.sin(time*(driven?.emergency==='fire'?3:6)),audio.currentTime,0.02);
     }
-    const desired=pursuit?1+level:backup?2:1;
-    const count=Math.min(cops.length,desired+cops.filter(c=>c.claimed).length);
-    for(let i=0;i<count;i++) deploy(cops[i]);
-    if(fire && engine.claimed) engine=reserveUnit(engine);
-    if(fire) deploy(engine);
-    for(const [i,unit] of cops.entries()) {
-      if(!unit.mesh.visible || unit===driven || unit.claimed) continue;
-      const responding=i<count && (pursuit || backup);
-      unit.siren=Boolean(responding);
-      if(pursuit && blind) continue;
-      const target=responding?(pursuit?player:backup):circuit[(index+i)%circuit.length];
-      if(!responding && Math.hypot(target.x-unit.mesh.position.x,target.z-unit.mesh.position.z)<3) index=(index+1)%circuit.length;
-      if(responding && Math.hypot(unit.mesh.position.x-target.x,unit.mesh.position.z-target.z)<15) continue;
+    const desired=pursuit?Math.min(cops.length,2+level):backup?2:1;
+    const objective=pursuit?player:backup;
+    const available=cops.filter(unit=>!unit.claimed && unit!==driven);
+    const response=objective?new Set(available.slice().sort((a,b)=>
+      (a.mesh.visible?a.mesh.position:a.home).distanceToSquared(objective)-
+      (b.mesh.visible?b.mesh.position:b.home).distanceToSquared(objective)).slice(0,desired)):new Set();
+    for(const unit of response)deploy(unit);
+    if(fire && engine.claimed)engine=reserveUnit(engine);
+    if(fire)deploy(engine);
+    for(const [i,unit] of cops.entries()){
+      if(!unit.mesh.visible || unit===driven || unit.claimed)continue;
+      const responding=response.has(unit);
+      unit.siren=responding;
+      if(pursuit&&blind&&responding)continue;
+      let target=responding?objective:unit.district?unit.route[unit.routeIndex]:circuit[(index+i)%circuit.length];
+      if(!responding && Math.hypot(target.x-unit.mesh.position.x,target.z-unit.mesh.position.z)<3){
+        if(unit.district){unit.routeIndex=(unit.routeIndex+1)%unit.route.length;target=unit.route[unit.routeIndex];}
+        else index=(index+1)%circuit.length;
+      }
+      if(responding && Math.hypot(unit.mesh.position.x-target.x,unit.mesh.position.z-target.z)<13)continue;
       drive(unit,target,dt,responding?29+level*2:12);
     }
     if(engine.mesh.visible && engine!==driven && !engine.claimed) {
@@ -199,7 +219,18 @@ export function createDispatch(world) {
       }
     }
   }
-  return {update,toggle,cops,get engine(){return engine;},mute(){
+  function reset(){
+    index=0;
+    for(const unit of [...cops,engine]){
+      unit.siren=false;unit.disabled=0;unit.goal=unit.curb=unit.avoid=null;
+      if(unit.claimed)continue;
+      unit.mesh.position.copy(unit.home);
+      unit.mesh.rotation.set(0,-Math.PI/2,0,'YXZ');
+      unit.mesh.visible=(unit===patrol || unit===engine || unit.district) && fleet.includes(unit);
+      if(unit.district){unit.routeIndex=1;unit.goal=nearest(unit.home);}
+    }
+  }
+  return {update,toggle,reset,cops,get engine(){return engine;},mute(){
     if(gain) {
       gain.gain.cancelScheduledValues(audio.currentTime);
       gain.gain.value=0;

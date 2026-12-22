@@ -1,3 +1,4 @@
+import {aimThroughThrow,releaseTime} from './grapplePose.js';
 // The downloaded Joker is a single textured mesh in an A-pose, facing +Z.
 // Joint locations below are fitted to this asset's original units and pose.
 const JOINTS = [
@@ -99,7 +100,7 @@ export function buildJokerRig(source) {
   mesh.updateMatrixWorld(true);
   mesh.bind(new THREE.Skeleton(list));
   mesh.frustumCulled = false;
-  return { mesh, bones, aim: new THREE.Quaternion(), aimDirection: new THREE.Vector3(), muzzle: new THREE.Vector3() };
+  return { mesh, bones, aim: new THREE.Quaternion(), aimDirection: new THREE.Vector3(), throwScratch:new THREE.Vector3(), restArm:bones.rightElbow.position.clone().normalize(), muzzle: new THREE.Vector3() };
 }
 
 function poseBone(bone, x, y, z, blend) {
@@ -109,10 +110,10 @@ function poseBone(bone, x, y, z, blend) {
 }
 
 export function poseJoker(rig, state) {
-  const { dt, time, phase, speed, deployed, grounded, gliding, grappling, verticalSpeed, land, gadget, gadgetAge, target } = state;
+  const { dt, time, phase, speed, deployed, grounded, gliding, grappling, verticalSpeed, land, gadget, gadgetAge, target, throwAge=null } = state;
   const b = rig.bones;
   const blend = 1 - Math.exp(-15 * dt);
-  const run = Math.min(1, speed / 10.5);
+  const run = Math.min(1, speed / 5);
   const sprint = THREE.MathUtils.smoothstep(speed, 10, 15);
   const swing = Math.sin(phase);
   const step = Math.cos(phase);
@@ -126,6 +127,12 @@ export function poseJoker(rig, state) {
     thigh = [-0.45, 0.22]; knee = [0.85, 0.42];
     arm = [-1.5, -0.55]; elbow = [0, -0.45];
     chestX = 0.08;
+    if(throwAge!==null && throwAge<releaseTime){
+      const windup=Math.sin(Math.PI*Math.min(1,throwAge/releaseTime));
+      chestY=windup*0.52;
+      arm[1]-=windup*0.85;
+      elbow[0]=-0.38*(1-THREE.MathUtils.smoothstep(throwAge,0.25,releaseTime));
+    }
   } else if (deployed && gadget === 'slam') {
     thigh = [-0.13, -0.13]; knee = [0.32, 0.32];
     arm = [-0.4, -0.4]; elbow = [-0.15, -0.15];
@@ -140,12 +147,13 @@ export function poseJoker(rig, state) {
     knee = [0.95, 0.32];
     arm = [-0.62, 0.3]; elbow = [-0.5, -0.65];
   } else if (deployed && speed > 0.4) {
-    const drive = run * (0.5 + sprint * 0.35);
+    const drive=run*(0.39+0.39*sprint);
+    const armDrive=run*(0.32+0.39*sprint);
     thigh = [-swing * drive, swing * drive];
-    knee = [Math.max(0, step) * run, Math.max(0, -step) * run];
+    knee = [0.055+Math.max(0,step)*run*(0.6+0.62*sprint),0.055+Math.max(0,-step)*run*(0.6+0.62*sprint)];
     foot = [-Math.max(0, -step) * 0.25, -Math.max(0, step) * 0.25];
-    arm = [swing * drive, -swing * drive];
-    elbow = [-0.48 - sprint * 0.35, -0.48 - sprint * 0.35];
+    arm = [swing*armDrive,-swing*armDrive];
+    elbow = [-0.25-0.48*sprint-0.12*Math.max(0,-swing),-0.25-0.48*sprint-0.12*Math.max(0,swing)];
     chestY = swing * 0.08 * run;
     chestX = run * 0.08;
   }
@@ -193,9 +201,9 @@ export function poseJoker(rig, state) {
     rig.aimDirection.copy(target);
     b.rightArm.parent.worldToLocal(rig.aimDirection);
     rig.aimDirection.sub(b.rightArm.position).normalize();
-    const restDirection = b.rightElbow.position.clone().normalize();
-    rig.aim.setFromUnitVectors(restDirection, rig.aimDirection);
-    b.rightArm.quaternion.slerp(rig.aim, blend);
+    aimThroughThrow(rig.aimDirection,throwAge,rig.throwScratch);
+    rig.aim.setFromUnitVectors(rig.restArm,rig.aimDirection);
+    b.rightArm.quaternion.slerp(rig.aim,1-Math.exp(-36*dt));
   }
   b.rightHand.getWorldPosition(rig.muzzle);
 }

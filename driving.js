@@ -1,6 +1,6 @@
 // Cars face local +X, like the existing traffic models. The same road profile
 // used by AI traffic supports the player across the suspension bridge ramps.
-export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, blockSpacing, islandHalf, mainlandEdge, mainlandOuter }) {
+export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, blockSpacing, islandHalf, mainlandEdge, mainlandOuter,civilians=[] }) {
   let current = null;
   let speed = 0;
   let length, width;
@@ -8,20 +8,21 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
   const exit = new THREE.Vector3();
   const parkCenter = blockSpacing * 3.5;
 
-  function bridgeAt(x, z) {
+  function bridgeAt(x,z,roadOnly) {
     for (const bridge of bridgeRoutes) {
       const along = bridge.sign * ((bridge.axis === 'x' ? x : z)) - islandHalf;
       const across = (bridge.axis === 'x' ? z : x) - bridge.offset;
-      if (along >= bridge.start && along <= bridge.end && Math.abs(across) <= bridge.width/2-0.4) {
-        return bridge.roadHeight(along);
+      if (along >= bridge.start && along <= bridge.end && Math.abs(across) <= bridge.width/2) {
+        if(roadOnly && Math.abs(across)>bridge.roadWidth/2-0.1)return null;
+        return bridge.roadHeight(along)+(Math.abs(across)>=bridge.roadWidth/2?bridge.sidewalkHeight:0);
       }
     }
-    return null;
+    return undefined;
   }
 
   function surface(x, z, roadOnly = true) {
-    const bridgeHeight = bridgeAt(x, z);
-    if (bridgeHeight !== null) return bridgeHeight;
+    const bridge = bridgeAt(x,z,roadOnly);
+    if(bridge!==undefined)return bridge;
     const radius = Math.max(Math.abs(x), Math.abs(z));
     if (radius > mainlandOuter || (radius > islandHalf && radius < mainlandEdge)) return null;
     if (!roadOnly) return 0;
@@ -46,7 +47,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
 
   function enter(pos, role) {
     const source = closest(pos);
-    if (!source || (source.emergency && role!=='batman')) return false;
+    if (!source || (source.emergency && role!=='batman') || (source.owner && source.owner!==role)) return false;
     length=source.halfW;
     width=source.halfD;
     current = takeCar(source);
@@ -80,7 +81,8 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     for (const other of cars) {
       if (other === current) continue;
       const p = other.mesh.position;
-      if (Math.abs(p.y-y) > 1.55 || Math.abs(p.x-x) > 6 || Math.abs(p.z-z) > 6) continue;
+      const reach=Math.hypot(length,width)+Math.hypot(other.halfW,other.halfD);
+      if (Math.abs(p.y-y)>1.55 || Math.abs(p.x-x)>reach || Math.abs(p.z-z)>reach)continue;
       const oc = Math.abs(Math.cos(other.mesh.rotation.y)), os = Math.abs(Math.sin(other.mesh.rotation.y));
       const hx = other.halfW*oc + other.halfD*os, hz = other.halfW*os + other.halfD*oc;
       if (overlaps(x,z,yaw,p.x,p.z,hx,hz)) {
@@ -88,19 +90,26 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
         if (Math.hypot(p.x-x,p.z-z) <= Math.hypot(p.x-current.mesh.position.x,p.z-current.mesh.position.z)+0.0001) return false;
       }
     }
+    for(const person of civilians){
+      const q=person.position;
+      if(Math.abs(q.y-y)>1.5 || Math.abs(q.x-x)>5 || Math.abs(q.z-z)>5)continue;
+      if(overlaps(x,z,yaw,q.x,q.z,0.3,0.3) &&
+        Math.hypot(q.x-x,q.z-z)<=Math.hypot(q.x-current.mesh.position.x,q.z-current.mesh.position.z)+0.001)return false;
+    }
     return true;
   }
 
-  function update(dt, keys, pos) {
+  function update(dt, keys, pos,ability=1) {
     const mesh = current.mesh;
     const forward = keys.has('KeyW'), reverse = keys.has('KeyS');
     const throttle = Number(forward) - Number(reverse);
     const handbrake = keys.has('Space');
-    const maxSpeed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 38 : 26;
+    const boost=keys.has('ShiftLeft') || keys.has('ShiftRight');
+    const maxSpeed=(current.owner==='batman'?(boost?46:32):(boost?38:26))*ability;
     const braking = throttle * speed < 0;
     if (handbrake || !throttle) speed = THREE.MathUtils.damp(speed, 0, handbrake ? 9 : 2.3, dt);
     else if (braking) speed += throttle * Math.min(Math.abs(speed), 30*dt);
-    else speed = THREE.MathUtils.clamp(speed + throttle * 14 * dt, -10, maxSpeed);
+    else speed = THREE.MathUtils.clamp(speed + throttle * (current.owner==='batman'?18:14) * dt, -10, maxSpeed);
     const steer = Number(keys.has('KeyA')) - Number(keys.has('KeyD'));
     const steps = Math.max(1, Math.ceil(Math.abs(speed)*dt/0.45));
     const step = dt / steps;
@@ -159,5 +168,10 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     return false;
   }
 
-  return { closest, enter, update, leave, get car() { return current; }, get speed() { return speed; } };
+  function reset(){
+    if(current)leaveCar();
+    current=null;speed=0;
+  }
+
+  return { closest, enter, update, leave, reset, get car() { return current; }, get speed() { return speed; } };
 }
