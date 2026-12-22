@@ -3,6 +3,7 @@ import { createVigilanteRig, animateVigilante } from './player.js';
 import { buildRiggedBatman } from './batmanRig.js';
 
 const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x080d18, 0.00145);
 const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.3, 1800);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -13,7 +14,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
 document.body.appendChild(renderer.domElement);
 
-const { colliders, roofPerches, patrols, cars, updateTraffic, spawnY } = buildGothamCity(scene);
+const { colliders, roofPerches, patrols, cars, updateTraffic, updatePedestrians, spawnY } = buildGothamCity(scene);
 const rig = createVigilanteRig(scene);
 
 // ---- Batman GLB model: one static mesh (no skeleton), so the whole body is animated as a single piece ----
@@ -75,11 +76,21 @@ let stridePhase = 0;
 let landKick = 0;
 let prevGrounded = true;
 let maxFall = 0;
+let impactShake = 0;
+let previousGroundedForImpact = true;
+let shockBolts = [];
+
+function spawnLandingDust() {
+  const group = new THREE.Group(); const mat = new THREE.MeshBasicMaterial({ color: 0x9ca5af, transparent: true, opacity: 0.42, depthWrite: false });
+  for (let i = 0; i < 12; i++) { const p = new THREE.Mesh(new THREE.SphereGeometry(0.18 + (i % 3) * 0.04, 7, 5), mat); const a = i * Math.PI * 2 / 12; p.position.set(Math.cos(a) * 0.5, 0.08, Math.sin(a) * 0.5); group.add(p); }
+  group.position.copy(playerPos); scene.add(group); const start = clock.elapsedTime;
+  const tick = () => { const age = clock.elapsedTime - start; group.scale.set(1 + age * 2.6, 0.5 + age * 1.4, 1 + age * 2.6); group.position.y += 0.006; mat.opacity = Math.max(0, 0.42 * (1 - age / 0.8)); if (age < 0.8) requestAnimationFrame(tick); else scene.remove(group); }; requestAnimationFrame(tick);
+}
 
 function animateModel(dt, speed) {
   const t = clock.elapsedTime;
   if (!grounded) maxFall = Math.min(maxFall, playerVel.y);
-  else if (!prevGrounded) { if (maxFall < -8) landKick = 1; maxFall = 0; }
+  else if (!prevGrounded) { if (maxFall < -8) { landKick = 1; impactShake = Math.min(0.7, Math.abs(maxFall) * 0.025); spawnLandingDust(); } maxFall = 0; }
   prevGrounded = grounded;
   landKick = Math.max(0, landKick - dt * 4.5);
   stridePhase += dt * speed * 0.9;
@@ -129,15 +140,18 @@ function animateBones(dt, speed, run, sprint, t) {
 
 const cableGeo = new THREE.CylinderGeometry(0.065, 0.065, 1, 8);
 cableGeo.rotateX(Math.PI / 2);
-const cableMat = new THREE.MeshBasicMaterial({ color: 0x38e8ff });
+const cableMat = new THREE.MeshPhysicalMaterial({ color: 0x8296a8, emissive: 0x174d68, emissiveIntensity: 0.55, metalness: 0.92, roughness: 0.22 });
 const grappleCable = new THREE.Mesh(cableGeo, cableMat);
 grappleCable.visible = false;
 scene.add(grappleCable);
 
-const anchorMarker = new THREE.Mesh(
-  new THREE.OctahedronGeometry(0.42, 0),
-  new THREE.MeshBasicMaterial({ color: 0xf2c14e })
-);
+const anchorMarker = new THREE.Group();
+const reticleMat = new THREE.MeshBasicMaterial({ color: 0xffbd62, transparent: true, opacity: 0.92, depthWrite: false });
+for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+  const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.035, 0.035), reticleMat); bracket.position.set(sx * 0.26, sy * 0.26, 0); anchorMarker.add(bracket);
+  const vertical = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.34, 0.035), reticleMat); vertical.position.set(sx * 0.26, sy * 0.26, 0); anchorMarker.add(vertical);
+}
+const elevation = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.8, 0.025), reticleMat); elevation.position.y = 0.65; anchorMarker.add(elevation);
 anchorMarker.visible = false;
 scene.add(anchorMarker);
 
@@ -329,6 +343,7 @@ function triggerGrapple() {
   grounded = false;
   gliding = false;
   anchorMarker.position.copy(grappleTarget);
+  anchorMarker.position.y += 0.15;
   anchorMarker.visible = true;
 }
 
@@ -347,33 +362,35 @@ function triggerShock() {
   }
 
   const ring = new THREE.Mesh(
-    new THREE.RingGeometry(0.4, 1.1, 24),
-    new THREE.MeshBasicMaterial({ color: 0x38e8ff, side: THREE.DoubleSide })
+    new THREE.RingGeometry(0.72, 1.0, 64),
+    new THREE.MeshBasicMaterial({ color: 0x55edff, side: THREE.DoubleSide, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false })
   );
   ring.rotation.x = -Math.PI / 2;
   ring.position.set(playerPos.x, playerPos.y + 0.2, playerPos.z);
   scene.add(ring);
+  const sparks = new THREE.Group(); sparks.position.copy(playerPos); sparks.position.y += 0.18; scene.add(sparks);
+  const boltMat = new THREE.LineBasicMaterial({ color: 0x8ffaff, transparent: true, opacity: 0.95 });
+  for (let b = 0; b < 12; b++) { const a = b * Math.PI / 6, pts = []; for (let j = 0; j <= 6; j++) { const r = 0.5 + j * 0.58; const jitter = j === 0 || j === 6 ? 0 : (Math.random() - 0.5) * 0.45; pts.push(new THREE.Vector3(Math.cos(a + jitter) * r, 0.08 + Math.random() * 0.12, Math.sin(a + jitter) * r)); } sparks.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), boltMat)); }
+  for (let i = 0; i < 24; i++) { const spark = new THREE.Mesh(new THREE.SphereGeometry(0.045, 5, 4), new THREE.MeshBasicMaterial({ color: 0xa9ffff })); const a = Math.random() * Math.PI * 2; spark.position.set(Math.cos(a) * (0.4 + Math.random() * 1.1), 0.1 + Math.random() * 0.8, Math.sin(a) * (0.4 + Math.random() * 1.1)); sparks.add(spark); }
 
-  let scale = 1;
-  const expand = setInterval(() => {
-    scale += 1.4;
-    ring.scale.setScalar(scale);
-    if (scale > 9) {
-      clearInterval(expand);
-      scene.remove(ring);
-    }
-  }, 24);
+  const born = clock.elapsedTime;
+  const flash = new THREE.PointLight(0x42dfff, 4.5, 28, 1.6);
+  flash.position.copy(playerPos).y += 1.4; scene.add(flash);
+  const tick = () => { const age = clock.elapsedTime - born; ring.scale.setScalar(1 + age * 13); sparks.scale.setScalar(1 + age * 7); sparks.rotation.y += 0.035; ring.material.opacity = Math.max(0, 0.95 - age * 1.5); flash.intensity = Math.max(0, 4.5 - age * 10); if (age > 0.65) { scene.remove(ring); scene.remove(flash); scene.remove(sparks); return; } requestAnimationFrame(tick); }; requestAnimationFrame(tick);
 }
 
 function triggerSmoke() {
   smokeCooldown = 3.0;
-  const cloud = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(4.2, 1),
-    new THREE.MeshBasicMaterial({ color: 0x1b2436, transparent: true, opacity: 0.75 })
-  );
-  cloud.position.set(playerPos.x, playerPos.y + 1.2, playerPos.z);
-  scene.add(cloud);
-  activeSmokeCloud = cloud;
+  const cloud = new THREE.Group();
+  const smokeMat = new THREE.MeshBasicMaterial({ color: 0x778294, transparent: true, opacity: 0.24, depthWrite: false, blending: THREE.NormalBlending });
+  for (let i = 0; i < 9; i++) {
+    const puff = new THREE.Sprite(new THREE.SpriteMaterial({ color: i % 3 === 0 ? 0x99745b : 0x8290a3, transparent: true, opacity: 0.25, depthWrite: false }));
+    puff.position.set(Math.sin(i * 2.4) * 1.2, (i % 3) * 0.55, Math.cos(i * 2.4) * 1.2);
+    puff.scale.set(2.2 + (i % 3) * 0.45, 2.8 + (i % 2) * 0.5, 1); cloud.add(puff);
+  }
+  cloud.position.set(playerPos.x, playerPos.y + 0.65, playerPos.z); scene.add(cloud); activeSmokeCloud = cloud;
+  const smokeCanvas = document.createElement('canvas'); smokeCanvas.width = smokeCanvas.height = 128; const smokeCtx = smokeCanvas.getContext('2d'); const smokeGrad = smokeCtx.createRadialGradient(64, 64, 3, 64, 64, 62); smokeGrad.addColorStop(0, 'rgba(220,228,240,0.72)'); smokeGrad.addColorStop(0.42, 'rgba(142,158,180,0.38)'); smokeGrad.addColorStop(1, 'rgba(60,72,92,0)'); smokeCtx.fillStyle = smokeGrad; smokeCtx.fillRect(0, 0, 128, 128); const smokeTexture = new THREE.CanvasTexture(smokeCanvas); cloud.children.forEach((p) => { p.material.map = smokeTexture; p.material.needsUpdate = true; });
+  const born = clock.elapsedTime; const animateSmoke = () => { const age = clock.elapsedTime - born; cloud.scale.setScalar(0.7 + Math.min(age, 1.3)); cloud.position.y += 0.003; cloud.children.forEach((p, i) => { p.material.opacity = Math.max(0, 0.28 * (1 - age / 3.4)); p.position.x += Math.sin(age * 1.5 + i) * 0.002; }); if (age < 3.4) requestAnimationFrame(animateSmoke); else { scene.remove(cloud); if (activeSmokeCloud === cloud) activeSmokeCloud = null; } }; requestAnimationFrame(animateSmoke);
 
   for (let i = 0; i < patrols.length; i++) {
     const guard = patrols[i];
@@ -382,10 +399,6 @@ function triggerSmoke() {
     }
   }
 
-  setTimeout(() => {
-    scene.remove(cloud);
-    if (activeSmokeCloud === cloud) activeSmokeCloud = null;
-  }, 3400);
 }
 
 function updatePatrolsAndCars(dt) {
@@ -561,6 +574,7 @@ function updateSimulation(dt) {
   updateCableVisual();
 
   const horizSpeed = Math.hypot(playerVel.x, playerVel.z);
+  if (grappleActive) { const aim = Math.atan2(grappleTarget.x - playerPos.x, grappleTarget.z - playerPos.z); let ad = Math.atan2(Math.sin(aim - facing), Math.cos(aim - facing)); facing += ad * Math.min(1, dt * 9); }
   if (horizSpeed > 0.6) {                      // the model's front is +z, so turn it toward the direction of travel
     const target = Math.atan2(playerVel.x, playerVel.z);
     let diff = target - facing;
@@ -572,7 +586,7 @@ function updateSimulation(dt) {
   if (useGLB) {
     animateModel(dt, horizSpeed);
   } else {
-    animateVigilante(rig, { speed: horizSpeed, grounded, gliding, time: clock.elapsedTime });
+    animateVigilante(rig, { speed: horizSpeed, grounded, gliding, grappleActive, grappleThrowElapsed: clock.elapsedTime % 1, time: clock.elapsedTime, dt });
   }
 
   const pivot = new THREE.Vector3(playerPos.x, playerPos.y + 1.85 * HERO_SCALE, playerPos.z);
@@ -594,7 +608,9 @@ function updateSimulation(dt) {
   }
 
   smoothedCamDist = THREE.MathUtils.lerp(smoothedCamDist, targetDist, Math.min(1, 14 * dt));
+  impactShake = Math.max(0, impactShake - dt * 1.9);
   camera.position.copy(pivot).addScaledVector(probeDir, smoothedCamDist);
+  if (impactShake > 0) { camera.position.x += (Math.random() - 0.5) * impactShake; camera.position.y += (Math.random() - 0.5) * impactShake * 0.7; }
   camera.lookAt(pivot);
 
   const canGrapple = deployed && Boolean(findGrappleDestination());
@@ -631,6 +647,7 @@ function animate() {
   if (smokeCooldown > 0) smokeCooldown = Math.max(0, smokeCooldown - dt);
 
   updateSimulation(dt);
+  updatePedestrians?.(dt);
   renderer.render(scene, camera);
 }
 

@@ -147,7 +147,9 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
 
   // ---------------- Street furniture on each sidewalk ----------------
   const pole = new Batch(cyl, std(0x20242e, 0.5, 0.6));
-  const lampHead = new Batch(box, new THREE.MeshBasicMaterial({ color: 0xffe2a8 }));
+  const lampHead = new Batch(box, new THREE.MeshPhysicalMaterial({ color: 0x252a32, emissive: 0xff8b2a, emissiveIntensity: 2.1, roughness: 0.34, metalness: 0.6 }));
+  const lampArm = new Batch(cyl, std(0x252a32, 0.38, 0.72));
+  const lampLens = new Batch(box, new THREE.MeshBasicMaterial({ color: 0xffa03a }));
   const tlHead = new Batch(box, std(0x101218, 0.6, 0.4));
   const tlLamp = new Batch(box, bright());
   const hydrant = new Batch(cyl, std(0xb8221c, 0.6, 0.3));
@@ -166,9 +168,13 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
     }
     for (const side of [-1, 1]) for (const along of [-9, 9]) {                                   // street lamps
       pole.add(cx + side * 20, 3.1, cz + along, 0.16, 6.2, 0.16);
-      lampHead.add(cx + side * 19.3, 6.2, cz + along, 1.0, 0.15, 0.4);
+      lampArm.add(cx + side * 19.72, 6.1, cz + along, 0.09, 0.82, 0.09, 0, 0, Math.PI / 2);
+      lampHead.add(cx + side * 19.05, 6.05, cz + along, 0.88, 0.22, 0.42, 0, 0, -side * 0.08);
+      lampLens.add(cx + side * 18.98, 5.92, cz + along, 0.48, 0.025, 0.25);
       pole.add(cx + along, 3.1, cz + side * 20, 0.16, 6.2, 0.16);
-      lampHead.add(cx + along, 6.2, cz + side * 19.3, 0.4, 0.15, 1.0);
+      lampArm.add(cx + along, 6.1, cz + side * 19.72, 0.09, 0.82, 0.09, 0, 0, Math.PI / 2);
+      lampHead.add(cx + along, 6.05, cz + side * 19.05, 0.42, 0.22, 0.88, 0, 0, side * 0.08);
+      lampLens.add(cx + along, 5.92, cz + side * 18.98, 0.25, 0.025, 0.48);
     }
     hydrant.add(cx + (rand() - 0.5) * 30, 0.42 + 0.4, cz + (rand() < 0.5 ? 20.2 : -20.2), 0.35, 0.8, 0.35);
     for (let i = 0; i < 3; i++) bin.add(cx + (rand() < 0.5 ? 20.3 : -20.3), 0.42 + 0.45, cz + (rand() - 0.5) * 34, 0.55, 0.9, 0.55);
@@ -201,8 +207,11 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
 
   // ---------------- Cars ----------------
   const carBody = merge([
-    { geo: box, m: at(0, 0.65, 0).scale(new THREE.Vector3(4.4, 0.7, 1.9)) },
-    { geo: box, m: at(-0.2, 1.3, 0).scale(new THREE.Vector3(2.3, 0.65, 1.7)) }
+    { geo: box, m: at(0, 0.56, 0).scale(new THREE.Vector3(4.6, 0.54, 1.92)) },
+    { geo: box, m: at(-0.25, 1.12, 0).scale(new THREE.Vector3(2.15, 0.5, 1.6)) },
+    { geo: new THREE.ConeGeometry(0.97, 1.05, 4), m: at(2.05, 0.53, 0, 0, 0, -Math.PI / 2).scale(new THREE.Vector3(1, 0.48, 1)) },
+    { geo: box, m: at(-2.05, 0.37, 0).scale(new THREE.Vector3(0.32, 0.16, 1.5)) },
+    { geo: box, m: at(-1.35, 0.84, 0).scale(new THREE.Vector3(0.12, 0.08, 1.5)) }
   ]);
   const carDark = merge([
     { geo: box, m: at(-0.2, 1.32, 0).scale(new THREE.Vector3(2.0, 0.42, 1.76)) },
@@ -215,7 +224,7 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
   const PAINTS = [0x15181f, 0x1d2a44, 0x4a1a22, 0x3a3f4a, 0x24352c, 0x6b6f78, 0x15181f, 0xd9a521];   // the last one is a taxi
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x0a0d14, roughness: 0.3, metalness: 0.6 });
   const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true });
-  const paintMats = PAINTS.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.3, metalness: 0.7, envMap, envMapIntensity: 1.0 }));
+  const paintMats = PAINTS.map((c) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.22, metalness: 0.62, clearcoat: 1, clearcoatRoughness: 0.05, envMap, envMapIntensity: 1.0 }));
 
   // moving traffic: two lanes on every street, in both directions
   const cars = [];
@@ -258,7 +267,7 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
     }
   }
 
-  [recess, glass, door, awning, blade, ...fascia, metal, backing, pole, lampHead, tlHead, tlLamp, hydrant, bin, white, yellow,
+  [recess, glass, door, awning, blade, ...fascia, metal, backing, pole, lampArm, lampHead, lampLens, tlHead, tlLamp, hydrant, bin, white, yellow,
     parked.paint, parked.dark, parked.lights].forEach((b) => b.build(scene));
 
   function updateTraffic(dt) {
@@ -276,5 +285,45 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
     }
   }
 
-  return { cars, updateTraffic };
+  // Sidewalk citizens: articulated low-poly silhouettes with varied coats and gait.
+  const pedestrians = [];
+  const cloth = [0x242936, 0x38332f, 0x1c2d3a, 0x51443a, 0x303b3a].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.92 }));
+  const skin = new THREE.MeshStandardMaterial({ color: 0x927866, roughness: 0.86 });
+  const limbGeo = new THREE.CylinderGeometry(0.055, 0.07, 0.42, 7);
+  for (let i = 0; i < 44; i++) {
+    const g = new THREE.Group(), coat = pick(cloth); g.userData.phase = rand() * Math.PI * 2;
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.23, 0.65, 8), coat); torso.position.y = 1.02; g.add(torso);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), skin); head.position.y = 1.48; g.add(head);
+    const arms = [], legs = [];
+    for (const side of [-1, 1]) {
+      const arm = new THREE.Group(); arm.position.set(side * 0.23, 1.25, 0); const upper = new THREE.Mesh(limbGeo, coat); upper.position.y = -0.19; arm.add(upper); g.add(arm); arms.push(arm);
+      const leg = new THREE.Group(); leg.position.set(side * 0.11, 0.7, 0); const trouser = new THREE.Mesh(limbGeo, coat); trouser.position.y = -0.21; leg.add(trouser); const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.25), darkMat); shoe.position.set(0, -0.43, 0.05); leg.add(shoe); g.add(leg); legs.push(leg);
+    }
+    const axis = rand() < 0.5 ? 'x' : 'z', side = rand() < 0.5 ? -1 : 1, block = Math.floor(rand() * 9) - 4;
+    const lane = block * blockSpacing + (axis === 'x' ? side * 19.1 : side * 19.1);
+    g.position.set(axis === 'x' ? -300 + rand() * 600 : lane, 0.42, axis === 'z' ? -300 + rand() * 600 : lane);
+    scene.add(g); pedestrians.push({ g, axis, dir: rand() < 0.5 ? -1 : 1, speed: 0.7 + rand() * 0.5, arms, legs });
+  }
+  let walkTime = 0;
+  function updatePedestrians(dt) {
+    walkTime += dt;
+    for (const p of pedestrians) {
+      // Keep a safe buffer from traffic and other citizens; walkers turn around at block corners.
+      let blocked = false;
+      for (const car of cars) { if (Math.abs(car.mesh.position.x - p.g.position.x) < 3.1 && Math.abs(car.mesh.position.z - p.g.position.z) < 2.8) { blocked = true; break; } }
+      for (const other of pedestrians) { if (other === p) continue; if (p.g.position.distanceToSquared(other.g.position) < 1.25) { blocked = true; break; } }
+      const d = p.dir * p.speed * dt * (blocked ? -0.35 : 1);
+      if (p.axis === 'x') { p.g.position.x += d; if (Math.abs(p.g.position.x) > 320 || Math.abs(p.g.position.x % blockSpacing) > 20.0) p.dir *= -1; }
+      else { p.g.position.z += d; if (Math.abs(p.g.position.z) > 320 || Math.abs(p.g.position.z % blockSpacing) > 20.0) p.dir *= -1; }
+      // Snap the cross street coordinate back to the sidewalk centerline, clear of façades and curbside cars.
+      if (p.axis === 'x') p.g.position.z = Math.round(p.g.position.z / blockSpacing) * blockSpacing + (p.g.position.z % blockSpacing < 0 ? -19.1 : 19.1);
+      else p.g.position.x = Math.round(p.g.position.x / blockSpacing) * blockSpacing + (p.g.position.x % blockSpacing < 0 ? -19.1 : 19.1);
+      p.g.rotation.y = p.axis === 'x' ? (p.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (p.dir > 0 ? 0 : Math.PI);
+      const phase = walkTime * 5 * p.speed + p.g.userData.phase;
+      p.legs[0].rotation.x = Math.sin(phase) * 0.45; p.legs[1].rotation.x = -Math.sin(phase) * 0.45;
+      p.arms[0].rotation.x = -Math.sin(phase) * 0.32; p.arms[1].rotation.x = Math.sin(phase) * 0.32;
+    }
+  }
+
+  return { cars, updateTraffic, pedestrians, updatePedestrians };
 }

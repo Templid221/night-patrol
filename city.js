@@ -95,7 +95,7 @@ function createFacadeTextures(rand, style = 'glass') {
   if (S.brick) {                                                  // individual bricks, slightly different in colour
     for (let y = 0; y < SIZE; y += 16) {
       for (let x = (y / 16) % 2 ? -16 : 0; x < SIZE; x += 32) {
-        ctx.fillStyle = `rgb(${72 + (Math.random() * 34 | 0)}, ${38 + (Math.random() * 20 | 0)}, ${30 + (Math.random() * 14 | 0)})`;
+        ctx.fillStyle = `rgb(${72 + (rand() * 34 | 0)}, ${38 + (rand() * 20 | 0)}, ${30 + (rand() * 14 | 0)})`;
         ctx.fillRect(x + 2, y + 2, 28, 12);
       }
     }
@@ -139,9 +139,9 @@ function createFacadeTextures(rand, style = 'glass') {
       ctx.save(); path(ctx, x0, y0, x1, y1, shape); ctx.clip();
       ctx.fillStyle = g; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
       if (lit) {
-        if (Math.random() < 0.7) { ctx.fillStyle = 'rgba(80,30,20,0.5)'; ctx.fillRect(x0, y0, 9, y1 - y0); ctx.fillRect(x1 - 9, y0, 9, y1 - y0); }   // curtains
-        if (Math.random() < 0.25) { ctx.fillStyle = 'rgba(30,15,8,0.45)'; for (let y = y0; y < y0 + (y1 - y0) * 0.45; y += 7) ctx.fillRect(x0, y, x1 - x0, 3); }   // blinds
-        if (Math.random() < 0.08) { ctx.fillStyle = 'rgba(20,10,6,0.85)'; const mx = (x0 + x1) / 2; ctx.beginPath(); ctx.arc(mx, y1 - 34, 7, 0, 7); ctx.fill(); ctx.fillRect(mx - 9, y1 - 26, 18, 26); }   // someone at the window
+        if (rand() < 0.7) { ctx.fillStyle = 'rgba(80,30,20,0.5)'; ctx.fillRect(x0, y0, 9, y1 - y0); ctx.fillRect(x1 - 9, y0, 9, y1 - y0); }   // curtains
+        if (rand() < 0.25) { ctx.fillStyle = 'rgba(30,15,8,0.45)'; for (let y = y0; y < y0 + (y1 - y0) * 0.45; y += 7) ctx.fillRect(x0, y, x1 - x0, 3); }   // blinds
+        if (rand() < 0.08) { ctx.fillStyle = 'rgba(20,10,6,0.85)'; const mx = (x0 + x1) / 2; ctx.beginPath(); ctx.arc(mx, y1 - 34, 7, 0, 7); ctx.fill(); ctx.fillRect(mx - 9, y1 - 26, 18, 26); }   // someone at the window
       } else {
         // Layered, soft skyline reflections; the angle and strength vary from pane to pane.
         const shine = 0.07 + visualRand() * 0.13;
@@ -271,14 +271,16 @@ export function buildGothamCity(scene) {
 
   const { map: facadeMap, roughnessMap: facadeRough, emissiveMap: facadeEmi } = createFacadeTextures(rand);
 
-  const glassTowerMat = new THREE.MeshStandardMaterial({
+  const glassTowerMat = new THREE.MeshPhysicalMaterial({
     map: facadeMap,
     roughnessMap: facadeRough,
     emissive: 0xffffff,
     emissiveMap: facadeEmi,
     emissiveIntensity: 1.1,
-    roughness: 0.25,
-    metalness: 0.82,
+    roughness: 0.1,
+    metalness: 0.55,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.08,
     envMap,
     envMapIntensity: 2.15
   });
@@ -722,6 +724,8 @@ export function buildGothamCity(scene) {
     const archetypeRoll = R();
     const isGlass = R() > 0.38;
     const buildingMat = isGlass ? glassTowerMat : stoneVariants[Math.floor(rand2() * 3)];
+    // Distinct skyline families: deco, neo-gothic, industrial, brownstone, and glass.
+    const facadeFamily = archetypeRoll < 0.2 ? 0 : archetypeRoll < 0.42 ? 1 : archetypeRoll < 0.62 ? 2 : archetypeRoll < 0.8 ? 3 : 4;
 
     let tiers;
     let baseMinH;
@@ -754,8 +758,19 @@ export function buildGothamCity(scene) {
       const tierH = baseMinH + R() * baseRangeH;
       if (!lite && t === 0) shopBlocks.push({ cx, cz, w: width, d: depth, y0: currentY, h: tierH });
       currentY = addSolidBox(cx, cz, width, depth, currentY, tierH, buildingMat, true);
-      width = Math.max(9, width - (4 + Math.floor(R() * 3)));
-      depth = Math.max(9, depth - (4 + Math.floor(R() * 3)));
+      const trimMat = facadeFamily === 0 ? goldAccentMat : facadeFamily === 1 ? gothicStoneMat : facadeFamily === 2 ? roofDeckMat : copperMat;
+      // Family-specific vertical ribs, heavy mechanical bands, or deco setback crown details.
+      if (facadeFamily === 0 || facadeFamily === 1) {
+        const ribCount = facadeFamily === 0 ? 6 : 4;
+        for (let rib = 0; rib < ribCount; rib++) {
+          const x = cx - width * 0.42 + rib * width * 0.84 / (ribCount - 1);
+          const fin = new THREE.Mesh(new THREE.BoxGeometry(0.42, tierH, 0.58), trimMat); fin.position.set(x, currentY - tierH / 2, cz + depth / 2 + 0.13); scene.add(fin);
+        }
+      } else if (facadeFamily === 2) {
+        for (let band = 0; band < 3; band++) { const ledge = new THREE.Mesh(new THREE.BoxGeometry(width + 0.55, 0.32, depth + 0.55), trimMat); ledge.position.set(cx, currentY - tierH + (band + 1) * tierH / 4, cz); scene.add(ledge); }
+      }
+      width = Math.max(9, width - (facadeFamily === 0 ? 7 : 4 + Math.floor(R() * 3)));
+      depth = Math.max(9, depth - (facadeFamily === 0 ? 7 : 4 + Math.floor(R() * 3)));
     }
 
     if (!lite && archetypeRoll < 0.28) billboards.push({ cx, cz, w: width, d: depth, topY: currentY });
@@ -830,6 +845,15 @@ export function buildGothamCity(scene) {
   });
   curbMesh.instanceMatrix.needsUpdate = true;
   scene.add(curbMesh);
+
+  // Rain-dark asphalt with fine aggregate and irregular reflective puddle streaks.
+  const roadCanvas = document.createElement('canvas'); roadCanvas.width = 512; roadCanvas.height = 512;
+  const roadCtx = roadCanvas.getContext('2d'); roadCtx.fillStyle = '#171c25'; roadCtx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 3200; i++) { const v = 18 + (rand() * 35 | 0); roadCtx.fillStyle = `rgba(${v},${v + 2},${v + 5},${0.08 + rand() * 0.2})`; roadCtx.fillRect(rand() * 512, rand() * 512, 1 + rand() * 3, 1); }
+  for (let i = 0; i < 34; i++) { roadCtx.fillStyle = `rgba(90,112,136,${0.025 + rand() * 0.045})`; roadCtx.beginPath(); roadCtx.ellipse(rand() * 512, rand() * 512, 10 + rand() * 44, 2 + rand() * 8, rand() * 3.14, 0, Math.PI * 2); roadCtx.fill(); }
+  const roadTex = new THREE.CanvasTexture(roadCanvas); roadTex.wrapS = roadTex.wrapT = THREE.RepeatWrapping; roadTex.repeat.set(30, 30); roadTex.encoding = THREE.sRGBEncoding;
+  const wetRoadMat = new THREE.MeshPhysicalMaterial({ map: roadTex, color: 0x818994, roughness: 0.28, metalness: 0.22, clearcoat: 0.85, clearcoatRoughness: 0.12, envMap, envMapIntensity: 0.55 });
+  const wetRoad = new THREE.Mesh(new THREE.PlaneGeometry(1100, 1100), wetRoadMat); wetRoad.rotation.x = -Math.PI / 2; wetRoad.position.y = 0.012; wetRoad.receiveShadow = true; scene.add(wetRoad);
 
   const street = buildStreetLife(scene, { blocks: shopBlocks, billboards, blockSpacing, envMap, colliders });
   buildRoofProps();

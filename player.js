@@ -5,22 +5,25 @@ export function createVigilanteRig(scene) {
   const proceduralGroup = new THREE.Group();
   root.add(proceduralGroup);
 
-  const undersuitMat = new THREE.MeshStandardMaterial({
+  const undersuitMat = new THREE.MeshPhysicalMaterial({
     color: 0x161c28,
-    roughness: 0.52,
-    metalness: 0.35
+    roughness: 0.82,
+    metalness: 0.18
   });
 
-  const armorMat = new THREE.MeshStandardMaterial({
+  const armorMat = new THREE.MeshPhysicalMaterial({
     color: 0x263042,
-    roughness: 0.32,
-    metalness: 0.78
+    roughness: 0.36,
+    metalness: 0.25,
+    clearcoat: 0.72,
+    clearcoatRoughness: 0.22
   });
 
-  const cowlMat = new THREE.MeshStandardMaterial({
+  const cowlMat = new THREE.MeshPhysicalMaterial({
     color: 0x090c14,
     roughness: 0.38,
-    metalness: 0.45
+    metalness: 0.32,
+    clearcoat: 0.5
   });
 
   const goldMat = new THREE.MeshStandardMaterial({
@@ -242,13 +245,14 @@ export function createVigilanteRig(scene) {
     panelGroup.position.set(t * 0.24, 0, 0);
     panelGroup.rotation.y = t * 0.18;
 
-    const panelGeo = new THREE.PlaneGeometry(0.36, 1.48, 2, 6);
+    const panelGeo = new THREE.PlaneGeometry(0.36, 1.48, 4, 12);
     panelGeo.translate(0, -0.74, 0);
     const panelMesh = new THREE.Mesh(panelGeo, capeMat);
     panelGroup.add(panelMesh);
 
     capePivot.add(panelGroup);
-    capePanels.push({ group: panelGroup, spreadFactor: t });
+    const base = panelGeo.attributes.position.array.slice();
+    capePanels.push({ group: panelGroup, mesh: panelMesh, base, spreadFactor: t, velocity: 0 });
   }
 
   const rig = {
@@ -340,14 +344,12 @@ export function animateVigilante(rig, { speed, grounded, gliding, grappleActive 
     rig.rightLeg.knee.rotation.x = 0.28;
 
     rig.capePivot.rotation.x = 1.25 + Math.sin(time * 14) * 0.06;
-    for (const p of rig.capePanels) {
-      p.group.rotation.z = p.spreadFactor * 0.72;
-    }
+    for (const p of rig.capePanels) { p.group.rotation.z = THREE.MathUtils.damp(p.group.rotation.z, p.spreadFactor * 0.72, 7, dt); deformCape(p, time, speed, true, dt); }
     return;
   }
 
   if (grappleActive) {
-    const k = 1 - Math.exp(-dt * 15);
+    const k = 1 - Math.exp(-dt * 9);
     const rise = THREE.MathUtils.smoothstep(grappleThrowElapsed, 0.18, 0.54);
     const pocket = 1 - THREE.MathUtils.smoothstep(grappleThrowElapsed, 0, 0.28);
     const release = THREE.MathUtils.smoothstep(grappleThrowElapsed, 0.5, 0.78);
@@ -368,12 +370,12 @@ export function animateVigilante(rig, { speed, grounded, gliding, grappleActive 
     rig.rightLeg.knee.rotation.x = settle(rig.rightLeg.knee.rotation.x, 0.5);
     rig.proceduralGroup.rotation.y = settle(rig.proceduralGroup.rotation.y, -0.16 * pocket + 0.06 * rise);
     rig.capePivot.rotation.x = settle(rig.capePivot.rotation.x, 0.62 + Math.sin(time * 13) * 0.08);
-    for (const p of rig.capePanels) p.group.rotation.z = settle(p.group.rotation.z, p.spreadFactor * 0.16);
+    for (const p of rig.capePanels) { p.group.rotation.z = settle(p.group.rotation.z, p.spreadFactor * 0.16); deformCape(p, time, speed, false, dt); }
     return;
   }
 
   for (const p of rig.capePanels) {
-    p.group.rotation.z = THREE.MathUtils.lerp(p.group.rotation.z, p.spreadFactor * 0.08, 0.2);
+    p.group.rotation.z = THREE.MathUtils.damp(p.group.rotation.z, p.spreadFactor * 0.08, 5, dt); deformCape(p, time, speed, false, dt);
   }
 
   if (!grounded) {
@@ -392,12 +394,13 @@ export function animateVigilante(rig, { speed, grounded, gliding, grappleActive 
   }
 
   const stride = Math.min(speed / 12, 1.45);
-  const swing = Math.sin(time * 11) * 0.78 * stride;
+  const phase = time * (7 + stride * 6);
+  const swing = Math.sin(phase) * 0.78 * stride;
 
   rig.leftLeg.hip.rotation.x = swing;
   rig.rightLeg.hip.rotation.x = -swing;
   rig.leftLeg.knee.rotation.x = Math.max(0, -swing * 0.95);
-  rig.rightLeg.knee.rotation.x = Math.max(0, swing * 0.95);
+  rig.rightLeg.knee.rotation.x = Math.max(0, swing * 0.95) + Math.max(0, Math.cos(phase) * 0.12 * stride);
 
   rig.leftArm.shoulder.rotation.set(-swing * 0.85, 0, -0.1);
   rig.rightArm.shoulder.rotation.set(swing * 0.85, 0, 0.1);
@@ -405,4 +408,17 @@ export function animateVigilante(rig, { speed, grounded, gliding, grappleActive 
   rig.rightArm.elbow.rotation.x = -0.35 - Math.max(0, -swing * 0.4);
 
   rig.capePivot.rotation.x = 0.18 + stride * 0.42 + Math.sin(time * 9) * 0.04;
+}
+
+function deformCape(panel, time, speed, glide, dt) {
+  const a = panel.mesh.geometry.attributes.position, base = panel.base;
+  const wind = Math.min(speed / 18, 1.4), flare = glide ? 0.42 : 0.08 + wind * 0.2;
+  for (let i = 0; i < a.count; i++) {
+    const x = base[i * 3], y = base[i * 3 + 1], row = THREE.MathUtils.clamp(-y / 1.48, 0, 1);
+    const wave = Math.sin(time * (4.2 + wind) + row * 5 + panel.spreadFactor * 3) * (0.035 + wind * 0.06);
+    a.array[i * 3] = x + panel.spreadFactor * flare * row + wave * row;
+    a.array[i * 3 + 1] = y;
+    a.array[i * 3 + 2] = base[i * 3 + 2] - row * (0.08 + wind * 0.2) + Math.sin(time * 5 + row * 4) * row * 0.035;
+  }
+  a.needsUpdate = true; panel.mesh.geometry.computeVertexNormals();
 }
