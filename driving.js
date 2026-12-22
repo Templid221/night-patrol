@@ -3,7 +3,7 @@
 export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, blockSpacing, islandHalf, mainlandEdge, mainlandOuter }) {
   let current = null;
   let speed = 0;
-  const length = 2.35, width = 1.02;
+  let length, width;
   const candidate = new THREE.Vector3();
   const exit = new THREE.Vector3();
   const parkCenter = blockSpacing * 3.5;
@@ -25,6 +25,8 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     const radius = Math.max(Math.abs(x), Math.abs(z));
     if (radius > mainlandOuter || (radius > islandHalf && radius < mainlandEdge)) return null;
     if (!roadOnly) return 0;
+    if (current?.emergency && Math.abs(x-current.home.x)<5 && z>=current.home.z-4.5 && z<current.home.z+9)
+      return Math.max(0, Math.min(0.42,(current.home.z+9-z)*0.21));
     if (Math.abs(x - parkCenter) < 50.8 && Math.abs(z - parkCenter) < 50.8) return null;
     const nearX = Math.abs(x - Math.round(x / blockSpacing) * blockSpacing);
     const nearZ = Math.abs(z - Math.round(z / blockSpacing) * blockSpacing);
@@ -42,9 +44,11 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     return best;
   }
 
-  function enter(pos) {
+  function enter(pos, role) {
     const source = closest(pos);
-    if (!source) return false;
+    if (!source || (source.emergency && role!=='batman')) return false;
+    length=source.halfW;
+    width=source.halfD;
     current = takeCar(source);
     speed = 0;
     pos.copy(current.mesh.position);
@@ -126,7 +130,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     const mesh = current.mesh, yaw = mesh.rotation.y;
     for (const side of [1,-1,2,-2]) {
       const lateral = Math.abs(side) === 1;
-      const distance = lateral ? 2.1 : 3.5;
+      const distance = lateral ? width+1.1 : length+1.25;
       const dx = lateral ? Math.sin(yaw) : Math.cos(yaw);
       const dz = lateral ? Math.cos(yaw) : -Math.sin(yaw);
       exit.copy(mesh.position);

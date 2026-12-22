@@ -1,3 +1,10 @@
+export const districtSites = [
+  {name:'EAST END CLOCK', x:1392, z:116, kind:'clock'},
+  {name:'BRISTOL OBSERVATORY', x:-116, z:-1392, kind:'observatory'},
+  {name:'COVENTRY CATHEDRAL', x:-1392, z:-116, kind:'cathedral'},
+  {name:'SOUTH SHIPYARD', x:116, z:1334, kind:'docks'}
+];
+
 export const landmarks = [
   {name:'POLICE HQ', x:-116,z:58, accent:0x16467d, title:'GOTHAM CITY POLICE'},
   {name:'FIRE STATION', x:116,z:-116, accent:0x9e2119, title:'ENGINE  14    •    LADDER  7'},
@@ -10,7 +17,8 @@ export function buildCivic(scene, colliders, bridges, shores) {
   const sphere=new THREE.SphereGeometry(0.5,10,8);
   const solid=new THREE.MeshStandardMaterial({roughness:0.63,metalness:0.18});
   const glow=new THREE.MeshBasicMaterial();
-  const batches=new Map(), gestures=[];
+  let batches=new Map();
+  const gestures=[], fleet=[];
   const dummy=new THREE.Object3D();
   const iron=0x202730, chrome=0x8797a0, gold=0xf5b63a, black=0x0c1119;
   let ox=0, oz=0, yaw=0;
@@ -119,6 +127,7 @@ export function buildCivic(scene, colliders, bridges, shores) {
     const mesh=new THREE.Mesh(new THREE.PlaneGeometry(width,height),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(canvas)}));
     mesh.position.set(ox+x,y,oz+z);
     scene.add(mesh);
+    return mesh;
   }
   // Staggered masonry joints and weathering, tiled over each civic facade.
   function masonry(fire) {
@@ -157,7 +166,17 @@ export function buildCivic(scene, colliders, bridges, shores) {
   function responseVehicle(x,fire) {
     const paint=fire?0xb61d13:0x152839, w=fire?2.65:2, d=fire?7.8:4.7;
     const front=13+d/2;
-    wall(ox+x,oz+13,w,d,0.42,fire?3.3:1.55);
+    // Assemble these same station models in vehicle space so every part follows the chassis.
+    const scenery=batches;
+    batches=new Map();
+    const mesh=new THREE.Group();
+    mesh.position.set(ox+x,0.42,oz+13);
+    mesh.rotation.set(0,-Math.PI/2,0,'YXZ');
+    const local=new THREE.Group();
+    local.rotation.y=Math.PI/2;
+    mesh.add(local);
+    scene.add(mesh);
+    const lights=[];
     part(paint,x,1.26,13,w,0.96,d);
     part(0xe9e9e6,x,1.39,13,w+0.04,0.29,d+0.03);
     part(0x233641,x,fire?2.58:1.96,fire?front-1.12:12.8,w-0.16,fire?1.25:0.65,fire?2.16:2.94,fire?box:windshield);
@@ -188,7 +207,11 @@ export function buildCivic(scene, colliders, bridges, shores) {
         }
       }
       part(0xffe7af,x+s*w*0.38,1.43,front+0.08,0.41,0.22,0.1,box,0,true);
-      part(s===1||fire?0xff1b15:0x195eff,x+s*0.4,fire?3.42:2.49,fire?front-1:13,0.77,0.18,0.38,box,0,true);
+      const lamp=new THREE.Mesh(box,new THREE.MeshBasicMaterial());
+      lamp.position.set(s*0.4,fire?3:2.07,fire?front-14:0);
+      lamp.scale.set(0.77,0.18,0.38);
+      lights.push(lamp);
+      local.add(lamp);
       part(black,x+s*w*0.54,fire?2.52:1.86,front-0.67,0.24,0.22,0.16);
     }
     if (fire) {
@@ -199,7 +222,24 @@ export function buildCivic(scene, colliders, bridges, shores) {
       }
       for (let k=0;k<17;k++) part(chrome,x,3.39,9+k*0.36,1,0.08,0.08);
     }
-    sign(fire?'ENGINE 14':'POLICE',x,1.63,front+0.09,1.14,0.21,paint);
+    const badge=sign(fire?'ENGINE 14':'POLICE',x,1.63,front+0.09,1.14,0.21,paint);
+    badge.position.sub(mesh.position);
+    local.add(badge);
+    for (const group of batches.values()) {
+      const parts=new THREE.InstancedMesh(group.geo,group.lit?glow:solid,group.items.length);
+      group.items.forEach(({matrix,color},i)=>{
+        matrix.elements[12]-=mesh.position.x;
+        matrix.elements[13]-=mesh.position.y;
+        matrix.elements[14]-=mesh.position.z;
+        parts.setMatrixAt(i,matrix);
+        parts.setColorAt(i,new THREE.Color(color));
+      });
+      local.add(parts);
+    }
+    batches=scenery;
+    fleet.push({ mesh, lights, halfW:d/2, halfD:w/2, height:fire?3.2:2.2,
+      emergency:fire?'fire':'police', model:fire?'Engine 14':'GCPD Cruiser',
+      home:mesh.position.clone(), volunteer:x>0, siren:false });
   }
   for (const [i,site] of landmarks.entries()) {
     origin(site.x,site.z);
@@ -269,7 +309,7 @@ export function buildCivic(scene, colliders, bridges, shores) {
     scene.add(mesh);
   }
   let time=0;
-  return dt=>{
+  function update(dt){
     time+=dt;
     for (const {sleeve,hand,y,phase} of gestures) {
       const lift=0.14*(1+Math.sin(time*3+phase))*Math.max(0,Math.sin(time+phase));
@@ -280,4 +320,5 @@ export function buildCivic(scene, colliders, bridges, shores) {
       }
     }
   };
+  return {update,fleet};
 }

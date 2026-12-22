@@ -64,18 +64,29 @@ export function buildRiggedBatman(geometry, material) {
   mat.side = THREE.DoubleSide;
   // Pin the shoulder seam and propagate two wind waves down the existing cape.
   // Evaluate in bind space before skinning, without uploading vertex buffers.
-  const wind = { value: new THREE.Vector2() };
+  const wind = { value: new THREE.Vector3() };
   mat.onBeforeCompile = shader => {
     shader.uniforms.capeWind = wind;
-    shader.vertexShader = 'uniform vec2 capeWind;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+    shader.vertexShader = 'uniform vec3 capeWind;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
       float hem = smoothstep(0.22, 0.48, -position.z) * smoothstep(0.0,1.52,1.82-position.y);
+      float wing = capeWind.z * smoothstep(0.28,0.53,-position.z);
+      float span = smoothstep(0.0,0.78,abs(position.x));
       float phase = capeWind.x - 5.0 * hem + 2.4 * position.x;
       float gust = sin(phase) + 0.38*sin(phase*2.3+position.x*4.0);
       float lift = capeWind.y;
       transformed.y += hem * (0.115 + 0.38*lift + (0.085+0.095*lift)*gust);
       transformed.z -= hem * (0.10 + 0.42*lift + 0.11*gust);
       transformed.x += hem * (0.085*sin(phase*0.6)+position.x*lift*0.42);
+      // Unfurl the original scalloped hem and sweep the tips forward.
+      float trail = clamp((-position.z-0.29)/1.06,0.0,1.0);
+      vec3 glide = vec3(
+        position.x*(2.5+1.35*trail),
+        1.7-2.6*trail+span*trail*1.36+(position.y-0.66)*0.36
+          +0.24*pow(trail,5.0)*abs(sin(position.x*18.0)),
+        -0.33-0.48*trail+0.24*span+0.09*gust*trail
+      );
+      transformed=mix(transformed,glide,wing);
     `);
   };
   const mesh = new THREE.SkinnedMesh(geometry, mat);

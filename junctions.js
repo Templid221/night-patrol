@@ -69,7 +69,20 @@ export function junctions(scene, spacing, land) {
     const distance=(crossing-pos)*direction;
     return distance>=11 && distance<=12 && (axis==='x' ? land(crossing,offset) : land(offset,crossing));
   }
-  return {refresh,mustStop};
+  function crossedRed(from,to,time) {
+    for (const axis of ['x','z']) {
+      if (phase(axis,time)!==0) continue;
+      const cross=axis==='x'?'z':'x';
+      const center=(Math.floor(from[axis]/spacing)+0.5)*spacing;
+      const street=(Math.floor(from[cross]/spacing)+0.5)*spacing;
+      if (Math.abs(from[cross]-street)>8) continue;
+      const sign=Math.sign(to[axis]-from[axis]);
+      if ((center-from[axis])*sign>10 && (center-to[axis])*sign<=10 &&
+          (axis==='x'?land(center,street):land(street,center))) return true;
+    }
+    return false;
+  }
+  return {refresh,mustStop,crossedRed};
 }
 
 // Reserve the old footprint until a car has a clear new position. This
@@ -97,10 +110,10 @@ export function trafficGrid() {
       for (const other of list) {
         const q=other.mesh.position;
         const dx=p.x-q.x, dz=p.z-q.z;
-        if (dx*dx+dz*dz>34 || Math.abs(p.y-q.y)>1.7) continue;
+        if (dx*dx+dz*dz>80 || Math.abs(p.y-q.y)>1.7) continue;
         const a=car.mesh.rotation.y, b=other.mesh.rotation.y;
         const c=Math.abs(Math.cos(a-b)), s=Math.abs(Math.sin(a-b));
-        const long=2.45*(1+c)+1.1*s, short=1.1*(1+c)+2.45*s;
+        const long=2.45+other.halfW*c+other.halfD*s, short=1.1+other.halfD*c+other.halfW*s;
         const overlap=t=>Math.abs(dx*Math.cos(t)-dz*Math.sin(t))<long &&
           Math.abs(dx*Math.sin(t)+dz*Math.cos(t))<short;
         if (overlap(a) && overlap(b)) return true;

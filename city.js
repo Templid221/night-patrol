@@ -1,7 +1,8 @@
-import {buildCivic, landmarks} from './civic.js';
+export { landmarks };
+import {buildCivic, landmarks, districtSites} from './civic.js?v=25';
 import { createDistricts } from './spatial.js';
-import { buildStreetLife } from './streetLife.js?v=districts-22';
-import { buildHarborTraffic } from './harborTraffic.js?v=districts-22';
+import { buildStreetLife } from './streetLife.js?v=skyline-25';
+import { buildHarborTraffic } from './harborTraffic.js?v=skyline-25';
 
 function createSeededRandom(seed) {
   let state = seed >>> 0;
@@ -542,7 +543,7 @@ export function buildGothamCity(scene) {
   colliders.push(islandGround);
   const updateWater = buildGothamHarbor(scene, islandHalf, waterLevel);
   const { updateVessels, bridgeRoutes, mainlandEdge, mainlandOuter } = buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, envMap });
-  const updateCivic = buildCivic(scene, colliders, bridgeRoutes, [islandHalf, mainlandEdge, mainlandOuter]);
+  const {update:updateCivic,fleet} = buildCivic(scene, colliders, bridgeRoutes, [islandHalf, mainlandEdge, mainlandOuter]);
   const updateHarbor = dt => {
     updateCivic(dt);
     updateWater(dt);
@@ -555,9 +556,10 @@ export function buildGothamCity(scene) {
   };
 
   const decoPalettes = [
-    { stone: '#343a45', edge: '#656d79' },  // dark blue-gray limestone
-    { stone: '#302e35', edge: '#625b5a' },  // weathered brown granite
-    { stone: '#252c34', edge: '#535d69' }   // charcoal basalt
+    { stone: '#152945', edge: '#495f85' },
+    { stone: '#30203f', edge: '#6c577e' },
+    { stone: '#282c34', edge: '#5b616b' },
+    { stone: '#0d1017', edge: '#34394b' }
   ];
   const decoMaterials = decoPalettes.map((palette, i) => {
     const textures = createDecoFacadeTextures(7682 + i * 179, palette);
@@ -795,9 +797,14 @@ export function buildGothamCity(scene) {
     const tierCount = tall ? 4 : 3;
     const totalHeight = low ? 62 + random() * 46
       : tall ? 222 + random() * 115 : 135 + random() * 87;
-    const shares = tierCount === 4 ? [0.36, 0.27, 0.21, 0.16] : [0.44, 0.33, 0.23];
+    const profile = Math.abs((cx/blockSpacing)*13 + (cz/blockSpacing)*7) % 5;
+    let shares = tall ? [0.36, 0.27, 0.21, 0.16] : [0.44, 0.33, 0.23];
+    if (profile===1) shares = tall ? [0.22,0.43,0.19,0.16] : [0.22,0.43,0.35];
+    if (profile===2) shares = tall ? [0.62,0.14,0.08,0.16] : [0.62,0.14,0.24];
     let w = (tall ? 27 : 30) + random() * 6;
     let d = (tall ? 25 : 28) + random() * 8;
+    if (profile===3) w*=0.71;
+    if (profile===4) d*=0.72;
     const baseW = w, baseD = d;
     const style = Math.floor(random() * decoMaterials.length);
     const groundY = 0.42;
@@ -809,8 +816,8 @@ export function buildGothamCity(scene) {
       y = addDecoTier(cx, cz, w, d, y, h, style, detailed, top);
       if (!top) {
         // Stepped profile keeps an actual usable deck at every setback.
-        w = Math.max(8, w * (0.75 + random() * 0.08));
-        d = Math.max(8, d * (0.75 + random() * 0.08));
+        w = Math.max(8, w * ((profile===1?0.89:0.75) + random() * 0.08));
+        d = Math.max(8, d * ((profile===2?0.91:0.75) + random() * 0.08));
       }
     }
 
@@ -1039,7 +1046,7 @@ export function buildGothamCity(scene) {
   function addCreatorBalloon() {
     const airship = new THREE.Group();
     // Place it beyond the central rooftops and near the default view line.
-    airship.position.set(60, 240, -250);
+    airship.position.set(29, 227, -154);
     const envelope = new THREE.Mesh(
       new THREE.SphereGeometry(1, 32, 20),
       new THREE.MeshStandardMaterial({ color: 0x982d3c, roughness: 0.38, metalness: 0.28, emissive: 0x26080e, emissiveIntensity: 0.32 })
@@ -1047,30 +1054,35 @@ export function buildGothamCity(scene) {
     envelope.scale.set(36, 24, 25);
     airship.add(envelope);
 
-    // Print the lettering on a curved, transparent texture band so it follows
+    // Print the lettering on a curved texture band so it follows
     // the envelope instead of floating as a separate sign in front of it.
     const signCanvas = document.createElement('canvas'); signCanvas.width = 3072; signCanvas.height = 512;
     const ctx = signCanvas.getContext('2d');
-    const message = 'MADE BY SRIDHAR RAJASEKAR';
-    ctx.fillStyle = 'rgba(45, 11, 18, 0.96)'; ctx.fillRect(0, 0, signCanvas.width, signCanvas.height);
-    ctx.fillStyle = '#e9bc62'; ctx.fillRect(0, 10, signCanvas.width, 10); ctx.fillRect(0, signCanvas.height - 20, signCanvas.width, 10);
-    let fontSize = 220;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    do {
-      ctx.font = `900 ${fontSize}px Arial, sans-serif`;
-      if (ctx.measureText(message).width <= 2800) break;
-      fontSize -= 4;
-    }
-    while (fontSize > 100);
-    ctx.lineJoin = 'round'; ctx.lineWidth = 20; ctx.strokeStyle = 'rgba(25, 10, 15, 0.96)';
-    ctx.strokeText(message, 1536, 256);
-    ctx.fillStyle = '#ffe5a0'; ctx.shadowColor = '#ffd46a'; ctx.shadowBlur = 18;
-    ctx.fillText(message, 1536, 256);
     const signTexture = new THREE.CanvasTexture(signCanvas);
-    signTexture.colorSpace = THREE.SRGBColorSpace;
+    signTexture.encoding = THREE.sRGBEncoding;
     signTexture.wrapS = THREE.RepeatWrapping;
-    signTexture.repeat.set(3, 1);
-    const signMat = new THREE.MeshBasicMaterial({ map: signTexture, transparent: true, side: THREE.DoubleSide, depthWrite: true, polygonOffset: true, polygonOffsetFactor: -1 });
+    signTexture.repeat.set(2, 1);
+    function paintCredit() {
+      ctx.fillStyle='#190e28';
+      ctx.fillRect(0,0,3072,512);
+      ctx.fillStyle='#ffb341';
+      for(const y of [18,488]) ctx.fillRect(0,y,3072,7);
+      ctx.textAlign='center';
+      ctx.textBaseline='middle';
+      ctx.shadowColor='#ff572e';
+      ctx.shadowBlur=18;
+      ctx.fillStyle='#ffd783';
+      ctx.font='800 110px Cinzel, Georgia, serif';
+      ctx.fillText('✦   M A D E   B Y   ✦',1536,117);
+      ctx.fillStyle='#fff4c6';
+      ctx.font='900 215px "Barlow Condensed", Impact, sans-serif';
+      ctx.fillText('SRIDHAR RAJASEKAR',1536,310,1910);
+      ctx.shadowBlur=0;
+      signTexture.needsUpdate=true;
+    }
+    paintCredit();
+    document.fonts.ready.then(paintCredit);
+    const signMat = new THREE.MeshBasicMaterial({ map: signTexture, toneMapped: false, depthWrite: true, polygonOffset: true, polygonOffsetFactor: -1 });
     const bandGeo = new THREE.BufferGeometry();
     const bandPositions = [], bandUvs = [], bandIndices = [];
     const bandSegments = 256, bandRows = 12, bandY = 9.5, surfaceLift = 1.02;
@@ -1081,7 +1093,7 @@ export function buildGothamCity(scene) {
         const surface = Math.sqrt(1 - (y * y) / (24 * 24)) * surfaceLift;
         const x = Math.cos(theta) * 36 * surface, z = Math.sin(theta) * 25 * surface;
         bandPositions.push(x, y, z);
-        bandUvs.push(i / bandSegments, row / bandRows);
+        bandUvs.push(1 - i / bandSegments, row / bandRows);
       }
       if (i < bandSegments) {
         for (let row = 0; row < bandRows; row++) {
@@ -1103,6 +1115,12 @@ export function buildGothamCity(scene) {
       const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 5, 6), ropeMat);
       rope.position.set(x * 1.5, -27, z * 1.5); rope.scale.y = 1.5; airship.add(rope);
     }
+    const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.36,6,4),beaconMaterials[0],96);
+    for(let i=0;i<96;i++) {
+      const a=i*Math.PI/24;
+      bulbs.setMatrixAt(i,new THREE.Matrix4().makeTranslation(33.6*Math.cos(a),i<48?10:-10,23.4*Math.sin(a)));
+    }
+    airship.add(bulbs);
     scene.add(airship);
   }
 
@@ -1116,6 +1134,130 @@ export function buildGothamCity(scene) {
   // A wide Gotham: a detailed core (-5..5) and a simpler outer ring.
   const shopBlocks = []; // lower retail blocks keep their shopfronts
   const billboards = [];
+  function buildLandmark({x,z,kind,name}) {
+    const tier=(dx,dz,w,d,y,h,style)=>addDecoTier(x+dx,z+dz,w,d,y,h,style,true,true);
+    const base=kind==='docks'?16:kind==='cathedral'?38:64;
+    const roof=tier(0,0,36,34,0.42,base,kind==='clock'?0:2);
+    addLobby(x,z,36,34,0.42,true);
+    function pin(dx,dz,y,h,w) {
+      archBox('spire',x+dx,y+h/2,z+dz,w,h,w);
+      inst('beacon',x+dx,y+h,z+dz,0.65,0.65,0.65);
+      roofPerches.push(new THREE.Vector3(x+dx,y+h,z+dz));
+      solidBounds(x+dx,z+dz,w*0.45,w*0.45,y,y+h);
+    }
+    if(kind==='clock') {
+      const neck=tier(0,0,24,24,roof,166,0);
+      const crown=tier(0,0,19,19,neck,24,3);
+      pin(0,0,crown,48,14);
+      const face=document.createElement('canvas');
+      face.width=face.height=512;
+      const c=face.getContext('2d');
+      c.translate(256,256);
+      c.fillStyle='#ffda88';
+      c.beginPath(); c.arc(0,0,256,0,Math.PI*2); c.fill();
+      c.fillStyle='#151326';
+      for(let n=0;n<60;n++) {
+        c.fillRect(-4,-241,8,n%5?14:41);
+        c.rotate(Math.PI/30);
+      }
+      c.rotate(-Math.PI/3); c.fillRect(-9,-133,18,146);
+      c.rotate(Math.PI/2); c.fillRect(-6,-182,12,195);
+      const dial=new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(face)});
+      const circle=new THREE.CircleGeometry(8.1,48);
+      for(let i=0;i<4;i++) {
+        const angle=i*Math.PI/2;
+        const clock=new THREE.Mesh(circle,dial);
+        clock.position.set(x+Math.sin(angle)*10.6,neck+12,z+Math.cos(angle)*10.6);
+        clock.rotation.y=angle;
+        scene.add(clock);
+      }
+    } else if(kind==='observatory') {
+      const drum=tier(0,0,30,30,roof,36,1);
+      const dome=new THREE.Mesh(new THREE.SphereGeometry(14,32,16,0,Math.PI*2,0,Math.PI/2),copperMat);
+      dome.position.set(x,drum,z);
+      scene.add(dome);
+      for(let i=0;i<7;i++) {
+        const radius=14*Math.cos(i*Math.PI/14);
+        solidBounds(x,z,radius*1.56,radius*1.56,drum,drum+14*Math.sin((i+1)*Math.PI/14));
+      }
+      const telescope=new THREE.Mesh(new THREE.CylinderGeometry(1.65,2,17,16),trimMat);
+      telescope.position.set(x,drum+13,z+10);
+      telescope.rotation.x=0.88;
+      const rim=new THREE.Mesh(new THREE.CylinderGeometry(2,2,1.2,24),goldAccentMat);
+      rim.position.y=8.5;
+      const lens=new THREE.Mesh(new THREE.CircleGeometry(1.62,24),
+        new THREE.MeshBasicMaterial({color:0x489add}));
+      lens.rotation.x=-Math.PI/2;
+      lens.position.y=9.12;
+      telescope.add(rim,lens);
+      telescope.rotation.z=-0.38;
+      scene.add(telescope);
+      roofPerches.push(new THREE.Vector3(x,drum+14,z));
+    } else if(kind==='cathedral') {
+      for(const side of [-1,1]) {
+        const belfry=tier(side*11,9,10,11,roof,45,3);
+        pin(side*11,9,belfry,39,10);
+        for(const dz of [-12,-5,2]) pin(side*15,dz,roof,16,3);
+      }
+      const vault=tier(0,-5,18,19,roof,18,1);
+      pin(0,-5,vault,32,11);
+      const glass=document.createElement('canvas');
+      glass.width=glass.height=512;
+      const c=glass.getContext('2d');
+      c.translate(256,256);
+      c.fillStyle='#171626';
+      c.fillRect(-256,-256,512,512);
+      c.strokeStyle='#efbb67';
+      c.lineWidth=6;
+      for (const radius of [246,232,158,50]) {
+        c.beginPath();
+        c.arc(0,0,radius,0,Math.PI*2);
+        c.stroke();
+      }
+      for(let i=0;i<16;i++) {
+        c.fillStyle=i%2?'#795de6':'#267dd2';
+        c.beginPath();
+        c.ellipse(141,0,85,22,0,0,Math.PI*2);
+        c.fill();
+        c.stroke();
+        c.rotate(Math.PI/8);
+      }
+      c.fillStyle='#ffb032';
+      c.beginPath(); c.arc(0,0,39,0,Math.PI*2); c.fill();
+      const rose=new THREE.Mesh(new THREE.CircleGeometry(7.3,48),
+        new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(glass)}));
+      rose.position.set(x,roof+9,z+5.2);
+      scene.add(rose);
+    } else {
+      // Riveted gantries, counterweights, cables and suspended cargo hooks.
+      for(const side of [-1,1]) {
+        const dx=side*10;
+        for(const leg of [-1,1]) {
+          archBox('bronze',x+dx+leg*2,roof+17,z,1.3,34,3);
+          solidBounds(x+dx+leg*2,z,1.3,3,roof,roof+34);
+        }
+        for(let h=2;h<34;h+=4) archBox('rib',x+dx,roof+h,z,4,0.52,1.3);
+        archBox('bronze',x+dx,roof+34,z+6,4,2,32);
+        solidBounds(x+dx,z+6,4,32,roof+33,roof+35);
+        archBox('towerFar3',x+dx,roof+37,z-6,5,4,6);
+        archBox('rib',x+dx,roof+26,z+20,0.16,15,0.16);
+        archBox('bronze',x+dx,roof+18,z+20,1.5,1.5,1.5);
+        inst('beacon',x+dx,roof+35.5,z+21,0.7,0.7,0.7);
+      }
+    }
+    const board=document.createElement('canvas');
+    board.width=1024; board.height=112;
+    const ctx=board.getContext('2d');
+    ctx.fillStyle='#101525'; ctx.fillRect(0,0,1024,112);
+    ctx.textAlign='center'; ctx.fillStyle='#ffdb8b';
+    ctx.font='bold 66px Georgia, serif';
+    ctx.fillText(name,512,79,970);
+    const plaque=new THREE.Mesh(new THREE.PlaneGeometry(22,2.4),
+      new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(board)}));
+    plaque.position.set(x,8,z+18);
+    scene.add(plaque);
+  }
+
   function buildBlock(gx, gz, random, detailed) {
     const cx = gx * blockSpacing, cz = gz * blockSpacing;
     archBox('sidewalk', cx, 0.21, cz, 42, 0.42, 42);
@@ -1136,7 +1278,9 @@ export function buildGothamCity(scene) {
         [0.22, 42, cx - 20.9, cz], [0.22, 42, cx + 20.9, cz]
       ].forEach(([w, d, x, z]) => curbInstances.push({ w, h: 0.12, d, x, y: 0.48, z }));
     }
-    if (!landmarks.some(site => site.x === cx && site.z === cz)) addDecoTower(cx, cz, random, detailed);
+    const site=districtSites.find(item=>item.x===cx && item.z===cz);
+    if (site) buildLandmark(site);
+    else if (!landmarks.some(item=>item.x===cx && item.z===cz)) addDecoTower(cx, cz, random, detailed);
   }
 
   // Preserve the special downtown landmarks, park, and existing street grid.
@@ -1202,7 +1346,7 @@ export function buildGothamCity(scene) {
   streetMesh.material = wetRoadMat;
   streetMesh.receiveShadow = true;
 
-  const street = buildStreetLife(scene, { districts, blocks: shopBlocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes, outerGridRadius, inland, coast });
+  const street = buildStreetLife(scene, { fleet, districts, blocks: shopBlocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes, outerGridRadius, inland, coast });
   buildRoofProps();
 
   // Street patrol guards across expanded avenues
@@ -1240,7 +1384,7 @@ export function buildGothamCity(scene) {
   const cars = street.cars;
 
   return {
-    updateDistricts: districts.update, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar: street.takeCar, leaveCar: street.leaveCar, terminalX, terminalY, colliders, roofPerches, patrols, cars,
+    fleet, ranRed: street.ranRed, updateDistricts: districts.update, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar: street.takeCar, leaveCar: street.leaveCar, terminalX, terminalY, colliders, roofPerches, patrols, cars,
     updatePedestrians: street.updatePedestrians, updateTraffic: street.updateTraffic,
     updateHarbor, updateLighting, islandHalf, mainlandEdge, mainlandOuter, waterLevel, spawnY: ctY + 2
   };

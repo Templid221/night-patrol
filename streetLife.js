@@ -1,4 +1,4 @@
-import { junctions, trafficGrid } from './junctions.js';
+import { junctions, trafficGrid } from './junctions.js?v=23';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
 // Almost everything is drawn as instanced batches (one draw call per kind of object).
@@ -82,7 +82,7 @@ function signTexture(text, color) {
   return t;
 }
 
-export function buildStreetLife(scene, { districts, blocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes = [], outerGridRadius, inland, coast }) {
+export function buildStreetLife(scene, { fleet, districts, blocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes = [], outerGridRadius, inland, coast }) {
   const rand = seeded(2024);
   const pick = (arr) => arr[Math.floor(rand() * arr.length)];
   const box = new THREE.BoxGeometry(1, 1, 1), plane = new THREE.PlaneGeometry(1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
@@ -330,6 +330,7 @@ export function buildStreetLife(scene, { districts, blocks, billboards, blockSpa
       for (let u = -15; u <= 15; u += 6) {
         if (rand() > 0.22) continue;
         const flip = rand() < 0.5 ? 0 : Math.PI;
+        if (sz===1 && ((cx===-116 && cz===58) || (cx===116 && cz===-116))) continue;
         const x = cx + (sx ? sx * 22.4 : u), z = cz + (sz ? sz * 22.4 : u);
         const rot = ry === 0 ? flip : (flip ? Math.PI / 2 : -Math.PI / 2);
         const car = vehicle();
@@ -408,6 +409,7 @@ export function buildStreetLife(scene, { districts, blocks, billboards, blockSpa
     return !(Math.abs(x-park)<=blockSpacing && z===park || Math.abs(z-park)<=blockSpacing && x===park);
   });
   function takeCar(source) {
+    if (source.emergency) { controlled=source; source.claimed=true; source.siren=false; return source; }
     const existing = freeCars.includes(source);
     if (existing) { controlled = source; return source; }
     if (source.id !== undefined) claimed.add(source.id);
@@ -421,7 +423,7 @@ export function buildStreetLife(scene, { districts, blocks, billboards, blockSpa
     controlled = car;
     return car;
   }
-  function leaveCar() { controlled = null; }
+  function leaveCar() { if(controlled?.emergency) controlled.siren=false; controlled = null; }
 
   function drawCar(car, observer) {
     car.model ??= ['Vesper GT','Monarch S','Raven LX','Sterling V8','Northstar SE','Orion EX','Vesper GT','Monarch Taxi'][PAINTS.indexOf(car.paint)];
@@ -446,6 +448,7 @@ export function buildStreetLife(scene, { districts, blocks, billboards, blockSpa
       traffic.reserve(car);
       drawCar(car,observer);
     }
+    for (const car of fleet) traffic.reserve(car);
     for (const [id,car] of active) {
       if (claimed.has(id) || car.mesh.position.distanceToSquared(observer)>400**2) active.delete(id);
       else traffic.reserve(car);
@@ -490,6 +493,7 @@ export function buildStreetLife(scene, { districts, blocks, billboards, blockSpa
       }
     });
     lights.count = cars.length;
+    cars.push(...fleet);
     for (const batch of [body,wheels,lights,distantCars]) upload(batch);
   }
 
@@ -534,5 +538,6 @@ export function buildStreetLife(scene, { districts, blocks, billboards, blockSpa
     }
     for (const mesh of [torsos,heads,limbs]) upload(mesh);
   }
-  return { cars, takeCar, leaveCar, updateTraffic, updatePedestrians };
+  const ranRed=(from,to)=>signals.crossedRed(from,to,time);
+  return { ranRed, cars, takeCar, leaveCar, updateTraffic, updatePedestrians };
 }

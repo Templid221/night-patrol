@@ -1,10 +1,11 @@
-import { createDriving } from './driving.js';
-import { createMinimap } from './minimap.js?v=22';
+import {createCrimeSystem} from './crimeSystem.js';
+import { createDriving } from './driving.js?v=23';
+import { createMinimap } from './minimap.js?v=25';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js';
-import { buildGothamCity } from './city.js?v=districts-22';
-import { createVigilanteRig, animateVigilante } from './player.js?v=transit-20';
-import { buildRiggedBatman } from './batmanRig.js?v=20';
+import { buildGothamCity, landmarks } from './city.js?v=skyline-25';
+import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=skyline-25';
+import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js';
 
 const scene = new THREE.Scene();
@@ -24,7 +25,7 @@ renderer.shadowMap.autoUpdate = false;
 document.body.appendChild(renderer.domElement);
 
 const {
-  updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, terminalX, terminalY, colliders, roofPerches, patrols, cars,
+  fleet, ranRed, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, terminalX, terminalY, colliders, roofPerches, patrols, cars,
   updateTraffic, updatePedestrians, updateHarbor, updateLighting, islandHalf,
   mainlandEdge, mainlandOuter, waterLevel, spawnY
 } = buildGothamCity(scene);
@@ -35,6 +36,17 @@ const up = new THREE.Vector3(0,1,0);
 const zipline = buildZipline(scene, colliders, spawnY-2, terminalX, terminalY);
 const nearby = indexBounds(colliders);
 const driving = createDriving({cars,takeCar,leaveCar,nearby,bridgeRoutes,blockSpacing,islandHalf,mainlandEdge,mainlandOuter});
+function speedLimit(pos) {
+  const radius=Math.max(Math.abs(pos.x),Math.abs(pos.z));
+  return radius>islandHalf && radius<mainlandEdge ? 80 : 50;
+}
+const crime=createCrimeSystem({scene,camera,nearby,driving,fleet,cars,ranRed,speedLimit,
+  bridgeRoutes,blockSpacing,outerGridRadius,inland,coast,stations:landmarks,heading:()=>facing,
+  hand:()=>{
+    if(selectedCharacter==='joker' && jokerRig) return jokerRig.muzzle;
+    if(useGLB && batRig) return batRig.faP.localToWorld(new THREE.Vector3(0.27,-0.23,0.07));
+    return rig.rightArm.elbow.localToWorld(new THREE.Vector3(0,-0.37,0));
+  }});
 const controlHints = document.getElementById('controlHints');
 const walkingControls = controlHints.textContent;
 const drivingControls = 'B Favorite · WASD Drive · Space Brake · Shift Boost · G Exit · M Map · Tab Gear';
@@ -190,24 +202,25 @@ function animateModel(dt, speed) {
   else if (deployed && !prevGrounded) { if (maxFall < -8) { landKick = 1; impactShake = Math.min(0.7, Math.abs(maxFall) * 0.025); spawnLandingDust(); } maxFall = 0; }
   if (deployed) prevGrounded = grounded;
   landKick = Math.max(0, landKick - dt * 4.5);
-  stridePhase += dt * speed * 0.9;
+  const walking = selectedCharacter==='batman' && deployed && grounded;
+  stridePhase += dt * (walking ? Math.min(speed*1.88, speed>11 ? 12.8 : 8.3) : speed*0.9);
 
-  const run = deployed && grounded ? Math.min(1, speed / 10) : 0;
+  const run = deployed && grounded ? Math.min(1, speed / (walking?5:10)) : 0;
   const sprint = speed > 13 ? 1 : 0;
-  let lean = Math.sin(t * 1.6) * 0.03 + run * (0.16 + 0.14 * sprint);
+  let lean = Math.sin(t * 1.6) * 0.03 + run * ((walking?0.055:0.16) + 0.18 * sprint);
   let stretch = 1 + Math.sin(t * 1.6) * 0.006;
   if (!deployed) { lean = 0; }
   else if (grappleActive) {
     lean = 0.32 - 0.48 * THREE.MathUtils.clamp(playerVel.y / 76, 0, 1);
     stretch = 1.04;
   }
-  else if (gliding) { lean = 1.15 + Math.sin(t * 10) * 0.03; }          // dive-glide with the cape spread
+  else if (gliding) { lean = 1.29 + Math.sin(t*2.7)*0.042; }          // dive-glide with the cape spread
   else if (shockSlamPending && selectedCharacter === 'joker') { lean = 0.58; stretch = 1.04; }
   else if (!grounded) { lean = playerVel.y > 0 ? 0.12 : -0.08; stretch = playerVel.y > 0 ? 1.05 : 1.0; }
   stretch -= landKick * 0.14;                                           // squash on a hard landing
 
   smLean += (lean - smLean) * (1 - Math.exp(-14 * dt));
-  const bob = Math.abs(Math.sin(stridePhase)) * 0.06 * run;
+  const bob = (1-Math.cos(stridePhase*2)) * (0.02+0.014*sprint)*run;
   const sway = (selectedCharacter === 'batman' ? batRig : jokerRig) ? 0.4 : 1;                // the limbs do the work once the model is rigged
   visual.rotation.set(smLean, (deployed ? facing : yaw) + Math.sin(stridePhase) * 0.1 * run * sway, Math.sin(stridePhase) * 0.07 * run * sway);
   visual.scale.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
@@ -222,28 +235,55 @@ function animateBones(dt, speed, run, sprint, t) {
   const wind = R.wind.value;
   wind.y += ((gliding || grappleActive || zipline.riding ? 1 : Math.min(1,speed/19)) - wind.y) * (1-Math.exp(-5*dt));
   wind.x += dt * (3.6 + 5*wind.y);
+  wind.z=THREE.MathUtils.damp(wind.z,gliding?1:0,7,dt);
   const s = Math.sin(stridePhase), c = Math.cos(stridePhase);
-  let thP = 0, thN = 0, knP = 0, knN = 0, swP = 0, swN = 0, elP = -0.15, elN = -0.15, adduct = 0.15 + Math.sin(t * 1.6) * 0.02;
+  let thP = 0, thN = 0, knP = 0, knN = 0, swP = 0, swN = 0, elP = -0.15, elN = -0.15, adduct = 0.66 + Math.sin(t * 1.6) * 0.02;
   if (!deployed) { adduct = 0.7; }
   else if (grappleActive || zipline.riding) {                      // one arm thrown up toward the anchor, legs tucked
     swP = -2.4; elP = -0.3; swN = -0.6; adduct = 0.1; thP = -0.3; knP = 0.9; thN = 0.2; knN = 0.5;
   } else if (gliding) {                                       // arms stay spread to hold the cape out
-    adduct = 0; elP = elN = 0; thP = thN = 0.18; knP = knN = 0.1;
+    adduct = -0.54 + Math.sin(t*2.7)*0.07;
+    elP = elN = -0.1;
+    thP = 0.13+Math.sin(t*3)*0.05;
+    thN = 0.13-Math.sin(t*3)*0.05;
+    knP = knN = 0.16;
   } else if (!grounded) {
     adduct = 0.25; swP = swN = -0.9; elP = elN = -0.4;
     if (playerVel.y > 0) { thP = -0.9; knP = 1.2; thN = 0.2; knN = 0.5; }   // rising: one knee driven up
     else { thP = -0.4; knP = 0.6; thN = 0.3; knN = 0.3; }                  // falling: legs reaching for the ground
   } else if (speed > 0.5) {                                   // run cycle: opposite arm and leg swing together
-    const aH = 0.55 + 0.3 * sprint, aK = 0.9 + 0.4 * sprint, aS = 0.5 + 0.3 * sprint;
-    thP = -s * aH; thN = s * aH; knP = Math.max(0, c) * aK; knN = Math.max(0, -c) * aK;
-    swP = s * aS; swN = -s * aS; elP = elN = -(0.5 + 0.4 * sprint); adduct = 0.8;   // arms drop to his sides
+    const hipSwing=(0.39+0.39*sprint)*run;
+    const kneeFlex=(0.6+0.62*sprint)*run;
+    const armSwing=(0.32+0.39*sprint)*run;
+    thP=-s*hipSwing;
+    thN=s*hipSwing;
+    knP=0.055+Math.max(0,c)*kneeFlex;
+    knN=0.055+Math.max(0,-c)*kneeFlex;
+    swP=s*armSwing;
+    swN=-s*armSwing;
+    elP=-0.25-0.48*sprint-0.12*Math.max(0,-s);
+    elN=-0.25-0.48*sprint-0.12*Math.max(0,s);
+    adduct=0.63;
   }
   if (deployed && landKick > 0) { thP = thN = -0.7 * landKick; knP = knN = 1.3 * landKick; }  // crouch on landing
   const ease = (o, axis, v) => { o.rotation[axis] += (v - o.rotation[axis]) * k; };
+  ease(R.hips,'y',s*run*0.07);
+  const windup = grappleActive ? Math.sin(Math.PI*Math.min(1,grappleAge/0.44)) : 0;
+  ease(R.chest,'y',-s*run*0.16 + windup*0.55);
+  swN -= windup*0.85;
+  ease(R.head,'y',s*run*0.08);
+  ease(R.head,'x',-wind.z*0.68);
+  ease(R.chest,'z',wind.z*0.075*Math.sin(t*2.2));
   ease(R.thP, 'x', thP); ease(R.thN, 'x', thN); ease(R.shP, 'x', knP); ease(R.shN, 'x', knN);
-  if (!grappleActive && !zipline.riding) ease(R.uaP,'y',0);
-  ease(R.uaP, 'x', swP); ease(R.uaN, 'x', swN); ease(R.faP, 'x', elP); ease(R.faN, 'x', elN);
-  ease(R.uaP, 'z', -adduct); ease(R.uaN, 'z', adduct);
+  if (!grappleActive && !zipline.riding) {
+    ease(R.uaP,'y',0);
+    ease(R.uaP,'x',swP);
+    ease(R.uaP,'z',-adduct);
+    ease(R.faP,'x',elP);
+  }
+  ease(R.uaN,'x',swN);
+  ease(R.faN,'x',elN);
+  ease(R.uaN,'z',adduct);
 }
 
 const cableGeo = new THREE.CylinderGeometry(0.065, 0.065, 1, 8);
@@ -274,6 +314,7 @@ let yaw = 0;
 let pitch = 0.12;
 let smoothedCamDist = CAM_DIST;
 let shoulderOffset = 0;
+let flightView = 0;
 
 let selectedGear = null;
 let deployed = false;
@@ -356,6 +397,10 @@ cards.forEach(card => {
 
 characterCards.forEach(card => {
   card.addEventListener('click', () => {
+    if (driving.car?.emergency && card.dataset.character==='joker') {
+      selectionStatus.textContent='Exit the emergency vehicle with G before switching to Joker.';
+      return;
+    }
     selectedCharacter = card.dataset.character;
     syncCharacterVisibility();
     if (selectedCharacter === 'joker') loadJoker();
@@ -399,6 +444,14 @@ renderer.domElement.addEventListener('click', () => {
   }
 });
 
+renderer.domElement.addEventListener('contextmenu',e=>e.preventDefault());
+renderer.domElement.addEventListener('mousedown',e=>{
+  if (!deployed || driving.car || zipline.riding || grappleActive || shockSlamPending) return;
+  if (e.button!==0 && e.button!==2) return;
+  facing=yaw+Math.PI;
+  crime.attack(e.button===2);
+});
+
 window.addEventListener('mousemove', (e) => {
   if (!deployed || driving.car || document.pointerLockElement !== renderer.domElement) return;
   const sensitivity = 0.0022;
@@ -436,7 +489,7 @@ window.addEventListener('keydown', (e) => {
         syncCharacterVisibility();
         reticle.classList.remove('hidden');
       }
-    } else if (!zipline.riding && !grappleActive && !shockSlamPending && grounded && driving.enter(playerPos)) {
+    } else if (!zipline.riding && !grappleActive && !shockSlamPending && grounded && driving.enter(playerPos,selectedCharacter)) {
       playerVel.set(0,0,0);
       gliding = false;
       syncCharacterVisibility();
@@ -447,6 +500,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (driving.car) {
+    if (e.code==='KeyH' && !e.repeat && selectedCharacter==='batman') crime.toggle();
     if (e.code === 'Space') e.preventDefault();
     return;
   }
@@ -555,6 +609,7 @@ function triggerShock() {
 }
 
 function emitShockImpact() {
+  crime.shock();
   // Stun nearby street patrols within 11 units
   for (let i = 0; i < patrols.length; i++) {
     const guard = patrols[i];
@@ -582,6 +637,7 @@ function emitShockImpact() {
 }
 
 function triggerSmoke() {
+  crime.smoke();
   smokeCooldown = 3.0;
   gadgetPose = 'smoke';
   gadgetPoseStart = clock.elapsedTime;
@@ -715,7 +771,22 @@ function resolveCollisions(pos, vel, activeColliders) {
 const cableStart = new THREE.Vector3(), direction = new THREE.Vector3();
 const armAxis = new THREE.Vector3(0.53,-0.48,0.15).normalize();
 const aimRotation = new THREE.Quaternion();
-const hook = new THREE.Mesh(new THREE.OctahedronGeometry(0.19),reticleMat);
+const pocket = new THREE.Vector3(-0.08,-0.73,0.14).normalize();
+const backswing = new THREE.Vector3(0.53,0.16,-0.42).normalize();
+const overhead = new THREE.Vector3(0.29,0.66,0.18).normalize();
+const throwAim = new THREE.Vector3();
+const hook = new THREE.Group();
+const steel = new THREE.MeshStandardMaterial({color:0x536476,metalness:0.72,roughness:0.26});
+hook.add(new THREE.Mesh(new THREE.BoxGeometry(0.12,0.12,0.42),steel));
+const claw = new THREE.BoxGeometry(0.05,0.05,0.23);
+for (let i=0;i<3;i++) {
+  const tine=new THREE.Mesh(claw,reticleMat);
+  const angle=i*2*Math.PI/3;
+  tine.position.set(Math.cos(angle)*0.11,Math.sin(angle)*0.11,0.09);
+  tine.rotation.set(0,-0.82,angle,'ZYX');
+  hook.add(tine);
+}
+const releaseTime=0.43, latchTime=0.61;
 hook.visible = false;
 scene.add(hook);
 let grappleAge = 0;
@@ -731,7 +802,8 @@ function pullGrapple(dt) {
   // Extend the hook first, then reel in. Limit travel at the roof lip.
   // Accelerate vertically first on steep pulls so the last metre clears the coping.
   if (direction.y > 0) direction.y += Math.min(3, Math.hypot(direction.x,direction.z)*0.35);
-  const speed = 76 * THREE.MathUtils.smoothstep(grappleAge,0.16,0.46);
+  const latch = selectedCharacter==='batman' ? latchTime : 0.16;
+  const speed = 76 * THREE.MathUtils.smoothstep(grappleAge,latch,latch+0.30);
   playerVel.copy(direction).multiplyScalar(Math.min(speed/direction.length(),1/dt));
 }
 
@@ -743,6 +815,14 @@ function updateCableVisual(dt) {
     const {chest,uaP,faP} = batRig;
     chest.updateWorldMatrix(true,false);
     const aim = chest.worldToLocal(cableStart.copy(target)).sub(uaP.position).normalize();
+    if (grappleActive && grappleAge<releaseTime) {
+      const step=THREE.MathUtils.smoothstep;
+      throwAim.copy(pocket)
+        .lerp(backswing,step(grappleAge,0.12,0.26))
+        .lerp(overhead,step(grappleAge,0.26,0.34))
+        .lerp(aim,step(grappleAge,0.34,releaseTime));
+      aim.copy(throwAim).normalize();
+    }
     aimRotation.setFromUnitVectors(armAxis,aim);
     uaP.quaternion.slerp(aimRotation, 1-Math.exp(-36*dt));
     faP.rotation.x *= Math.exp(-32*dt);
@@ -754,10 +834,18 @@ function updateCableVisual(dt) {
     rig.rightArm.elbow.localToWorld(cableStart.set(0,-0.37,0));
   }
   if (!grappleActive) return;
-  hook.position.copy(cableStart).lerp(grappleTarget,THREE.MathUtils.smoothstep(grappleAge,0.055,0.18));
+  const throwing = selectedCharacter==='batman';
+  const flight = throwing ? THREE.MathUtils.smoothstep(grappleAge,releaseTime,latchTime)
+                          : THREE.MathUtils.smoothstep(grappleAge,0.055,0.18);
+  hook.visible = !throwing || grappleAge>=0.11;
+  grappleCable.visible = flight>0;
+  hook.position.copy(cableStart).lerp(grappleTarget,flight);
+  if (throwing) hook.position.y += Math.sin(Math.PI*flight)*Math.min(3,cableStart.distanceTo(grappleTarget)*0.08);
+  hook.lookAt(cableStart);
+  hook.rotateZ(flight*Math.PI*2);
   grappleCable.position.copy(cableStart).lerp(hook.position,0.5);
   grappleCable.scale.z = Math.max(0.001,cableStart.distanceTo(hook.position));
-  grappleCable.lookAt(grappleTarget);
+  grappleCable.lookAt(hook.position);
 }
 
 function updateSimulation(dt) {
@@ -785,7 +873,7 @@ function updateSimulation(dt) {
       .addScaledVector(right, moveR);
     if (wish.lengthSq() > 0) wish.normalize();
 
-    const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 15.5 : 10.5;
+    const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 15.5 : selectedCharacter==="batman" && grounded ? 4.5 : 10.5;
     if (!grappleActive) {
       const accel = grounded ? 14 : gliding ? 6.5 : 8.5;
       playerVel.x = THREE.MathUtils.lerp(playerVel.x, wish.x * speed, Math.min(1, accel * dt));
@@ -853,6 +941,8 @@ function updateSimulation(dt) {
     animateVigilante(rig, { speed: deployed ? horizSpeed : 0, grounded: !deployed || grounded, gliding: deployed && gliding, grappleActive, grappleThrowElapsed: grappleAge, time: clock.elapsedTime, dt });
   }
 
+  const arm=selectedCharacter==='joker'?jokerRig?.bones.rightArm:useGLB?batRig?.uaP:rig.rightArm.shoulder;
+  if (!grappleActive && !zipline.riding) combatPose(arm,crime.action);
   updateCableVisual(dt);
   rush(dt,grappleActive ? Math.min(1,playerVel.length()/66) : zipline.riding ? 0.32 : 0);
   const pivot = new THREE.Vector3(playerPos.x, playerPos.y + (driving.car ? 1.4 : deployed ? 1.85 * HERO_SCALE : MODEL_HEIGHT * 0.53), playerPos.z);
@@ -865,11 +955,13 @@ function updateSimulation(dt) {
     camera.filmOffset = previewOffset;
     camera.updateProjectionMatrix();
   }
-  const cameraDistance = driving.car ? 10.5 : CAM_DIST;
+  const cameraDistance = driving.car ? 10.5 : gliding ? 8.8 : CAM_DIST;
+  flightView=THREE.MathUtils.damp(flightView,gliding?1:0,6,dt);
+  const viewPitch=THREE.MathUtils.clamp(pitch+flightView*0.35,-1.25,1.25);
   const camOffset = new THREE.Vector3(
-    Math.sin(yaw) * Math.cos(pitch),
-    Math.sin(pitch),
-    Math.cos(yaw) * Math.cos(pitch)
+    Math.sin(yaw) * Math.cos(viewPitch),
+    Math.sin(viewPitch),
+    Math.cos(yaw) * Math.cos(viewPitch)
   ).multiplyScalar(cameraDistance);
 
   let targetDist = cameraDistance;
@@ -899,8 +991,7 @@ function updateSimulation(dt) {
     status = 'LOADOUT STANDBY';
   } else if (driving.car) {
     const speed = Math.round(Math.abs(driving.speed)*3.6);
-    const radius = Math.max(Math.abs(playerPos.x), Math.abs(playerPos.z));
-    const limit = radius > islandHalf && radius < mainlandEdge ? 80 : 50;
+    const limit = speedLimit(playerPos);
     status = driving.car.model + '  ·  ' + speed + ' KM/H  ·  LIMIT ' + limit + ' KM/H';
     stateReadout.classList.toggle('speeding', speed > limit);
   } else if (zipline.riding) {
@@ -914,12 +1005,14 @@ function updateSimulation(dt) {
   } else if (!grounded) {
     status = 'AIRBORNE';
   } else if (driving.closest(playerPos)) {
-    status = 'G · ENTER VEHICLE';
+    status = driving.closest(playerPos).emergency && selectedCharacter==='joker'
+      ? 'EMERGENCY VEHICLE · BATMAN ONLY' : 'G · ENTER VEHICLE';
   } else {
     status = 'PATROL ACTIVE';
   }
   if (stateReadout.textContent !== status) stateReadout.textContent = status;
-  const hints = driving.car ? drivingControls : walkingControls;
+  let hints = driving.car ? drivingControls : walkingControls;
+  if (driving.car?.emergency) hints+=' · H Siren '+(driving.car.siren?'ON':'OFF');
   if (controlHints.textContent !== hints) controlHints.textContent = hints;
 }
 
@@ -942,7 +1035,9 @@ function animate() {
 
   updateSimulation(dt);
   updatePedestrians(dt,playerPos);
-  minimap.update(dt, playerPos, driving.car ? Math.PI/2-driving.car.mesh.rotation.y : Math.PI-facing, deployed, Boolean(driving.car));
+  camera.updateMatrixWorld();
+  crime.update(dt,playerPos,selectedCharacter,deployed);
+  minimap.update(dt, playerPos, driving.car ? Math.PI/2-driving.car.mesh.rotation.y : Math.PI-facing, deployed, Boolean(driving.car),crime);
   updateDistricts(camera);
   updateHarbor(dt);
   if (updateLighting(playerPos)) renderer.shadowMap.needsUpdate = true;

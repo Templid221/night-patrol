@@ -308,10 +308,10 @@ export function animateVigilante(rig, { speed, grounded, gliding, grappleActive 
 
   if (grappleActive) {
     const k = 1 - Math.exp(-dt * 9);
-    const rise = THREE.MathUtils.smoothstep(grappleThrowElapsed, 0.18, 0.54);
-    const pocket = 1 - THREE.MathUtils.smoothstep(grappleThrowElapsed, 0, 0.28);
-    const release = THREE.MathUtils.smoothstep(grappleThrowElapsed, 0.5, 0.78);
-    const recoil = Math.exp(-Math.pow((grappleThrowElapsed - 0.68) / 0.1, 2));
+    const rise = THREE.MathUtils.smoothstep(grappleThrowElapsed, 0.12, 0.34);
+    const pocket = 1 - THREE.MathUtils.smoothstep(grappleThrowElapsed, 0, 0.18);
+    const release = THREE.MathUtils.smoothstep(grappleThrowElapsed, 0.34, 0.46);
+    const recoil = Math.exp(-Math.pow((grappleThrowElapsed - 0.45) / 0.1, 2));
     const settle = (current, target) => THREE.MathUtils.lerp(current, target, k);
     // Reach to the utility belt, draw the launcher up, then cast the arm forward.
     rig.rightArm.shoulder.rotation.x = settle(rig.rightArm.shoulder.rotation.x, THREE.MathUtils.lerp(-0.95, -0.62, rise) - 0.18 * recoil);
@@ -379,4 +379,12 @@ function deformCape(panel, time, speed, glide, dt) {
     a.array[i * 3 + 2] = base[i * 3 + 2] - row * (0.08 + wind * 0.2) + Math.sin(time * 5 + row * 4) * row * 0.035;
   }
   a.needsUpdate = true; panel.mesh.geometry.computeVertexNormals();
+}
+
+// Layer the short strike over locomotion for both imported rigs and the fallback.
+export function combatPose(arm, progress) {
+  if (!arm || progress<=0) return;
+  const weight=Math.sin(progress*Math.PI);
+  arm.rotation.x=THREE.MathUtils.lerp(arm.rotation.x,-1.7,weight);
+  arm.rotation.y=THREE.MathUtils.lerp(arm.rotation.y,-1.15,weight);
 }
