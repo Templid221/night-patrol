@@ -375,7 +375,7 @@ function deformCape(panel, time, speed, glide, dt) {
     const x = base[i * 3], y = base[i * 3 + 1], row = THREE.MathUtils.clamp(-y / 1.48, 0, 1);
     const wave = Math.sin(time * (4.2 + wind) + row * 5 + panel.spreadFactor * 3) * (0.035 + wind * 0.06);
     a.array[i * 3] = x + panel.spreadFactor * flare * row + wave * row;
-    a.array[i * 3 + 1] = y;
+    a.array[i * 3 + 1] = y + row * row * (0.08 + wave);
     a.array[i * 3 + 2] = base[i * 3 + 2] - row * (0.08 + wind * 0.2) + Math.sin(time * 5 + row * 4) * row * 0.035;
   }
   a.needsUpdate = true; panel.mesh.geometry.computeVertexNormals();

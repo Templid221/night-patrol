@@ -62,10 +62,26 @@ export function buildRiggedBatman(geometry, material) {
   const mat = material.clone();
   mat.skinning = true;
   mat.side = THREE.DoubleSide;
+  // Pin the shoulder seam and propagate two wind waves down the existing cape.
+  // Evaluate in bind space before skinning, without uploading vertex buffers.
+  const wind = { value: new THREE.Vector2() };
+  mat.onBeforeCompile = shader => {
+    shader.uniforms.capeWind = wind;
+    shader.vertexShader = 'uniform vec2 capeWind;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      float hem = smoothstep(0.22, 0.48, -position.z) * smoothstep(0.0,1.52,1.82-position.y);
+      float phase = capeWind.x - 5.0 * hem + 2.4 * position.x;
+      float gust = sin(phase) + 0.38*sin(phase*2.3+position.x*4.0);
+      float lift = capeWind.y;
+      transformed.y += hem * (0.115 + 0.38*lift + (0.085+0.095*lift)*gust);
+      transformed.z -= hem * (0.10 + 0.42*lift + 0.11*gust);
+      transformed.x += hem * (0.085*sin(phase*0.6)+position.x*lift*0.42);
+    `);
+  };
   const mesh = new THREE.SkinnedMesh(geometry, mat);
   mesh.add(hips);
   mesh.updateMatrixWorld(true);
   mesh.bind(new THREE.Skeleton(list));
   mesh.frustumCulled = false;
-  return { mesh, bones: { hips, chest, head, uaP, uaN, faP, faN, thP, thN, shP, shN } };
+  return { mesh, bones: { wind, hips, chest, head, uaP, uaN, faP, faN, thP, thN, shP, shN } };
 }

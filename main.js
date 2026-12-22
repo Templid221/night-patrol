@@ -1,6 +1,8 @@
-import { buildGothamCity } from './city.js?v=gothic-deco-19';
-import { createVigilanteRig, animateVigilante } from './player.js?v=loadout-14';
-import { buildRiggedBatman } from './batmanRig.js';
+import { indexBounds } from './spatial.js';
+import { buildZipline, createRush } from './transit.js';
+import { buildGothamCity } from './city.js?v=transit-20';
+import { createVigilanteRig, animateVigilante } from './player.js?v=transit-20';
+import { buildRiggedBatman } from './batmanRig.js?v=20';
 import { buildJokerRig, poseJoker } from './jokerRig.js';
 
 const scene = new THREE.Scene();
@@ -19,8 +21,17 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false;
 document.body.appendChild(renderer.domElement);
 
-const { colliders, roofPerches, patrols, cars, updateTraffic, updatePedestrians, updateHarbor, updateLighting, islandHalf, waterLevel, spawnY } = buildGothamCity(scene);
+const {
+  updateDistricts, terminalX, terminalY, colliders, roofPerches, patrols, cars,
+  updateTraffic, updatePedestrians, updateHarbor, updateLighting, islandHalf,
+  mainlandEdge, mainlandOuter, waterLevel, spawnY
+} = buildGothamCity(scene);
 const rig = createVigilanteRig(scene);
+scene.add(camera);
+const rush = createRush(camera);
+const up = new THREE.Vector3(0,1,0);
+const zipline = buildZipline(scene, colliders, spawnY-2, terminalX, terminalY);
+const nearby = indexBounds(colliders);
 
 // ---- Batman GLB model: one static mesh (no skeleton), so the whole body is animated as a single piece ----
 const visual = new THREE.Group();               // pivots at the hips so leaning looks natural
@@ -111,19 +122,9 @@ function animateJoker(dt, speed) {
 
   poseJoker(jokerRig, {
     dt, time: clock.elapsedTime, phase: stridePhase, speed, deployed, grounded,
-    gliding, grappling: grappleActive, verticalSpeed: playerVel.y, land: landKick,
-    gadget: activeGadget, gadgetAge: age, target: grappleTarget
+    gliding, grappling: grappleActive || zipline.riding, verticalSpeed: playerVel.y, land: landKick,
+    gadget: activeGadget, gadgetAge: age, target: zipline.riding ? direction.copy(playerPos).addScaledVector(up,3.5) : grappleTarget
   });
-
-  // Keep the visual cable attached to the animated hand. The shared grapple
-  // simulation still uses the established body anchor and arrival threshold.
-  if (grappleActive && grappleCable.visible) {
-    const start = jokerRig.muzzle;
-    const distance = start.distanceTo(grappleTarget);
-    grappleCable.position.copy(start).lerp(grappleTarget, 0.5);
-    grappleCable.scale.set(1, 1, Math.max(0.01, distance));
-    grappleCable.lookAt(grappleTarget);
-  }
 }
 
 new THREE.GLTFLoader().load(
@@ -189,7 +190,10 @@ function animateModel(dt, speed) {
   let lean = Math.sin(t * 1.6) * 0.03 + run * (0.16 + 0.14 * sprint);
   let stretch = 1 + Math.sin(t * 1.6) * 0.006;
   if (!deployed) { lean = 0; }
-  else if (grappleActive) { lean = 0.55; stretch = 1.04; }
+  else if (grappleActive) {
+    lean = 0.32 - 0.48 * THREE.MathUtils.clamp(playerVel.y / 76, 0, 1);
+    stretch = 1.04;
+  }
   else if (gliding) { lean = 1.15 + Math.sin(t * 10) * 0.03; }          // dive-glide with the cape spread
   else if (shockSlamPending && selectedCharacter === 'joker') { lean = 0.58; stretch = 1.04; }
   else if (!grounded) { lean = playerVel.y > 0 ? 0.12 : -0.08; stretch = playerVel.y > 0 ? 1.05 : 1.0; }
@@ -208,10 +212,13 @@ function animateModel(dt, speed) {
 // Arms and legs. Positive x rotation swings a hanging limb backward; negative swings it forward.
 function animateBones(dt, speed, run, sprint, t) {
   const R = batRig, k = 1 - Math.exp(-16 * dt);
+  const wind = R.wind.value;
+  wind.y += ((gliding || grappleActive || zipline.riding ? 1 : Math.min(1,speed/19)) - wind.y) * (1-Math.exp(-5*dt));
+  wind.x += dt * (3.6 + 5*wind.y);
   const s = Math.sin(stridePhase), c = Math.cos(stridePhase);
   let thP = 0, thN = 0, knP = 0, knN = 0, swP = 0, swN = 0, elP = -0.15, elN = -0.15, adduct = 0.15 + Math.sin(t * 1.6) * 0.02;
   if (!deployed) { adduct = 0.7; }
-  else if (grappleActive) {                                        // one arm thrown up toward the anchor, legs tucked
+  else if (grappleActive || zipline.riding) {                      // one arm thrown up toward the anchor, legs tucked
     swP = -2.4; elP = -0.3; swN = -0.6; adduct = 0.1; thP = -0.3; knP = 0.9; thN = 0.2; knN = 0.5;
   } else if (gliding) {                                       // arms stay spread to hold the cape out
     adduct = 0; elP = elN = 0; thP = thN = 0.18; knP = knN = 0.1;
@@ -227,13 +234,14 @@ function animateBones(dt, speed, run, sprint, t) {
   if (deployed && landKick > 0) { thP = thN = -0.7 * landKick; knP = knN = 1.3 * landKick; }  // crouch on landing
   const ease = (o, axis, v) => { o.rotation[axis] += (v - o.rotation[axis]) * k; };
   ease(R.thP, 'x', thP); ease(R.thN, 'x', thN); ease(R.shP, 'x', knP); ease(R.shN, 'x', knN);
+  if (!grappleActive && !zipline.riding) ease(R.uaP,'y',0);
   ease(R.uaP, 'x', swP); ease(R.uaN, 'x', swN); ease(R.faP, 'x', elP); ease(R.faN, 'x', elN);
   ease(R.uaP, 'z', -adduct); ease(R.uaN, 'z', adduct);
 }
 
 const cableGeo = new THREE.CylinderGeometry(0.065, 0.065, 1, 8);
 cableGeo.rotateX(Math.PI / 2);
-const cableMat = new THREE.MeshPhysicalMaterial({ color: 0x8296a8, emissive: 0x174d68, emissiveIntensity: 0.55, metalness: 0.92, roughness: 0.22 });
+const cableMat = new THREE.MeshStandardMaterial({ color: 0x7294b3, emissive: 0x248eb2, emissiveIntensity: 0.9, metalness: 0.82, roughness: 0.22 });
 const grappleCable = new THREE.Mesh(cableGeo, cableMat);
 grappleCable.visible = false;
 scene.add(grappleCable);
@@ -258,6 +266,7 @@ let gliding = false;
 let yaw = 0;
 let pitch = 0.12;
 let smoothedCamDist = CAM_DIST;
+let shoulderOffset = 0;
 
 let selectedGear = null;
 let deployed = false;
@@ -409,7 +418,23 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyV' && batModel && selectedCharacter === 'batman') setModelMode(!useGLB);     // switch between the Batman model and the built-in character
   if (!deployed) return;
 
+  if (zipline.riding) {
+    if (e.code === 'Space') { zipline.stop(); playerVel.y = 2; }
+    return;
+  }
+  if (e.code === 'KeyR' && !e.repeat && !grappleActive && !shockSlamPending) {
+    const sign = zipline.board(playerPos);
+    if (sign) {
+      playerVel.set(0,0,0);
+      gliding = grounded = false;
+      facing = sign*Math.PI/2;
+      yaw = -facing;
+      pitch = 0.14;
+    }
+    return;
+  }
   if (e.code === 'Space') {
+    if (grappleActive) return;
     if (grounded) {
       playerVel.y = 11.5;
       grounded = false;
@@ -434,14 +459,15 @@ window.addEventListener('keyup', (e) => {
 });
 
 function findGrappleDestination() {
-  const origin = camera.position.clone();
+  const origin = camera.position;
   const dir = new THREE.Vector3();
   camera.getWorldDirection(dir);
 
   // Check if aiming near a rooftop gargoyle perch first
+  const toPerch = new THREE.Vector3();
   for (let p = 0; p < roofPerches.length; p++) {
     const perch = roofPerches[p];
-    const toPerch = new THREE.Vector3().subVectors(perch, origin);
+    toPerch.subVectors(perch, origin);
     const dist = toPerch.length();
     if (dist > 3 && dist < 170) {
       toPerch.normalize();
@@ -451,38 +477,26 @@ function findGrappleDestination() {
     }
   }
 
-  // Otherwise raycast against building colliders and snap to rooftop surface
-  const maxDist = 170;
-  const step = 0.75;
-  const probe = new THREE.Vector3();
-
-  // only test the buildings that are actually within reach (the city is big)
-  const near = colliders.filter((b) => !b.noGrapple &&
-    Math.abs((b.min.x + b.max.x) / 2 - origin.x) < maxDist + 40 && Math.abs((b.min.z + b.max.z) / 2 - origin.z) < maxDist + 40);
-
-  for (let d = 2.0; d <= maxDist; d += step) {
-    probe.copy(origin).addScaledVector(dir, d);
-    for (let i = 0; i < near.length; i++) {
-      const box = near[i];                  // parked cars are solid but not grapple targets
-      if (
-        probe.x >= box.min.x && probe.x <= box.max.x &&
-        probe.y >= box.min.y && probe.y <= box.max.y &&
-        probe.z >= box.min.z && probe.z <= box.max.z
-      ) {
-        const roofY = box.max.y + 1.1;
-        const centerX = THREE.MathUtils.clamp(probe.x, box.min.x + 1.5, box.max.x - 1.5);
-        const centerZ = THREE.MathUtils.clamp(probe.z, box.min.z + 1.5, box.max.z - 1.5);
-        return new THREE.Vector3(centerX, roofY, centerZ);
-      }
-    }
+  const ray = new THREE.Ray(origin, dir);
+  const hit = new THREE.Vector3();
+  let distance = 170, destination = null;
+  for (const box of nearby(origin, distance)) {
+    if (box.noGrapple || !ray.intersectBox(box, hit)) continue;
+    const d = hit.distanceTo(origin);
+    if (d < 2 || d > distance) continue;
+    distance = d;
+    destination = new THREE.Vector3(
+      THREE.MathUtils.clamp(hit.x, box.min.x+1.5, box.max.x-1.5), box.max.y+1.1,
+      THREE.MathUtils.clamp(hit.z, box.min.z+1.5, box.max.z-1.5));
   }
-  return null;
+  return destination;
 }
 
 function triggerGrapple() {
-  if (shockSlamPending) return;
+  if (shockSlamPending || grappleActive) return;
   const dest = findGrappleDestination();
   if (!dest) return;
+  grappleAge = 0;
   grappleTarget.copy(dest);
   grappleActive = true;
   grounded = false;
@@ -581,10 +595,11 @@ function updatePatrolsAndCars(dt) {
 }
 
 function getDynamicColliders() {
-  const dynamicBoxes = colliders.slice();
+  const dynamicBoxes = nearby(playerPos,12);
   for (let c = 0; c < cars.length; c++) {
     const car = cars[c];
     const { x: cx, y: cy, z: cz } = car.mesh.position;
+    if (Math.abs(cx-playerPos.x)>14 || Math.abs(cz-playerPos.z)>14) continue;
     const yaw = car.mesh.rotation.y;
     const cos = Math.abs(Math.cos(yaw)), sin = Math.abs(Math.sin(yaw));
     const hw = car.halfW * cos + car.halfD * sin;
@@ -641,6 +656,7 @@ function resolveCollisions(pos, vel, activeColliders) {
     }
   }
 
+  const previousY = pos.y;
   pos.y += vel.y * lastDt;
   for (let i = 0; i < activeColliders.length; i++) {
     const b = activeColliders[i];
@@ -650,7 +666,7 @@ function resolveCollisions(pos, vel, activeColliders) {
       pos.z + PLAYER_RADIUS > b.min.z &&
       pos.z - PLAYER_RADIUS < b.max.z
     ) {
-      if (vel.y <= 0 && pos.y <= b.max.y && pos.y >= b.min.y) {
+      if (vel.y <= 0 && pos.y <= b.max.y && previousY >= b.max.y - STEP_HEIGHT) {
         pos.y = b.max.y;
         vel.y = 0;
         grounded = true;
@@ -663,43 +679,66 @@ function resolveCollisions(pos, vel, activeColliders) {
   }
 }
 
-function updateCableVisual() {
-  if (!grappleActive) {
-    grappleCable.visible = false;
+const cableStart = new THREE.Vector3(), direction = new THREE.Vector3();
+const armAxis = new THREE.Vector3(0.53,-0.48,0.15).normalize();
+const aimRotation = new THREE.Quaternion();
+const hook = new THREE.Mesh(new THREE.OctahedronGeometry(0.19),reticleMat);
+hook.visible = false;
+scene.add(hook);
+let grappleAge = 0;
+function pullGrapple(dt) {
+  grappleAge += dt;
+  direction.subVectors(grappleTarget,playerPos);
+  const distance = direction.length();
+  if (distance < 0.5 || grappleAge > 5) {
+    grappleActive = anchorMarker.visible = false;
+    playerVel.set(0,distance < 1.1 ? 3 : 0,0);
     return;
   }
-  const start = new THREE.Vector3(playerPos.x, playerPos.y + 1.45, playerPos.z);
-  const delta = new THREE.Vector3().subVectors(grappleTarget, start);
-  const len = delta.length();
-  if (len < 1.8) {
-    grappleActive = false;
-    grappleCable.visible = false;
-    anchorMarker.visible = false;
-    const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
-    playerVel.x = fwd.x * 13;
-    playerVel.z = fwd.z * 13;
-    playerVel.y = 4.5;
-    return;
-  }
+  // Extend the hook first, then reel in. Limit travel at the roof lip.
+  // Accelerate vertically first on steep pulls so the last metre clears the coping.
+  if (direction.y > 0) direction.y += Math.min(3, Math.hypot(direction.x,direction.z)*0.35);
+  const speed = 76 * THREE.MathUtils.smoothstep(grappleAge,0.16,0.46);
+  playerVel.copy(direction).multiplyScalar(Math.min(speed/direction.length(),1/dt));
+}
 
-  grappleCable.visible = true;
-  grappleCable.position.copy(start).addScaledVector(delta, 0.5);
-  grappleCable.scale.set(1, 1, len);
+function updateCableVisual(dt) {
+  hook.visible = grappleCable.visible = grappleActive;
+  if (!grappleActive && !zipline.riding) return;
+  const target = zipline.riding ? direction.copy(playerPos).addScaledVector(up,3.5) : grappleTarget;
+  if (useGLB && selectedCharacter === 'batman' && batRig) {
+    const {chest,uaP,faP} = batRig;
+    chest.updateWorldMatrix(true,false);
+    const aim = chest.worldToLocal(cableStart.copy(target)).sub(uaP.position).normalize();
+    aimRotation.setFromUnitVectors(armAxis,aim);
+    uaP.quaternion.slerp(aimRotation, 1-Math.exp(-36*dt));
+    faP.rotation.x *= Math.exp(-32*dt);
+    faP.updateWorldMatrix(true,false);
+    faP.localToWorld(cableStart.set(0.27,-0.23,0.07));
+  } else if (useGLB && selectedCharacter === 'joker') cableStart.copy(jokerRig.muzzle);
+  else {
+    rig.rightArm.elbow.updateWorldMatrix(true,false);
+    rig.rightArm.elbow.localToWorld(cableStart.set(0,-0.37,0));
+  }
+  if (!grappleActive) return;
+  hook.position.copy(cableStart).lerp(grappleTarget,THREE.MathUtils.smoothstep(grappleAge,0.055,0.18));
+  grappleCable.position.copy(cableStart).lerp(hook.position,0.5);
+  grappleCable.scale.z = Math.max(0.001,cableStart.distanceTo(hook.position));
   grappleCable.lookAt(grappleTarget);
-
-  const dirToAnchor = delta.normalize();
-  playerVel.copy(dirToAnchor).multiplyScalar(28);
 }
 
 function updateSimulation(dt) {
   updatePatrolsAndCars(dt);
-  updateTraffic(dt);
+  const riding = zipline.riding;
+  zipline.update(dt,playerPos,deployed);
+  updateTraffic(dt,playerPos);
+  if (grappleActive) pullGrapple(dt);
   const activeColliders = getDynamicColliders();
 
   const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
   const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
 
-  if (deployed) {
+  if (deployed && !riding) {
     let moveF = 0;
     let moveR = 0;
     if (keys.has('KeyW')) moveF += 1;
@@ -730,18 +769,17 @@ function updateSimulation(dt) {
     }
   }
 
-  if (deployed) {
+  if (deployed && !riding) {
     resolveCollisions(playerPos, playerVel, activeColliders);
     // If a jump or glide ends in the harbor, return to the nearest clear quay.
     // The water is decorative and cannot be used as a walking surface.
     const outsideIsland = Math.max(Math.abs(playerPos.x), Math.abs(playerPos.z)) > islandHalf;
     if (outsideIsland && playerPos.y <= waterLevel) {
-      const safeEdge = islandHalf - 6;
-      playerPos.set(
-        THREE.MathUtils.clamp(playerPos.x, -safeEdge, safeEdge),
-        0.2,
-        THREE.MathUtils.clamp(playerPos.z, -safeEdge, safeEdge)
-      );
+      const edge = Math.max(Math.abs(playerPos.x), Math.abs(playerPos.z));
+      const safeEdge = edge > mainlandOuter ? mainlandOuter-5
+        : edge > (islandHalf+mainlandEdge)/2 ? mainlandEdge+5 : islandHalf-5;
+      playerPos.multiplyScalar(safeEdge/edge);
+      playerPos.y = 0.2;
       playerVel.set(0, 0, 0);
       grounded = false;
       gliding = false;
@@ -760,7 +798,7 @@ function updateSimulation(dt) {
     impactShake = Math.max(impactShake, 0.45);
     emitShockImpact();
   }
-  updateCableVisual();
+
 
   const horizSpeed = Math.hypot(playerVel.x, playerVel.z);
   if (grappleActive) { const aim = Math.atan2(grappleTarget.x - playerPos.x, grappleTarget.z - playerPos.z); let ad = Math.atan2(Math.sin(aim - facing), Math.cos(aim - facing)); facing += ad * Math.min(1, dt * 9); }
@@ -775,10 +813,15 @@ function updateSimulation(dt) {
   if (useGLB) {
     animateModel(dt, deployed ? horizSpeed : 0);
   } else if (selectedCharacter === 'batman') {
-    animateVigilante(rig, { speed: deployed ? horizSpeed : 0, grounded: !deployed || grounded, gliding: deployed && gliding, grappleActive, grappleThrowElapsed: clock.elapsedTime % 1, time: clock.elapsedTime, dt });
+    animateVigilante(rig, { speed: deployed ? horizSpeed : 0, grounded: !deployed || grounded, gliding: deployed && gliding, grappleActive, grappleThrowElapsed: grappleAge, time: clock.elapsedTime, dt });
   }
 
+  updateCableVisual(dt);
+  rush(dt,grappleActive ? Math.min(1,playerVel.length()/66) : zipline.riding ? 0.32 : 0);
   const pivot = new THREE.Vector3(playerPos.x, playerPos.y + (deployed ? 1.85 * HERO_SCALE : MODEL_HEIGHT * 0.53), playerPos.z);
+  // Slide beside the firing shoulder, keeping the gauntlet clear of the cape.
+  shoulderOffset += ((grappleActive ? -1.65 : 0) - shoulderOffset) * (1-Math.exp(-dt*14));
+  pivot.addScaledVector(right,shoulderOffset);
   // Leave the left side of the live city view open for loadout cards.
   const previewOffset = !deployed && window.innerWidth > 650 ? -camera.getFilmWidth() * 0.23 : 0;
   if (camera.filmOffset !== previewOffset) {
@@ -792,9 +835,10 @@ function updateSimulation(dt) {
   ).multiplyScalar(CAM_DIST);
 
   let targetDist = CAM_DIST;
-  const probeDir = camOffset.clone().normalize();
+  const probeDir = camOffset.normalize();
+  const probe = new THREE.Vector3();
   for (let d = 1.0; d <= CAM_DIST; d += 0.35) {
-    const p = pivot.clone().addScaledVector(probeDir, d);
+    const p = probe.copy(pivot).addScaledVector(probeDir, d);
     const hit = activeColliders.some((b) => b.containsPoint(p));
     if (hit) {
       targetDist = Math.max(1.2, d - 0.35);
@@ -808,20 +852,26 @@ function updateSimulation(dt) {
   if (impactShake > 0) { camera.position.x += (Math.random() - 0.5) * impactShake; camera.position.y += (Math.random() - 0.5) * impactShake * 0.7; }
   camera.lookAt(pivot);
 
-  const canGrapple = deployed && Boolean(findGrappleDestination());
+  const canGrapple = deployed && !zipline.riding && !grappleActive && Boolean(findGrappleDestination());
   grappleBadge.classList.toggle('active', canGrapple);
 
+  let status;
   if (!deployed) {
-    stateReadout.textContent = 'LOADOUT STANDBY';
+    status = 'LOADOUT STANDBY';
+  } else if (zipline.riding) {
+    status = 'HARBOR ZIPLINE · SPACE TO DROP';
+  } else if (!grappleActive && zipline.nearby(playerPos) >= 0) {
+    status = 'R · RIDE HARBOR ZIPLINE';
   } else if (grappleActive) {
-    stateReadout.textContent = 'GRAPPLING TO ROOFTOP';
+    status = 'GRAPPLING TO ROOFTOP';
   } else if (gliding) {
-    stateReadout.textContent = 'CAPE GLIDE';
+    status = 'CAPE GLIDE';
   } else if (!grounded) {
-    stateReadout.textContent = 'AIRBORNE';
+    status = 'AIRBORNE';
   } else {
-    stateReadout.textContent = 'PATROL ACTIVE';
+    status = 'PATROL ACTIVE';
   }
+  if (stateReadout.textContent !== status) stateReadout.textContent = status;
 }
 
 window.addEventListener('resize', () => {
@@ -842,11 +892,14 @@ function animate() {
   if (smokeCooldown > 0) smokeCooldown = Math.max(0, smokeCooldown - dt);
 
   updateSimulation(dt);
-  updatePedestrians?.(dt);
+  updatePedestrians(dt,playerPos);
+  updateDistricts(camera);
   updateHarbor(dt);
   if (updateLighting(playerPos)) renderer.shadowMap.needsUpdate = true;
   renderer.render(scene, camera);
 }
 
+// Compile the hook, marker and speed lines before the first launch.
+renderer.compile(scene, camera);
 updateLoadoutUI();
 animate();

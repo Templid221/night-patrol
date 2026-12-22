@@ -23,7 +23,11 @@ class Batch {
     this.m.push(new THREE.Matrix4().compose(_p.set(x, y, z), _q, _s.set(sx, sy, sz)));
     if (color !== null) this.col.push(color);
   }
-  build(scene) {
+  build(scene, districts) {
+    if (districts && !this.col.length) {
+      districts.add(this.geo,this.mat,this.m,385,false,false);
+      return;
+    }
     if (!this.m.length) return;
     const mesh = new THREE.InstancedMesh(this.geo, this.mat, this.m.length);
     this.m.forEach((mx, i) => mesh.setMatrixAt(i, mx));
@@ -77,7 +81,7 @@ function signTexture(text, color) {
   return t;
 }
 
-export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes = [] }) {
+export function buildStreetLife(scene, { districts, blocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes = [], outerGridRadius, inland, coast }) {
   const rand = seeded(2024);
   const pick = (arr) => arr[Math.floor(rand() * arr.length)];
   const box = new THREE.BoxGeometry(1, 1, 1), plane = new THREE.PlaneGeometry(1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
@@ -157,8 +161,9 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
   const tlLamp = new Batch(box, bright());
   const hydrant = new Batch(cyl, std(0xb8221c, 0.6, 0.3));
   const bin = new Batch(cyl, std(0x3a404c, 0.7, 0.4));
+  const inPark = (x,z) => (x === 3 || x === 4) && (z === 3 || z === 4);
   const grid = [];
-  for (let gx = -5; gx <= 5; gx++) for (let gz = -5; gz <= 5; gz++) if (gx || gz) grid.push({ cx: gx * blockSpacing, cz: gz * blockSpacing });
+  for (let gx = -5; gx <= 5; gx++) for (let gz = -5; gz <= 5; gz++) if ((gx || gz) && !inPark(gx,gz)) grid.push({ cx: gx * blockSpacing, cz: gz * blockSpacing });
 
   for (const { cx, cz } of grid) {
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
@@ -183,28 +188,71 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
     for (let i = 0; i < 3; i++) bin.add(cx + (rand() < 0.5 ? 20.3 : -20.3), 0.42 + 0.45, cz + (rand() - 0.5) * 34, 0.55, 0.9, 0.55);
   }
 
-  // ---------------- Road markings ----------------
-  const paintW = new THREE.MeshStandardMaterial({ color: 0xc9ccd2, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-  const paintY = new THREE.MeshStandardMaterial({ color: 0xb89a2a, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-  const white = new Batch(box, paintW), yellow = new Batch(box, paintY);
-  for (let g = -9; g <= 8; g++) {
-    const c = g * blockSpacing + 29;
-    for (let t = -520; t <= 520; t += 7) {
-      const m = (((t - 29) % blockSpacing) + blockSpacing) % blockSpacing;
-      if (m < 10 || m > blockSpacing - 10) continue;                                             // leave intersections clear
-      yellow.add(t, 0.025, c - 0.2, 3.2, 0.03, 0.14);
-      yellow.add(t, 0.025, c + 0.2, 3.2, 0.03, 0.14);
-      yellow.add(c - 0.2, 0.025, t, 0.14, 0.03, 3.2);
-      yellow.add(c + 0.2, 0.025, t, 0.14, 0.03, 3.2);
+  // Reuse one set of buffers around the observer. Routes and pedestrians
+  // use absolute simulation time so they continue past the visible radius.
+  function pool(geometry, material, capacity, tinted = false) {
+    const mesh = new THREE.InstancedMesh(geometry, material, capacity);
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    if (tinted) {
+      mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
+      mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     }
-    for (let h = -9; h <= 8; h++) {                                                              // zebra crossings
-      const ix = c, iz = h * blockSpacing + 29;
-      for (let i = -4; i <= 4; i++) {
-        for (const s of [-9.5, 9.5]) {
-          white.add(ix + s, 0.025, iz + i * 1.6, 3, 0.03, 0.7);
-          white.add(ix + i * 1.6, 0.025, iz + s, 0.7, 0.03, 3);
-        }
-      }
+    scene.add(mesh);
+    return mesh;
+  }
+  function upload(mesh) {
+    mesh.visible = mesh.count > 0;
+    if (!mesh.visible) return;
+    for (const attr of [mesh.instanceMatrix, mesh.instanceColor]) if (attr) {
+      attr.updateRange.count = mesh.count * attr.itemSize;
+      attr.needsUpdate = true;
+    }
+  }
+  const roadParts = [];
+  for (const side of [-1, 1]) {
+    for (let u = -15; u <= 15; u += 7.5)
+      roadParts.push({ geo: box, m: at(u, 0.025, side * 0.2).scale(new THREE.Vector3(3.2, 0.03, 0.14)), c: 0xb89a2a });
+    for (let i = -4; i <= 4; i++)
+      roadParts.push({ geo: box, m: at(side * 19.5, 0.025, i * 1.6).scale(new THREE.Vector3(3, 0.03, 0.7)), c: 0xc9ccd2 });
+  }
+  const markings = pool(merge(roadParts), new THREE.MeshLambertMaterial({
+    vertexColors: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3
+  }), 1024);
+  const streetLights = pool(merge([
+    { geo: box, m: at(0, 2.9, 0).scale(new THREE.Vector3(0.18, 5.8, 0.18)), c: 0x282c37 },
+    { geo: box, m: at(0, 5.8, 0.45).scale(new THREE.Vector3(0.55, 0.22, 1.25)), c: 0xffae54 }
+  ]), new THREE.MeshBasicMaterial({ vertexColors: true }), 1024);
+  const routes = [];
+  const park = blockSpacing * 3.5;
+  const flat = () => 0;
+  // Join the two land grids only on actual bridges. Split the two
+  // avenues through Robinson Park into separate turnaround circuits.
+  for (const axis of ['x','z']) for (let i = -coast - 1; i <= coast; i++) {
+    const offset = (i + 0.5) * blockSpacing;
+    const bridge = bridgeRoutes.find(b => b.axis === axis && b.offset === offset);
+    const edge = (coast + 0.5) * blockSpacing;
+    const quay = (outerGridRadius + 0.5) * blockSpacing;
+    const shore = (inland - 0.5) * blockSpacing;
+    const spans = [];
+    if (Math.abs(offset) >= shore) spans.push([-edge, edge]);
+    else {
+      let lo = -quay, hi = quay;
+      if (bridge?.sign === -1) lo = -edge;
+      else spans.push([-edge, -shore]);
+      if (bridge?.sign === 1) hi = edge;
+      else spans.push([shore, edge]);
+      if (offset === park) spans.push([lo, park - blockSpacing], [park + blockSpacing, hi]);
+      else if (Math.abs(offset) <= quay) spans.push([lo, hi]);
+    }
+    for (const [min, max] of spans) {
+      const roadHeight = bridge ? u => bridge.roadHeight(u * bridge.sign - bridge.islandHalf) : flat;
+      const speed = 10 + rand() * 5;
+      const cycle = 2 * ((max - min - 12) / speed + Math.PI * 3.2 / 4);
+      routes.push({ axis, offset, minAlong: min + 6, maxAlong: max - 6,
+        roadHeight, islandHalf: 0, sign: 1, speed, cycle, phase: rand(),
+        count: Math.ceil(2 * (max - min) / 54) });
     }
   }
 
@@ -212,7 +260,7 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
   const carBody = merge([
     { geo: box, m: at(0, 0.56, 0).scale(new THREE.Vector3(4.6, 0.54, 1.92)) },
     { geo: box, m: at(-0.25, 1.12, 0).scale(new THREE.Vector3(2.15, 0.5, 1.6)) },
-    { geo: new THREE.ConeGeometry(0.97, 1.05, 4), m: at(2.05, 0.53, 0, 0, 0, -Math.PI / 2).scale(new THREE.Vector3(1, 0.48, 1)) },
+    { geo: box, m: at(1.52, 0.85, 0, 0, 0, -0.13).scale(new THREE.Vector3(1.42, 0.16, 1.8)) },
     { geo: box, m: at(-2.05, 0.37, 0).scale(new THREE.Vector3(0.32, 0.16, 1.5)) },
     { geo: box, m: at(-1.35, 0.84, 0).scale(new THREE.Vector3(0.12, 0.08, 1.5)) }
   ]);
@@ -221,38 +269,12 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
     ...[[1.4, 0.95], [1.4, -0.95], [-1.4, 0.95], [-1.4, -0.95]].map(([x, z]) => ({ geo: new THREE.CylinderGeometry(0.38, 0.38, 0.3, 12), m: at(x, 0.38, z, Math.PI / 2, 0, 0) }))
   ]);
   const carLights = merge([
-    ...[0.65, -0.65].map((z) => ({ geo: box, m: at(2.2, 0.72, z).scale(new THREE.Vector3(0.1, 0.2, 0.4)), c: 0xfff1b8 })),
-    ...[0.65, -0.65].map((z) => ({ geo: box, m: at(-2.2, 0.72, z).scale(new THREE.Vector3(0.1, 0.2, 0.4)), c: 0xff2a2a }))
+    ...[0.65, -0.65].map((z) => ({ geo: box, m: at(2.32, 0.72, z).scale(new THREE.Vector3(0.1, 0.2, 0.4)), c: 0xfff1b8 })),
+    ...[0.65, -0.65].map((z) => ({ geo: box, m: at(-2.32, 0.72, z).scale(new THREE.Vector3(0.1, 0.2, 0.4)), c: 0xff2a2a }))
   ]);
   const PAINTS = [0x15181f, 0x1d2a44, 0x4a1a22, 0x3a3f4a, 0x24352c, 0x6b6f78, 0x15181f, 0xd9a521];   // the last one is a taxi
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x0a0d14, roughness: 0.3, metalness: 0.6 });
   const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true });
-  const paintMats = PAINTS.map((c) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.22, metalness: 0.62, clearcoat: 1, clearcoatRoughness: 0.05, envMap, envMapIntensity: 1.0 }));
-
-  // moving traffic: two lanes on every street, in both directions
-  const cars = [];
-  for (let g = -6; g <= 5; g++) {
-    const c = g * blockSpacing + 29;
-    for (const axis of ['x', 'z']) {
-      for (const dir of [1, -1]) {
-        for (let i = 0; i < 2; i++) {
-          const mesh = new THREE.Group();
-          mesh.add(new THREE.Mesh(carBody, pick(paintMats)), new THREE.Mesh(carDark, darkMat), new THREE.Mesh(carLights, lightMat));
-          let lane = c + (axis === 'x' ? 1 : -1) * dir * 3.2;                                   // drive on the right
-          // Robinson Park occupies the 100 m block centered at (3.5 blocks, 3.5 blocks).
-          // Route the two approaching avenues around its east/north edge instead of through the fountain.
-          const parkCenter = blockSpacing * 3.5;
-          if (Math.abs(lane - parkCenter) < 58) lane = parkCenter + (lane >= parkCenter ? 59 : -59);
-          const along = -300 + rand() * 600;
-          if (axis === 'x') { mesh.position.set(along, 0, lane); mesh.rotation.y = dir > 0 ? 0 : Math.PI; }
-          else { mesh.position.set(lane, 0, along); mesh.rotation.y = dir > 0 ? -Math.PI / 2 : Math.PI / 2; }
-          scene.add(mesh);
-          cars.push({ mesh, axis, dir, speed: 8 + rand() * 8, minBound: -345, maxBound: 345, halfW: 2.2, halfD: 1.0, height: 1.7 });
-        }
-      }
-    }
-  }
-
   // Bridge traffic uses the same cars, lights, and collider dimensions as
   // ordinary city traffic. Every route is a continuous two-lane circuit
   // between an outer Gotham avenue and the mainland, with U-turns at its ends.
@@ -307,23 +329,6 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
     car.mesh.rotation.set(0, Math.atan2(-dz, dx), Math.atan(slope), 'YXZ');
   }
 
-  for (const route of bridgeRoutes) {
-    const speed = 13.5;
-    const cycleTime = 2 * ((route.maxAlong - route.minAlong) / speed + arcLength / 4.0);
-    const count = 18;
-    for (let i = 0; i < count; i++) {
-      const mesh = new THREE.Group();
-      mesh.add(new THREE.Mesh(carBody, pick(paintMats)), new THREE.Mesh(carDark, darkMat), new THREE.Mesh(carLights, lightMat));
-      scene.add(mesh);
-      const car = {
-        mesh, bridgeRoute: route, routeTime: (i + 0.23) * cycleTime / count,
-        speed, axis: route.axis, halfW: 2.5, halfD: 1.0, height: 1.7
-      };
-      updateBridgeCar(car, 0);
-      cars.push(car);
-    }
-  }
-
   // parked cars along the kerbs (solid, but the grapple ignores them)
   const parked = { paint: new Batch(carBody, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.7, envMap, envMapIntensity: 1.0 })),
     dark: new Batch(carDark, darkMat), lights: new Batch(carLights, lightMat) };
@@ -345,65 +350,120 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
     }
   }
 
-  [recess, glass, door, awning, blade, ...fascia, metal, backing, pole, lampArm, lampHead, lampLens, tlHead, tlLamp, hydrant, bin, white, yellow,
-    parked.paint, parked.dark, parked.lights].forEach((b) => b.build(scene));
+  [recess, glass, door, awning, blade, ...fascia, metal, backing, pole, lampArm, lampHead, lampLens, tlHead, tlLamp, hydrant, bin,
+    parked.paint, parked.dark, parked.lights].forEach((b) => b.build(scene,districts));
 
-  function updateTraffic(dt) {
-    for (const car of cars) {
-      if (car.bridgeRoute) {
-        updateBridgeCar(car, dt);
-        continue;
+  const body = pool(carBody, new THREE.MeshPhysicalMaterial({
+    roughness: 0.22, metalness: 0.62, clearcoat: 1, clearcoatRoughness: 0.05, envMap
+  }), 1024, true);
+  const distantCars = pool(merge([
+    {geo:box,m:at(0,0.62,0).scale(new THREE.Vector3(4.6,0.83,1.94))},
+    {geo:box,m:at(-0.25,1.22,0).scale(new THREE.Vector3(2.12,0.54,1.7))}
+  ]),std(0xffffff,0.3,0.5),1024,true);
+  const wheels = pool(carDark, darkMat, 1024);
+  const lights = pool(carLights, lightMat, 1024);
+  const cars = [], cache = [], nearbyBlocks = [];
+  let time = 0, lastX, lastZ;
+  const unit = new THREE.Object3D();
+  function stamp(mesh, x, y, z, yaw, color, tilt = 0) {
+    unit.position.set(x,y,z);
+    unit.rotation.set(tilt, yaw, 0, 'YXZ');
+    unit.updateMatrix();
+    if (color !== undefined) mesh.setColorAt(mesh.count, _c.set(color));
+    mesh.setMatrixAt(mesh.count++, unit.matrix);
+  }
+  function refreshBlocks(x,z) {
+    if (x === lastX && z === lastZ) return;
+    lastX = x; lastZ = z;
+    nearbyBlocks.length = markings.count = streetLights.count = 0;
+    for (let i = x-10; i <= x+10; i++) for (let j = z-10; j <= z+10; j++) {
+      const r = Math.max(Math.abs(i), Math.abs(j));
+      if (r > coast || (r > outerGridRadius && r < inland)) continue;
+      const cx = i * blockSpacing, cz = j * blockSpacing;
+      const garden = inPark(i,j);
+      if (!garden) {
+        nearbyBlocks.push({cx,cz,phase: ((i*71 + j*131) % 151 + 151) % 151});
+        if (r > 5) for (const s of [-1,1]) stamp(streetLights, cx+s*20,0.42,cz+s*15,s>0?0:Math.PI);
       }
-      const step = car.dir * car.speed * dt;
-      if (car.axis === 'x') {
-        car.mesh.position.x += step;
-        if (car.mesh.position.x > car.maxBound) car.mesh.position.x = car.minBound;
-        else if (car.mesh.position.x < car.minBound) car.mesh.position.x = car.maxBound;
-      } else {
-        car.mesh.position.z += step;
-        if (car.mesh.position.z > car.maxBound) car.mesh.position.z = car.minBound;
-        else if (car.mesh.position.z < car.minBound) car.mesh.position.z = car.maxBound;
+      // Each block owns its south and east stripes. Fill the remaining
+      // north/west boundaries at the coast and on both sides of the river.
+      if (!(garden && cz+29 === park)) stamp(markings,cx,0,cz+29,0);
+      if (!(garden && cx+29 === park)) stamp(markings,cx+29,0,cz,Math.PI/2);
+      if (j === -coast || (j === inland && Math.abs(i)<inland) || (j === -outerGridRadius && Math.abs(i)<=outerGridRadius))
+        stamp(markings,cx,0,cz-29,0);
+      if (i === -coast || (i === inland && Math.abs(j)<inland) || (i === -outerGridRadius && Math.abs(j)<=outerGridRadius))
+        stamp(markings,cx-29,0,cz,Math.PI/2);
+    }
+    upload(markings); upload(streetLights);
+  }
+  function updateTraffic(dt, observer) {
+    time += dt;
+    refreshBlocks(Math.round(observer.x/blockSpacing), Math.round(observer.z/blockSpacing));
+    cars.length = body.count = wheels.count = distantCars.count = 0;
+    for (const route of routes) {
+      const along = observer[route.axis], across = route.axis === 'x' ? observer.z : observer.x;
+      if (Math.abs(across-route.offset)>390 || along<route.minAlong-390 || along>route.maxAlong+390) continue;
+      for (let i=0; i<route.count; i++) {
+        const slot = cars.length;
+        const car = cache[slot] ??= { mesh: new THREE.Object3D(), halfW: 2.5, halfD: 1, height: 1.7 };
+        car.bridgeRoute = route;
+        car.speed = route.speed;
+        car.routeTime = time + (i + route.phase) * route.cycle / route.count;
+        updateBridgeCar(car, 0);
+        if (Math.abs(car.mesh.position[route.axis]-along)>390) continue;
+        car.mesh.updateMatrix();
+        const shell = car.mesh.position.distanceToSquared(observer)<155**2 ? body : distantCars;
+        shell.setMatrixAt(shell.count,car.mesh.matrix);
+        shell.setColorAt(shell.count++,_c.set(PAINTS[(i+Math.floor(route.phase*8))%8]));
+        if (shell === body) wheels.setMatrixAt(wheels.count++,car.mesh.matrix);
+        lights.setMatrixAt(slot,car.mesh.matrix);
+        cars.push(car);
       }
     }
+    lights.count = cars.length;
+    for (const batch of [body,wheels,lights,distantCars]) upload(batch);
   }
 
-  // Sidewalk citizens: articulated low-poly silhouettes with varied coats and gait.
-  const pedestrians = [];
-  const cloth = [0x242936, 0x38332f, 0x1c2d3a, 0x51443a, 0x303b3a].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.92 }));
-  const skin = new THREE.MeshStandardMaterial({ color: 0x927866, roughness: 0.86 });
-  const limbGeo = new THREE.CylinderGeometry(0.055, 0.07, 0.42, 7);
-  for (let i = 0; i < 44; i++) {
-    const g = new THREE.Group(), coat = pick(cloth); g.userData.phase = rand() * Math.PI * 2;
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.23, 0.65, 8), coat); torso.position.y = 1.02; g.add(torso);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), skin); head.position.y = 1.48; g.add(head);
-    const arms = [], legs = [];
-    for (const side of [-1, 1]) {
-      const arm = new THREE.Group(); arm.position.set(side * 0.23, 1.25, 0); const upper = new THREE.Mesh(limbGeo, coat); upper.position.y = -0.19; arm.add(upper); g.add(arm); arms.push(arm);
-      const leg = new THREE.Group(); leg.position.set(side * 0.11, 0.7, 0); const trouser = new THREE.Mesh(limbGeo, coat); trouser.position.y = -0.21; leg.add(trouser); const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.25), darkMat); shoe.position.set(0, -0.43, 0.05); leg.add(shoe); g.add(leg); legs.push(leg);
-    }
-    const axis = rand() < 0.5 ? 'x' : 'z', side = rand() < 0.5 ? -1 : 1, block = Math.floor(rand() * 9) - 4;
-    const lane = block * blockSpacing + (axis === 'x' ? side * 19.1 : side * 19.1);
-    g.position.set(axis === 'x' ? -300 + rand() * 600 : lane, 0.42, axis === 'z' ? -300 + rand() * 600 : lane);
-    scene.add(g); pedestrians.push({ g, axis, dir: rand() < 0.5 ? -1 : 1, speed: 0.7 + rand() * 0.5, arms, legs, lane });
-  }
-  let walkTime = 0;
-  function updatePedestrians(dt) {
-    walkTime += dt;
-    for (const p of pedestrians) {
-      // Slow and reverse when traffic or another citizen enters the sidewalk safety radius.
-      let blocked = false;
-      for (const car of cars) if (Math.abs(car.mesh.position.x - p.g.position.x) < 3.4 && Math.abs(car.mesh.position.z - p.g.position.z) < 3.0) { blocked = true; break; }
-      if (!blocked) for (const other of pedestrians) if (other !== p && p.g.position.distanceToSquared(other.g.position) < 1.6) { blocked = true; break; }
-      const coordinate = p.axis === 'x' ? 'x' : 'z';
-      p.g.position[coordinate] += p.dir * p.speed * dt * (blocked ? -0.45 : 1);
-      if (Math.abs(p.g.position[coordinate]) > 320) { p.dir *= -1; p.g.position[coordinate] = THREE.MathUtils.clamp(p.g.position[coordinate], -319, 319); }
-      if (p.axis === 'x') p.g.position.z = p.lane; else p.g.position.x = p.lane;
-      p.g.rotation.y = p.axis === 'x' ? (p.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (p.dir > 0 ? 0 : Math.PI);
-      const phase = walkTime * 5 * p.speed + p.g.userData.phase;
-      p.legs[0].rotation.x = Math.sin(phase) * 0.45; p.legs[1].rotation.x = -Math.sin(phase) * 0.45;
-      p.arms[0].rotation.x = -Math.sin(phase) * 0.32; p.arms[1].rotation.x = Math.sin(phase) * 0.32;
+  // Dedicated sidewalk circuits keep people clear of moving vehicles.
+  // Their spacing is fixed on each circuit, so no pairwise collision scan.
+  const coats = [0x714934,0x324767,0x834141,0x356057,0x514456,0x38383c];
+  const torsos = pool(new THREE.CylinderGeometry(0.17,0.23,0.65,8),std(0xffffff),1500,true);
+  const heads = pool(new THREE.SphereGeometry(0.15,7,5),std(0xffffff),1500,true);
+  const limbs = pool(new THREE.CylinderGeometry(0.062,0.075,0.63,6),std(0xffffff),6000,true);
+  function walk(x,y,z,yaw,phase,id) {
+    const c = Math.cos(yaw), s = Math.sin(yaw), coat = coats[id % coats.length];
+    stamp(torsos,x,y+1,z,yaw,coat);
+    stamp(heads,x,y+1.48,z,yaw,id%2 ? 0xd7a885 : 0x966353);
+    for (const side of [-1,1]) {
+      const tilt = side * Math.sin(phase) * 0.44, swing = Math.sin(tilt)*0.31;
+      stamp(limbs,x+c*side*0.11-s*swing,y+0.35,z-s*side*0.11-c*swing,yaw,0x222633,tilt);
+      stamp(limbs,x+c*side*0.24+s*swing,y+0.99,z-s*side*0.24+c*swing,yaw,coat,-tilt);
     }
   }
-
-  return { cars, updateTraffic, pedestrians, updatePedestrians };
+  function updatePedestrians(dt, observer) {
+    torsos.count = heads.count = limbs.count = 0;
+    for (const {cx,cz,phase} of nearbyBlocks) {
+      if ((cx-observer.x)**2+(cz-observer.z)**2 > 245**2) continue;
+      const tick = time*(0.78+(phase%7)*0.075);
+      for (let i=0;i<6;i++) {
+        const u = (tick+phase+i*25.2)%151.2, side = Math.floor(u/37.8);
+        const a = u%37.8-18.9;
+        walk(cx+[a,18.9,-a,-18.9][side],cx||cz?0.42:0,cz+[-18.9,a,18.9,-a][side],
+          (1-side)*Math.PI/2,tick*5+i,i+phase);
+      }
+    }
+    if (Math.hypot(observer.x-park,observer.z-park)<300) {
+      for (let i=0;i<16;i++) {
+        const a = i*Math.PI/8+time*0.095;
+        walk(park+11.5*Math.sin(a),0.425,park+11.5*Math.cos(a),a+Math.PI/2,time*5+i,i);
+      }
+      for (let i=0;i<4;i++) for (let j=0;j<6;j++) {
+        const a=i*Math.PI/2, u=(time+j*12)%72, d=13+Math.min(u,72-u), lane=u<36?1.3:-1.3;
+        walk(park+d*Math.sin(a)+lane*Math.cos(a),0.26,park+d*Math.cos(a)-lane*Math.sin(a),
+          a+(u<36?0:Math.PI),time*5+j,i+j);
+      }
+    }
+    for (const mesh of [torsos,heads,limbs]) upload(mesh);
+  }
+  return { cars, updateTraffic, updatePedestrians };
 }
