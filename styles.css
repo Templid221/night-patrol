@@ -486,3 +486,34 @@ canvas {
 #pursuit, #waypoint { color: #ffca71; }
 #dispatch small { color: #aac0d0; }
 #waypoint { transform: translate(-50%,-50%); padding: 2px 8px; }
+
+#opening {
+  position:fixed; inset:0; z-index:30;
+  background:#070b14; color:#fff; pointer-events:auto;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+}
+#opening[hidden] {display:none;}
+#opening.playing {background:transparent;}
+.opening-bars {
+  position:absolute; inset:0; border-block:clamp(42px,10vh,110px) solid #05070c;
+  pointer-events:none;
+}
+#openingTitle {
+  position:absolute; top:12vh; margin:0;
+  font:900 clamp(24px,4.6vw,66px)/1.05 Cinzel,Georgia,serif;
+  text-align:center; letter-spacing:.14em; color:#ffe8b4;
+  text-shadow:0 2px 18px #000,0 0 40px #000;
+  transition:opacity .7s ease;
+}
+#openingTitle.intro-faded {opacity:0;}
+#openingCaption {
+  position:absolute; bottom:12vh; margin:0 12px;
+  text-align:center; font:600 clamp(14px,2vw,22px)/1.3 Inter,sans-serif;
+  padding:9px 15px; background:#05070cd9;
+}
+#skipOpening {
+  position:absolute; bottom:2.6vh; right:3vw;
+  border:1px solid #aba494; background:#121b26; color:#f9e7b5;
+  padding:9px 15px; font:700 14px Inter,sans-serif; letter-spacing:.1em; cursor:pointer;
+}
+#skipOpening:hover,#skipOpening:focus-visible {background:#374055;color:#fff;}

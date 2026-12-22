@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800;900&family=Cinzel:wght@800;900&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=skyline-25" />
+  <link rel="stylesheet" href="styles.css?v=streets-26" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 </head>
@@ -41,7 +41,13 @@
     <span id="grappleBadge">ROOF LOCK</span>
   </div>
 
-  <div id="loadoutOverlay">
+  <section id="opening" aria-label="Opening cinematic">
+    <div class="opening-bars"></div>
+    <h1 id="openingTitle">NIGHT PATROL</h1>
+    <p id="openingCaption">Gotham City · After midnight</p>
+    <button id="skipOpening" type="button">SKIP INTRO <span>›</span></button>
+  </section>
+  <div id="loadoutOverlay" class="hidden">
     <div class="loadout-shell">
       <header class="loadout-header">
         <div class="game-wordmark">NIGHT<span> PATROL</span></div>
@@ -142,6 +148,6 @@
     </div>
   </div>
 
-  <script type="module" src="main.js?v=skyline-25"></script>
+  <script type="module" src="main.js?v=bridges-27"></script>
 </body>
 </html>

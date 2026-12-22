@@ -1,125 +1,179 @@
-// Both the signal heads and the stop-line checks use this clock.
-function phase(axis, time) {
-  const t = (time + (axis === 'x' ? 0 : 10)) % 20;
-  return t < 7 ? 2 : t < 8.5 ? 1 : 0;
+// Two protected vehicle phases followed by a pedestrian-only interval.
+// Yellow and all-red time let vehicles already in the junction clear it.
+const PERIOD=32;
+const WALK_START=21;
+const WALK_END=31;
+function phase(axis,time) {
+  const t=time%PERIOD-(axis==='x'?0:10);
+  return t>=0 && t<6.5 ? 2 : t>=6.5 && t<8.5 ? 1 : 0;
 }
-
-export function junctions(scene, spacing, land) {
-  const heads = [];
-  const hardware = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({
-    color: 0x252730, metalness: 0.48, roughness: 0.52
-  }), 3500);
-  const lens = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16,0.16,0.09,12),
-    new THREE.MeshBasicMaterial(), 1500);
-  scene.add(hardware,lens);
-  const part = new THREE.Object3D();
-  let lastX, lastZ, lastPhase;
-  function add(mesh,x,y,z,w,h,d,angle,tilt=0) {
-    part.position.set(x,y,z);
-    part.scale.set(w,h,d);
-    part.rotation.set(tilt,angle,0,'YXZ');
-    part.updateMatrix();
+export function junctions(scene,spacing,land) {
+  const heads=[];
+  const hardware=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial({
+    color:0x252730,metalness:0.48,roughness:0.52
+  }),19000);
+  const lens=new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16,0.16,0.09,10),new THREE.MeshBasicMaterial(), 5400);
+  const signTexture=document.createElement('canvas');
+  signTexture.width=signTexture.height=128;
+  const ctx=signTexture.getContext('2d');
+  ctx.fillStyle='#101722';ctx.fillRect(0,0,128,128);
+  ctx.strokeStyle='#fff';ctx.lineWidth=8;ctx.strokeRect(5,5,118,118);
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(65,24,11,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle='#fff';ctx.lineWidth=9;ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(64,43);ctx.lineTo(58,76);ctx.lineTo(40,105);
+  ctx.moveTo(58,76);ctx.lineTo(86,102);ctx.moveTo(63,52);ctx.lineTo(84,72);
+  ctx.moveTo(63,52);ctx.lineTo(42,69);ctx.stroke();
+  const signMat=new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(signTexture),side:THREE.DoubleSide});
+  const signs=new THREE.InstancedMesh(new THREE.PlaneGeometry(),signMat,1450);
+  const indicators=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial(),1450);
+  for(const mesh of [lens,indicators]) {
+    mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count*3),3);
+    mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+  }
+  for(const mesh of [hardware,lens,signs,indicators]) {
+    mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);
+  }
+  const part=new THREE.Object3D();
+  let lastX,lastZ,lastPhase;
+  function add(mesh,x,y,z,w,h,d,angle,tilt=0){
+    part.position.set(x,y,z);part.scale.set(w,h,d);
+    part.rotation.set(tilt,angle,0,'YXZ');part.updateMatrix();
     mesh.setMatrixAt(mesh.count++,part.matrix);
   }
-  function refresh(pos,time) {
-    const gx = Math.floor(pos.x/spacing), gz = Math.floor(pos.z/spacing);
-    if (gx !== lastX || gz !== lastZ) {
-      lastX = gx;
-      lastZ = gz;
-      lastPhase = -1;
-      hardware.count = lens.count = heads.length = 0;
-      for (let i=gx-5;i<=gx+5;i++) for (let j=gz-5;j<=gz+5;j++) {
-        const x=(i+0.5)*spacing, z=(j+0.5)*spacing;
-        if (!land(x,z)) continue;
-        for (let k=0;k<4;k++) {
-          const yaw=k*Math.PI/2, c=Math.cos(yaw), s=Math.sin(yaw);
-          const px=x+9*c-9*s, pz=z-9*s-9*c;
-          const hx=px-5.8*c, hz=pz+5.8*s;
+  const valid=(x,z)=>land(x,z);
+  function refresh(pos,time){
+    const gx=Math.floor(pos.x/spacing),gz=Math.floor(pos.z/spacing);
+    if(gx!==lastX || gz!==lastZ){
+      lastX=gx;lastZ=gz;lastPhase=-1;
+      hardware.count=lens.count=signs.count=indicators.count=heads.length=0;
+      for(let i=gx-9;i<=gx+9;i++) for(let j=gz-9;j<=gz+9;j++){
+        const x=(i+0.5)*spacing,z=(j+0.5)*spacing;
+        if(!valid(x,z)) continue;
+        for(let k=0;k<4;k++){
+          const yaw=k*Math.PI/2,c=Math.cos(yaw),s=Math.sin(yaw);
+          const px=x+9*c-9*s,pz=z-9*s-9*c;
+          const hx=px-5.8*c,hz=pz+5.8*s;
           add(hardware,px,3.15,pz,0.19,6.3,0.19,yaw);
           add(hardware,px-3*c,6.2,pz+3*s,6.2,0.15,0.15,yaw);
           add(hardware,hx,5.39,hz,0.59,1.6,0.43,yaw);
-          heads.push(k%2 ? 'x' : 'z');
-          for (let row=0;row<3;row++) {
+          heads.push(k%2?'x':'z');
+          for(let row=0;row<3;row++){
             const y=5.88-row*0.49;
             add(hardware,hx+s*0.33,y+0.2,hz+c*0.33,0.46,0.05,0.36,yaw);
             add(lens,hx+s*0.23,y,hz+c*0.23,1,1,1,yaw,Math.PI/2);
           }
+          add(hardware,px,2.75,pz,0.57,0.79,0.27,yaw);
+          add(signs,px+s*0.15,2.78,pz+c*0.15,0.47,0.47,1,yaw);
+          add(indicators,px+s*0.16,2.42,pz+c*0.16,0.42,0.12,0.05,yaw);
         }
       }
-      hardware.instanceMatrix.needsUpdate = lens.instanceMatrix.needsUpdate = true;
+      for(const mesh of [hardware,lens,signs,indicators])mesh.instanceMatrix.needsUpdate=true;
     }
-    const key = phase('x',time)*3+phase('z',time);
-    if (key === lastPhase) return;
-    lastPhase = key;
-    const color = new THREE.Color();
-    heads.forEach((axis,i) => {
-      for (let row=0;row<3;row++) {
-        lens.setColorAt(i*3+row,color.setHex(phase(axis,time) === row ? [0xff1809,0xffab00,0x06ff62][row] : 0x100f13));
-      }
+    const walk=pedestrianProgress(time)>=0;
+    const key=phase('x',time)*6+phase('z',time)*2+Number(walk);
+    if(key===lastPhase)return;
+    lastPhase=key;
+    const color=new THREE.Color();
+    heads.forEach((axis,i)=>{
+      for(let row=0;row<3;row++)lens.setColorAt(i*3+row,color.setHex(phase(axis,time)===row?[0xff1809,0xffab00,0x06ff62][row]:0x100f13));
+      indicators.setColorAt(i,color.setHex(walk?0x32ff82:0xff4120));
     });
-    lens.instanceColor.needsUpdate = true;
+    if(lens.instanceColor)lens.instanceColor.needsUpdate=true;
+    if(indicators.instanceColor)indicators.instanceColor.needsUpdate=true;
   }
-
-  function mustStop(car,time) {
+  function pedestrianProgress(time) {
+    const t=time%PERIOD;
+    return t>=WALK_START && t<WALK_END?(t-WALK_START)/(WALK_END-WALK_START):-1;
+  }
+  function approach(car) {
     const {axis,offset}=car.bridgeRoute;
-    if (phase(axis,time)===2) return false;
     const pos=car.mesh.position[axis];
-    const direction=axis==='x' ? Math.cos(car.mesh.rotation.y) : -Math.sin(car.mesh.rotation.y);
+    const direction=Math.sign(axis==='x'?Math.cos(car.mesh.rotation.y):-Math.sin(car.mesh.rotation.y));
     const crossing=(Math.floor(pos/spacing)+0.5)*spacing;
     const distance=(crossing-pos)*direction;
-    return distance>=11 && distance<=12 && (axis==='x' ? land(crossing,offset) : land(offset,crossing));
+    if(!valid(axis==='x'?crossing:offset,axis==='x'?offset:crossing))return null;
+    // Ignore turnarounds, which are set back from the junction.
+    if(crossing<car.bridgeRoute.minAlong-1 || crossing>car.bridgeRoute.maxAlong+1)return null;
+    return {axis,offset,crossing,direction,distance};
   }
-  function crossedRed(from,to,time) {
-    for (const axis of ['x','z']) {
-      if (phase(axis,time)!==0) continue;
+  function mustStop(car,time,traffic,dt){
+    const a=approach(car);
+    if(!a || a.distance<14.5 || a.distance>16+car.speed*dt)return false;
+    if(phase(a.axis,time)!==2)return true;
+    // Never enter a crossing if the outgoing lane cannot fit the whole car.
+    const exit=a.crossing+a.direction*18;
+    const across=car.mesh.position[a.axis==='x'?'z':'x'];
+    return traffic.laneBlocked(a.axis,exit,across,car);
+  }
+  function crossedRed(from,to,time){
+    for(const axis of ['x','z']){
+      if(phase(axis,time)!==0)continue;
       const cross=axis==='x'?'z':'x';
       const center=(Math.floor(from[axis]/spacing)+0.5)*spacing;
       const street=(Math.floor(from[cross]/spacing)+0.5)*spacing;
-      if (Math.abs(from[cross]-street)>8) continue;
+      if(Math.abs(from[cross]-street)>8)continue;
       const sign=Math.sign(to[axis]-from[axis]);
-      if ((center-from[axis])*sign>10 && (center-to[axis])*sign<=10 &&
-          (axis==='x'?land(center,street):land(street,center))) return true;
+      if((center-from[axis])*sign>14.5 && (center-to[axis])*sign<=14.5 &&
+        (axis==='x'?valid(center,street):valid(street,center)))return true;
     }
     return false;
   }
-  return {refresh,mustStop,crossedRed};
+  return {refresh,mustStop,crossedRed,pedestrianProgress,valid,approach,period:PERIOD,walkStart:WALK_START,walkEnd:WALK_END};
 }
 
-// Reserve the old footprint until a car has a clear new position. This
-// protects waiting queues as well as opposing cars crossing a junction.
-export function trafficGrid() {
+// Spatial reservations retain the exact oriented footprint of every car.
+export function trafficGrid(){
   const buckets=new Map();
-  const key=(x,z)=>Math.floor(x/6)*10000+Math.floor(z/6);
-  function reserve(car) {
+  const size=8;
+  const key=(x,z)=>Math.floor(x/size)*10000+Math.floor(z/size);
+  function reserve(car){
     const {x,z}=car.mesh.position;
     const cell=key(x,z);
-    if (!buckets.has(cell)) buckets.set(cell,[]);
-    buckets.get(cell).push(car);
-    car.cell=cell;
+    if(!buckets.has(cell))buckets.set(cell,[]);
+    buckets.get(cell).push(car);car.cell=cell;
   }
-  function remove(car) {
+  function remove(car){
     const list=buckets.get(car.cell);
-    list.splice(list.indexOf(car),1);
+    if(list){const index=list.indexOf(car);if(index>=0)list.splice(index,1);}
   }
-  function blocked(car) {
-    const p=car.mesh.position;
-    const center=key(p.x,p.z);
-    for (let i=-1;i<=1;i++) for (let j=-1;j<=1;j++) {
+  function some(x,z,predicate){
+    const center=key(x,z);
+    for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++){
       const list=buckets.get(center+i*10000+j);
-      if (!list) continue;
-      for (const other of list) {
-        const q=other.mesh.position;
-        const dx=p.x-q.x, dz=p.z-q.z;
-        if (dx*dx+dz*dz>80 || Math.abs(p.y-q.y)>1.7) continue;
-        const a=car.mesh.rotation.y, b=other.mesh.rotation.y;
-        const c=Math.abs(Math.cos(a-b)), s=Math.abs(Math.sin(a-b));
-        const long=2.45+other.halfW*c+other.halfD*s, short=1.1+other.halfD*c+other.halfW*s;
-        const overlap=t=>Math.abs(dx*Math.cos(t)-dz*Math.sin(t))<long &&
-          Math.abs(dx*Math.sin(t)+dz*Math.cos(t))<short;
-        if (overlap(a) && overlap(b)) return true;
-      }
+      if(list?.some(predicate))return true;
     }
     return false;
   }
-  return {reserve,remove,blocked,clear:()=>buckets.clear()};
+  function occupied(x,z,y,radius,ignore){
+    return some(x,z,other=>other!==ignore && Math.abs(other.mesh.position.y-y)<1.7 &&
+      Math.hypot(other.mesh.position.x-x,other.mesh.position.z-z)<radius);
+  }
+  function laneBlocked(axis,along,across,car){
+    const x=axis==='x'?along:across,z=axis==='x'?across:along;
+    return some(x,z,other=>{
+      if(other===car || Math.abs(other.mesh.position.y-car.mesh.position.y)>1.7)return false;
+      const q=other.mesh.position,angle=other.mesh.rotation.y;
+      const aligned=Math.abs(axis==='x'?Math.cos(angle):Math.sin(angle));
+      const perpendicular=Math.abs(axis==='x'?Math.sin(angle):Math.cos(angle));
+      const otherLong=other.halfW*aligned+other.halfD*perpendicular;
+      const otherWide=other.halfD*aligned+other.halfW*perpendicular;
+      const cross=axis==='x'?'z':'x';
+      return Math.abs(q[axis]-along)<car.halfW+otherLong+0.7 &&
+        Math.abs(q[cross]-across)<car.halfD+otherWide+0.25;
+    });
+  }
+  function blocked(car){
+    const p=car.mesh.position,a=car.mesh.rotation.y;
+    return some(p.x,p.z,other=>{
+      if(other===car)return false;
+      const q=other.mesh.position,dx=p.x-q.x,dz=p.z-q.z,b=other.mesh.rotation.y;
+      if(Math.abs(p.y-q.y)>1.7 || dx*dx+dz*dz>144)return false;
+      const c=Math.abs(Math.cos(a-b)),s=Math.abs(Math.sin(a-b)),margin=0.35;
+      const separated=(angle,long,short)=>Math.abs(dx*Math.cos(angle)-dz*Math.sin(angle))>=long ||
+        Math.abs(dx*Math.sin(angle)+dz*Math.cos(angle))>=short;
+      return !separated(a,car.halfW+other.halfW*c+other.halfD*s+margin,car.halfD+other.halfD*c+other.halfW*s+margin) &&
+        !separated(b,other.halfW+car.halfW*c+car.halfD*s+margin,other.halfD+car.halfD*c+car.halfW*s+margin);
+    });
+  }
+  return {reserve,remove,blocked,occupied,laneBlocked,clear:()=>buckets.clear()};
 }

@@ -1,10 +1,11 @@
+import {createIntro} from './intro.js';
 import {createCrimeSystem} from './crimeSystem.js';
-import { createDriving } from './driving.js?v=23';
+import { createDriving } from './driving.js?v=27';
 import { createMinimap } from './minimap.js?v=25';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js';
-import { buildGothamCity, landmarks } from './city.js?v=skyline-25';
-import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=skyline-25';
+import { buildGothamCity, landmarks } from './city.js?v=bridges-27';
+import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=streets-26';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js';
 
@@ -230,7 +231,7 @@ function animateModel(dt, speed) {
 }
 
 // Arms and legs. Positive x rotation swings a hanging limb backward; negative swings it forward.
-function animateBones(dt, speed, run, sprint, t) {
+function animateBones(dt, speed, run, sprint, t, cinematic=false) {
   const R = batRig, k = 1 - Math.exp(-16 * dt);
   const wind = R.wind.value;
   wind.y += ((gliding || grappleActive || zipline.riding ? 1 : Math.min(1,speed/19)) - wind.y) * (1-Math.exp(-5*dt));
@@ -238,7 +239,7 @@ function animateBones(dt, speed, run, sprint, t) {
   wind.z=THREE.MathUtils.damp(wind.z,gliding?1:0,7,dt);
   const s = Math.sin(stridePhase), c = Math.cos(stridePhase);
   let thP = 0, thN = 0, knP = 0, knN = 0, swP = 0, swN = 0, elP = -0.15, elN = -0.15, adduct = 0.66 + Math.sin(t * 1.6) * 0.02;
-  if (!deployed) { adduct = 0.7; }
+  if (!deployed && !cinematic) { adduct = 0.7; }
   else if (grappleActive || zipline.riding) {                      // one arm thrown up toward the anchor, legs tucked
     swP = -2.4; elP = -0.3; swN = -0.6; adduct = 0.1; thP = -0.3; knP = 0.9; thN = 0.2; knN = 0.5;
   } else if (gliding) {                                       // arms stay spread to hold the cape out
@@ -247,7 +248,7 @@ function animateBones(dt, speed, run, sprint, t) {
     thP = 0.13+Math.sin(t*3)*0.05;
     thN = 0.13-Math.sin(t*3)*0.05;
     knP = knN = 0.16;
-  } else if (!grounded) {
+  } else if (!grounded && !cinematic) {
     adduct = 0.25; swP = swN = -0.9; elP = elN = -0.4;
     if (playerVel.y > 0) { thP = -0.9; knP = 1.2; thN = 0.2; knN = 0.5; }   // rising: one knee driven up
     else { thP = -0.4; knP = 0.6; thN = 0.3; knN = 0.3; }                  // falling: legs reaching for the ground
@@ -460,6 +461,10 @@ window.addEventListener('mousemove', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
+  if(intro.active){
+    if(e.code==='Escape')intro.finish();
+    return;
+  }
   if (e.code === 'Escape') creditsModal.classList.add('hidden');
   if (e.code === 'Tab' && deployed) {
     e.preventDefault();
@@ -705,11 +710,13 @@ function getDynamicColliders() {
 }
 
 function resolveCollisions(pos, vel, activeColliders) {
+  const wasGrounded=grounded;
   grounded = false;
 
   pos.x += vel.x * lastDt;
   for (let i = 0; i < activeColliders.length; i++) {
     const b = activeColliders[i];
+    if(b.bridgeDeck)continue;
     if (
       pos.y + PLAYER_HEIGHT > b.min.y &&
       pos.y < b.max.y - STEP_HEIGHT &&
@@ -729,6 +736,7 @@ function resolveCollisions(pos, vel, activeColliders) {
   pos.z += vel.z * lastDt;
   for (let i = 0; i < activeColliders.length; i++) {
     const b = activeColliders[i];
+    if(b.bridgeDeck)continue;
     if (
       pos.y + PLAYER_HEIGHT > b.min.y &&
       pos.y < b.max.y - STEP_HEIGHT &&
@@ -747,8 +755,14 @@ function resolveCollisions(pos, vel, activeColliders) {
 
   const previousY = pos.y;
   pos.y += vel.y * lastDt;
+  let bridgeFloor=null;
   for (let i = 0; i < activeColliders.length; i++) {
     const b = activeColliders[i];
+    if(b.bridgeDeck){
+      const floor=b.surfaceY(pos.x,pos.z);
+      if(floor!==null)bridgeFloor=bridgeFloor===null?floor:Math.max(bridgeFloor,floor);
+      continue;
+    }
     if (
       pos.x + PLAYER_RADIUS > b.min.x &&
       pos.x - PLAYER_RADIUS < b.max.x &&
@@ -766,6 +780,20 @@ function resolveCollisions(pos, vel, activeColliders) {
       }
     }
   }
+  if(bridgeFloor!==null) {
+    const closeToDeck=previousY>=bridgeFloor-STEP_HEIGHT;
+    const descendingRamp=wasGrounded && !grounded && previousY-bridgeFloor<=STEP_HEIGHT;
+    if(vel.y<=0 && closeToDeck && (pos.y<=bridgeFloor || descendingRamp)) {
+      pos.y=bridgeFloor;
+      vel.y=0;
+      grounded=true;
+      gliding=false;
+    } else if(vel.y>0 && previousY+PLAYER_HEIGHT<=bridgeFloor-0.94 && pos.y+PLAYER_HEIGHT>=bridgeFloor-0.94) {
+      pos.y=bridgeFloor-0.94-PLAYER_HEIGHT;
+      vel.y=0;
+    }
+  }
+
 }
 
 const cableStart = new THREE.Vector3(), direction = new THREE.Vector3();
@@ -1023,6 +1051,52 @@ window.addEventListener('resize', () => {
 });
 
 const clock = new THREE.Clock();
+const introRole=Math.random()<0.5?'batman':'joker';
+selectedCharacter=introRole;
+if(introRole==='joker')loadJoker();
+syncCharacterVisibility();
+hud.style.visibility='hidden';
+function poseIntroHero(position,heading,speed,action,t,dt){
+  stridePhase+=dt*speed*1.5;
+  visual.position.copy(position).addScaledVector(up,HIP);
+  visual.rotation.set(speed>0?0.13:0,heading,0);
+  visual.scale.setScalar(1);
+  rig.root.position.copy(position);
+  rig.root.rotation.y=heading;
+  if(selectedCharacter==='joker' && jokerRig){
+    poseJoker(jokerRig,{dt,time:t,phase:stridePhase,speed,deployed:true,grounded:true,
+      gliding:false,grappling:false,verticalSpeed:0,land:0,gadget:null,gadgetAge:0});
+    if(action==='laugh'){
+      jokerRig.bones.head.rotation.x=-0.24+Math.sin(t*13)*0.07;
+      jokerRig.bones.chest.rotation.x=-0.12+Math.sin(t*13)*0.06;
+      jokerRig.bones.rightArm.rotation.x=-0.8;
+      jokerRig.bones.rightElbow.rotation.x=-1.2;
+    }else if(action==='grab')jokerRig.bones.rightArm.rotation.x=-1.1;
+    return jokerRig.bones.rightHand.getWorldPosition(new THREE.Vector3());
+  }else if(batRig && useGLB){
+    animateBones(dt,speed,Math.min(1,speed/5),speed>5?1:0,t,true);
+    if(action==='takedown' || action==='arrest'){
+      batRig.uaP.rotation.x=action==='arrest'?-0.75:-1.4;
+      batRig.faP.rotation.x=-0.4;
+      visual.rotation.x=0.25;
+    }
+  }else {
+    animateVigilante(rig,{speed,grounded:true,gliding:false,time:t,dt});
+  }
+}
+const intro=createIntro(scene,camera,introRole,poseIntroHero,()=>{
+  selectedCharacter='batman';
+  syncCharacterVisibility();
+  playerPos.set(0,spawnY,10);
+  visual.scale.setScalar(1);
+  camera.fov=68;
+  camera.updateProjectionMatrix();
+  hud.style.visibility='';
+  keys.clear();
+  loadoutOverlay.classList.remove('hidden');
+  updateLoadoutUI();
+});
+
 let lastDt = 0.016;
 
 function animate() {
@@ -1033,6 +1107,16 @@ function animate() {
   if (shockCooldown > 0) shockCooldown = Math.max(0, shockCooldown - dt);
   if (smokeCooldown > 0) smokeCooldown = Math.max(0, smokeCooldown - dt);
 
+  if(intro.active && intro.update(dt,introRole==='batman'?Boolean(batModel):jokerLoadState==='ready')){
+    if(!intro.waiting){
+      camera.updateMatrixWorld();
+      updateDistricts(camera);
+      if(updateLighting(camera.position))renderer.shadowMap.needsUpdate=true;
+      updateHarbor(dt);
+      renderer.render(scene,camera);
+    }
+    return;
+  }
   updateSimulation(dt);
   updatePedestrians(dt,playerPos);
   camera.updateMatrixWorld();

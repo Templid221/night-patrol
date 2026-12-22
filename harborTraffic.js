@@ -1,5 +1,33 @@
+// All crossings follow the city's half-block avenue coordinates.
+export const BRIDGE_LAYOUT = [
+  { axis: 'z', sign: -1, offset: -145 },
+  { axis: 'z', sign: -1, offset: -609 },
+  { axis: 'z', sign: 1, offset: 145 },
+  { axis: 'z', sign: 1, offset: 609 },
+  { axis: 'x', sign: -1, offset: -87 },
+  { axis: 'x', sign: -1, offset: -551 },
+  { axis: 'x', sign: 1, offset: 87 },
+  { axis: 'x', sign: 1, offset: 551 }
+];
+
+// Split shore paving and coping at the bridge mouths.
+export function shoreSegments(axis,sign,min,max) {
+  const gaps=BRIDGE_LAYOUT.filter(b=>b.axis===axis && b.sign===sign)
+    .map(b=>b.offset).sort((a,b)=>a-b);
+  const segments=[];
+  let start=min;
+  for(const offset of gaps) {
+    if(offset+9<=min || offset-9>=max)continue;
+    const end=Math.min(max,offset-9);
+    if(end>start)segments.push([start,end]);
+    start=Math.max(start,offset+9);
+  }
+  if(start<max)segments.push([start,max]);
+  return segments;
+}
+
 // Mainland connections and moving marine traffic around the existing Gotham island.
-export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, envMap }) {
+export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, envMap, paving }) {
   const channelWidth = 260;
   const mainlandEdge = islandHalf + channelWidth;
   const mainlandOuter = 2250;
@@ -76,60 +104,147 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
     box(0, -3.5, center, mainlandEdge * 2, 7, thickness, asphalt, true);
   }
 
-  const bridges = [
-    { axis: 'z', sign: -1, offset: -145 },
-    { axis: 'z', sign: 1, offset: 145 },
-    { axis: 'x', sign: -1, offset: -87 },
-    { axis: 'x', sign: 1, offset: 87 },
-    { axis: 'x', sign: 1, offset: 551 }
-  ];
+  // Leave the avenue lanes clear beside both mainland waterfronts.
+  for(const side of [-1,1]) {
+    for(const [radius,width,normal] of [[mainlandOuter,11,-side],[mainlandEdge,10,side]]) {
+      const center=side*radius+normal*width/2;
+      const span=2*(radius+(normal===side?width:0));
+      const inner=radius===mainlandEdge;
+      for(const axis of ['x','z']) {
+        const halfSpan=span/2-(axis==='z'?width:0);
+        const segments=inner?shoreSegments(axis,side,-halfSpan,halfSpan):[[-halfSpan,halfSpan]];
+        for(const [lo,hi] of segments) {
+          const mid=(lo+hi)/2,length=hi-lo;
+          box(axis==='x'?center:mid,0.04,axis==='x'?mid:center,
+            axis==='x'?width:length,0.08,axis==='x'?length:width,paving);
+        }
+      }
+    }
+  }
+
   const bridgeRoutes = [];
+  const deckWidth=18,deckHeight=8.5;
+  const start=-9,end=channelWidth+9;
+  const deckLength=end-start;
+  const deckY=along=>{
+    if(along<=start || along>=end)return 0;
+    const t=(along-start)/deckLength;
+    return deckHeight*Math.sin(Math.PI*t)**2;
+  };
+
+  // Generate continuous curved strips with separate longitudinal faces. Shared
+  // vertices along each face produce smooth normals, including the crest.
+  function deckStrip(acrossMin,acrossMax,bottom,top,intervals,solid=true) {
+    const positions=[],indices=[],uvs=[];
+    const profile=[[acrossMin,top],[acrossMax,top],[acrossMax,bottom],[acrossMin,bottom]];
+    for(const [from,to] of intervals) {
+      const count=Math.max(1,Math.ceil((to-from)/1.5));
+      for(let face=0;face<(solid?4:1);face++) {
+        const a=profile[face],b=profile[(face+1)%4];
+        const base=positions.length/3;
+        for(let i=0;i<=count;i++) {
+          const along=THREE.MathUtils.lerp(from,to,i/count);
+          const y=deckY(along);
+          for(const [across,offset] of [a,b]) {
+            positions.push(along,y+offset,across);
+            uvs.push((along-start)/deckLength,(across+deckWidth/2)/deckWidth);
+          }
+          if(i<count) {
+            const n=base+i*2;
+            indices.push(n,n+1,n+2,n+1,n+3,n+2);
+          }
+        }
+      }
+    }
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+    geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    geometry.computeBoundingSphere();
+    return geometry;
+  }
+  const fullSpan=[[start,end]];
+  const dashes=[];
+  for(let along=start+3;along+2<end;along+=8)dashes.push([along,along+2.8]);
+  const deckParts=[
+    [deckStrip(-9,9,-0.94,0,fullSpan),asphalt],
+    [deckStrip(-9,-8,0,0.15,fullSpan),paving],
+    [deckStrip(8,9,0,0.15,fullSpan),paving],
+    [deckStrip(-8.88,-8.72,0.15,1.3,fullSpan),steel],
+    [deckStrip(8.72,8.88,0.15,1.3,fullSpan),steel],
+    [deckStrip(-0.06,0.06,0.014,0.014,dashes,false),paint],
+    [deckStrip(-6.86,-6.74,0.012,0.012,fullSpan,false),white],
+    [deckStrip(6.74,6.86,0.012,0.012,fullSpan,false),white]
+  ];
 
   function buildBridge(bridge) {
     const { axis, sign, offset } = bridge;
-    const deckWidth = 18, deckHeight = 8.5;
-    const start = -9, end = channelWidth + 9, ramp = 84;
-    const segmentCount = Math.ceil((end - start) / 3);
-    const segmentLength = (end - start) / segmentCount;
-    const deckY = along => 0.06 + deckHeight * THREE.MathUtils.clamp(
-      Math.min((along - start) / ramp, (end - along) / ramp), 0, 1
-    );
+    const segmentCount = Math.ceil(deckLength / 3);
+    const segmentLength = deckLength / segmentCount;
     const world = (along, across, y) => axis === 'x'
       ? new THREE.Vector3(sign * (islandHalf + along), y, offset + across)
       : new THREE.Vector3(offset + across, y, sign * (islandHalf + along));
     bridgeRoutes.push({
       axis, sign, offset, islandHalf,
       minAlong: -241, maxAlong: channelWidth + 253,
-      roadHeight: along => along < start || along > end ? 0 : deckY(along)
+      roadHeight: deckY, start, end, width:deckWidth
     });
+    const group=new THREE.Group();
+    group.position.copy(world(0,0,0));
+    group.rotation.y=axis==='x'?(sign===1?0:Math.PI):(sign===1?-Math.PI/2:Math.PI/2);
+    for(const [geometry,material] of deckParts) {
+      const mesh=new THREE.Mesh(geometry,material);
+      mesh.receiveShadow=true;
+      group.add(mesh);
+    }
+    scene.add(group);
+    const surfaceY=(x,z)=>{
+      const along=sign*(axis==='x'?x:z)-islandHalf;
+      const across=Math.abs((axis==='x'?z:x)-offset);
+      if(along<start || along>end || across>deckWidth/2)return null;
+      return deckY(along)+(across>=8?0.15:0);
+    };
     function bridgeBox(along, across, y, length, width, height, mat, solid = false, noGrapple = true) {
       const p = world(along, across, y);
       box(p.x, p.y, p.z, axis === 'x' ? length : width, height,
         axis === 'x' ? width : length, mat, solid, noGrapple);
     }
 
-    // Short deck segments keep the incline within the player's existing step
-    // height, so both approaches and the bridge itself are walkable.
-    for (let i = 0; i < segmentCount; i++) {
-      const along = start + (i + 0.5) * segmentLength;
-      const y = deckY(along);
-      bridgeBox(along, 0, y - 0.47, segmentLength, deckWidth, 0.94, asphalt, true);
-      colliders[colliders.length - 1].bridgeDeck = true;
-      for (const edge of [-1, 1]) {
-        const across = edge * (deckWidth / 2 - 0.5);
-        bridgeBox(along, across, y + 0.08, segmentLength, 1, 0.16, concrete);
-        bridgeBox(along, edge * 8.8, y + 0.65, segmentLength, 0.16, 1.2, steel, true);
+    // The boxes are spatial-index entries for the deck and rails. Walking
+    // contacts sample the analytic curve, so feet never climb box steps.
+    for(let i=0;i<segmentCount;i++) {
+      const lo=start+i*segmentLength,hi=lo+segmentLength;
+      const along=(lo+hi)/2;
+      const low=Math.min(deckY(lo),deckY(hi));
+      const high=Math.max(deckY(lo),deckY(hi),deckY(along));
+      const p=world(along,0,0);
+      const hx=axis==='x'?segmentLength/2:deckWidth/2;
+      const hz=axis==='x'?deckWidth/2:segmentLength/2;
+      const bounds=new THREE.Box3(
+        new THREE.Vector3(p.x-hx,low-0.94,p.z-hz),
+        new THREE.Vector3(p.x+hx,high+0.15,p.z+hz)
+      );
+      bounds.bridgeDeck=true;
+      bounds.noGrapple=true;
+      bounds.surfaceY=surfaceY;
+      colliders.push(bounds);
+      for(const edge of [-1,1]) {
+        const rail=world(along,edge*8.8,0);
+        const railX=axis==='x'?segmentLength/2:0.08;
+        const railZ=axis==='x'?0.08:segmentLength/2;
+        const railBounds=new THREE.Box3(
+          new THREE.Vector3(rail.x-railX,low+0.15,rail.z-railZ),
+          new THREE.Vector3(rail.x+railX,high+1.3,rail.z+railZ)
+        );
+        railBounds.noGrapple=true;
+        colliders.push(railBounds);
       }
-      if (i % 3 === 0) {
-        bridgeBox(along, 0, y + 0.015, 1.65, 0.12, 0.03, paint);
-        for (const edge of [-1, 1]) {
-          bridgeBox(along, edge * 6.8, y + 0.015, segmentLength, 0.12, 0.03, white);
-        }
-      }
-      if (i % 6 === 0) {
-        for (const edge of [-1, 1]) {
-          bridgeBox(along, edge * 8.1, y + 2.1, 0.14, 0.14, 4.2, steel);
-          bridgeBox(along, edge * 7.7, y + 4.1, 0.8, 0.45, 0.22, warm);
+      if(i%6===0) {
+        for(const edge of [-1,1]) {
+          const y=deckY(along);
+          bridgeBox(along,edge*8.1,y+2.1,0.14,0.14,4.2,steel);
+          bridgeBox(along,edge*7.7,y+4.1,0.8,0.45,0.22,warm);
         }
       }
     }
@@ -177,7 +292,7 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
     }
 
   }
-  bridges.forEach(buildBridge);
+  BRIDGE_LAYOUT.forEach(buildBridge);
 
   for (const [mat, matrices] of boxBatches) {
     const mesh = new THREE.InstancedMesh(unitBox, mat, matrices.length);

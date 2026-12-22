@@ -1,8 +1,9 @@
+import {brickPaving} from './paving.js';
 export { landmarks };
 import {buildCivic, landmarks, districtSites} from './civic.js?v=25';
 import { createDistricts } from './spatial.js';
-import { buildStreetLife } from './streetLife.js?v=skyline-25';
-import { buildHarborTraffic } from './harborTraffic.js?v=skyline-25';
+import { buildStreetLife } from './streetLife.js?v=bridges-27';
+import { buildHarborTraffic, BRIDGE_LAYOUT, shoreSegments } from './harborTraffic.js?v=bridges-27';
 
 function createSeededRandom(seed) {
   let state = seed >>> 0;
@@ -286,7 +287,7 @@ function buildOvercastSky(scene) {
 
 // The island extends past the last city block, leaving room for a continuous
 // waterfront promenade. Water shares the city's fog so its horizon is seamless.
-function buildGothamHarbor(scene, islandHalf, waterLevel) {
+function buildGothamHarbor(scene, islandHalf, waterLevel, walkway) {
   const uniforms = THREE.UniformsUtils.merge([
     THREE.UniformsLib.fog,
     {
@@ -367,7 +368,7 @@ function buildGothamHarbor(scene, islandHalf, waterLevel) {
   scene.add(water);
 
   const seawall = new THREE.MeshStandardMaterial({ color: 0x353d48, metalness: 0.1, roughness: 0.88 });
-  const walkway = new THREE.MeshStandardMaterial({ color: 0x56616b, roughness: 0.84 });
+
   const cap = new THREE.MeshStandardMaterial({ color: 0x787f86, roughness: 0.79 });
   const metal = new THREE.MeshStandardMaterial({ color: 0x202934, metalness: 0.62, roughness: 0.48 });
   const unit = new THREE.BoxGeometry(1, 1, 1);
@@ -381,15 +382,25 @@ function buildGothamHarbor(scene, islandHalf, waterLevel) {
 
   // Four continuous quay walls, a paved waterfront, and low coping stones.
   const span = islandHalf * 2;
-  const walkwayWidth = 12;
+  const walkwayWidth = 5;
   for (const side of [-1, 1]) {
     const edge = side * (islandHalf - 0.5);
     box(0, -3.65, edge, span, 7.3, 1, seawall);
     box(edge, -3.65, 0, 1, 7.3, span, seawall);
-    box(0, 0.025, side * (islandHalf - walkwayWidth / 2), span, 0.05, walkwayWidth, walkway);
-    box(side * (islandHalf - walkwayWidth / 2), 0.025, 0, walkwayWidth, 0.05, span - walkwayWidth * 2, walkway);
-    box(0, 0.16, edge, span, 0.32, 1, cap);
-    box(edge, 0.16, 0, 1, 0.32, span - 2, cap);
+    for(const axis of ['x','z']) {
+      const halfSpan=islandHalf-(axis==='x'?walkwayWidth:0);
+      const center=side*(islandHalf-walkwayWidth/2);
+      for(const [lo,hi] of shoreSegments(axis,side,-halfSpan,halfSpan)) {
+        const mid=(lo+hi)/2,length=hi-lo;
+        box(axis==='x'?center:mid,0.025,axis==='x'?mid:center,
+          axis==='x'?walkwayWidth:length,0.05,axis==='x'?length:walkwayWidth,walkway);
+      }
+      for(const [lo,hi] of shoreSegments(axis,side,-islandHalf,islandHalf)) {
+        const mid=(lo+hi)/2,length=hi-lo;
+        box(axis==='x'?edge:mid,0.16,axis==='x'?mid:edge,
+          axis==='x'?1:length,0.32,axis==='x'?length:1,cap);
+      }
+    }
   }
 
   // Instanced mooring bollards give the edge a human scale from the street.
@@ -402,13 +413,15 @@ function buildGothamHarbor(scene, islandHalf, waterLevel) {
     for (let i = 0; i < bollardCount; i++) {
       const along = -islandHalf + 8 + i * 18;
       const edge = side * (islandHalf - 2.1);
-      for (const [x, z] of [[along, edge], [edge, along]]) {
+      for (const [axis,x,z] of [['z',along,edge],['x',edge,along]]) {
+        if(BRIDGE_LAYOUT.some(b=>b.axis===axis && b.sign===side && Math.abs(b.offset-along)<11))continue;
         posts.setMatrixAt(index, matrix.makeTranslation(x, 0.425, z));
         heads.setMatrixAt(index, matrix.makeTranslation(x, 0.86, z));
         index++;
       }
     }
   }
+  posts.count=heads.count=index;
   posts.instanceMatrix.needsUpdate = true;
   heads.instanceMatrix.needsUpdate = true;
   scene.add(posts, heads);
@@ -541,8 +554,9 @@ export function buildGothamCity(scene) {
   );
   islandGround.noGrapple = true;
   colliders.push(islandGround);
-  const updateWater = buildGothamHarbor(scene, islandHalf, waterLevel);
-  const { updateVessels, bridgeRoutes, mainlandEdge, mainlandOuter } = buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, envMap });
+  const sidewalkMat = brickPaving();
+  const updateWater = buildGothamHarbor(scene, islandHalf, waterLevel, sidewalkMat);
+  const { updateVessels, bridgeRoutes, mainlandEdge, mainlandOuter } = buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, envMap, paving:sidewalkMat });
   const {update:updateCivic,fleet} = buildCivic(scene, colliders, bridgeRoutes, [islandHalf, mainlandEdge, mainlandOuter]);
   const updateHarbor = dt => {
     updateCivic(dt);
@@ -592,11 +606,8 @@ export function buildGothamCity(scene) {
     polygonOffsetUnits: -2
   });
 
-  const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x777b84, roughness: 0.94, metalness: 0.02 });
-  const sidewalkJointMat = new THREE.MeshStandardMaterial({ color: 0x4b505b, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
-  const curbMat = new THREE.MeshStandardMaterial({ color: 0x9699a0, roughness: 0.88 });
-  const sidewalkJointGeo = new THREE.BoxGeometry(0.055, 0.012, 39.5);
-  const sidewalkJointInstances = [];
+
+  const curbMat = new THREE.MeshStandardMaterial({ color: 0x8b7060, roughness: 0.88 });
   const curbInstances = [];
   const _sidewalkQuat = new THREE.Quaternion();
   const _sidewalkScale = new THREE.Vector3(1, 1, 1);
@@ -1264,15 +1275,6 @@ export function buildGothamCity(scene) {
     solidBounds(cx, cz, 42, 42, 0, 0.42, true);
 
     if (detailed) {
-      const jointY = 0.428;
-      for (let p = -19.5; p <= 19.5; p += 3.25) {
-        _sidewalkPos.set(cx + p, jointY, cz);
-        _sidewalkQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0);
-        sidewalkJointInstances.push(new THREE.Matrix4().compose(_sidewalkPos, _sidewalkQuat, _sidewalkScale));
-        _sidewalkPos.set(cx, jointY, cz + p);
-        _sidewalkQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
-        sidewalkJointInstances.push(new THREE.Matrix4().compose(_sidewalkPos, _sidewalkQuat, _sidewalkScale));
-      }
       [
         [42, 0.22, cx, cz - 20.9], [42, 0.22, cx, cz + 20.9],
         [0.22, 42, cx - 20.9, cz], [0.22, 42, cx + 20.9, cz]
@@ -1317,11 +1319,6 @@ export function buildGothamCity(scene) {
   addRobinsonPark(blockSpacing * 3.5, blockSpacing * 3.5);
   addCreatorBalloon();
 
-  const jointMesh = new THREE.InstancedMesh(sidewalkJointGeo, sidewalkJointMat, sidewalkJointInstances.length);
-  sidewalkJointInstances.forEach((matrix, i) => jointMesh.setMatrixAt(i, matrix));
-  jointMesh.instanceMatrix.needsUpdate = true;
-  jointMesh.frustumCulled = false;
-  scene.add(jointMesh);
   const curbGeo = new THREE.BoxGeometry(1, 1, 1);
   const curbMesh = new THREE.InstancedMesh(curbGeo, curbMat, curbInstances.length);
   curbInstances.forEach((c, i) => {

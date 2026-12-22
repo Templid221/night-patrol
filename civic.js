@@ -79,7 +79,7 @@ export function buildCivic(scene, colliders, bridges, shores) {
       if (gesture) gestures.push({sleeve,hand,y:hip+0.25,phase:ox+oz+side*2});
     }
   }
-  // Rail runs are split at the actual bridge mouths, including the extra crossing.
+  // Rail runs are split at every bridge mouth.
   for (const radius of shores) for (const axis of ['x','z']) for (const sign of [-1,1]) {
     const inner=radius===shores[1], sea=radius===shores[2];
     const normal=inner?-sign:sign;

@@ -1,4 +1,4 @@
-// The graph follows avenue centres. Only the five suspension bridges link
+// The graph follows avenue centres. The suspension bridges link
 // the two road grids. Routes are recomputed when a unit reaches a junction.
 export function createDispatch(world) {
   const {fleet,bridgeRoutes,blockSpacing:step,outerGridRadius,inland,coast,nearby,cars}=world;

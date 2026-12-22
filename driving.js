@@ -12,7 +12,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     for (const bridge of bridgeRoutes) {
       const along = bridge.sign * ((bridge.axis === 'x' ? x : z)) - islandHalf;
       const across = (bridge.axis === 'x' ? z : x) - bridge.offset;
-      if (along >= -9 && along <= mainlandEdge - islandHalf + 9 && Math.abs(across) <= 8.6) {
+      if (along >= bridge.start && along <= bridge.end && Math.abs(across) <= bridge.width/2-0.4) {
         return bridge.roadHeight(along);
       }
     }
@@ -141,6 +141,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
       exit.y = Math.max(ground, mesh.position.y);
       let blocked = false;
       for (const box of nearby(exit,4)) {
+        if(box.bridgeDeck)continue;
         if (exit.x+0.68 > box.min.x && exit.x-0.68 < box.max.x &&
             exit.z+0.68 > box.min.z && exit.z-0.68 < box.max.z &&
             exit.y < box.max.y && exit.y+2.85 > box.min.y) {

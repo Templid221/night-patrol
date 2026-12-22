@@ -1,4 +1,4 @@
-import { junctions, trafficGrid } from './junctions.js?v=23';
+import { junctions, trafficGrid } from './junctions.js?v=26';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
 // Almost everything is drawn as instanced batches (one draw call per kind of object).
@@ -240,10 +240,13 @@ export function buildStreetLife(scene, { fleet, districts, blocks, billboards, b
     for (const [min, max] of spans) {
       const roadHeight = bridge ? u => bridge.roadHeight(u * bridge.sign - bridge.islandHalf) : flat;
       const speed = 10 + rand() * 5;
-      const cycle = 2 * ((max - min - 12) / speed + Math.PI * 3.2 / 4);
-      routes.push({ axis, offset, minAlong: min + 6, maxAlong: max - 6,
+      // Turn in the last block before the perpendicular waterfront avenue.
+      // This leaves the corner clear for cars travelling across it.
+      const turnaround=18;
+      const cycle = 2 * ((max - min - turnaround*2) / speed + Math.PI * 3.2 / 4);
+      routes.push({ axis, offset, minAlong: min + turnaround, maxAlong: max - turnaround,
         roadHeight, islandHalf: 0, sign: 1, speed, cycle, phase: rand(),
-        count: Math.ceil(2 * (max - min) / 54) });
+        count: Math.ceil(2 * (max - min) / 90) });
     }
   }
 
@@ -402,11 +405,13 @@ export function buildStreetLife(scene, { fleet, districts, blocks, billboards, b
   }
   let controlled = null;
   const active = new Map();
+  const routePopulation=new Map();
+  const lastTrafficObserver=new THREE.Vector3(Infinity,0,Infinity);
   const traffic = trafficGrid();
   const signals = junctions(scene,blockSpacing,(x,z)=>{
     const r=Math.max(Math.abs(x),Math.abs(z))/blockSpacing;
-    if (r>coast || (r>outerGridRadius && r<inland)) return false;
-    return !(Math.abs(x-park)<=blockSpacing && z===park || Math.abs(z-park)<=blockSpacing && x===park);
+    if (r>coast+0.5 || (r>outerGridRadius+0.5 && r<inland-0.5)) return false;
+    return !(x===park && z===park);
   });
   function takeCar(source) {
     if (source.emergency) { controlled=source; source.claimed=true; source.siren=false; return source; }
@@ -448,7 +453,7 @@ export function buildStreetLife(scene, { fleet, districts, blocks, billboards, b
       traffic.reserve(car);
       drawCar(car,observer);
     }
-    for (const car of fleet) traffic.reserve(car);
+    for (const car of fleet) if(car.mesh.visible!==false) traffic.reserve(car);
     for (const [id,car] of active) {
       if (claimed.has(id) || car.mesh.position.distanceToSquared(observer)>400**2) active.delete(id);
       else traffic.reserve(car);
@@ -456,7 +461,7 @@ export function buildStreetLife(scene, { fleet, districts, blocks, billboards, b
     for (const car of active.values()) {
       const oldTime=car.routeTime;
       traffic.remove(car);
-      if (!signals.mustStop(car,time)) {
+      if (!signals.mustStop(car,time,traffic,dt)) {
         updateBridgeCar(car,dt);
         if (traffic.blocked(car)) {
           car.routeTime=oldTime;
@@ -466,20 +471,37 @@ export function buildStreetLife(scene, { fleet, districts, blocks, billboards, b
       traffic.reserve(car);
       drawCar(car,observer);
     }
+    // Limit each route to its intended free-flow population. Delayed cars
+    // keep their IDs and slots, so new traffic cannot accumulate behind them.
+    routePopulation.clear();
+    for(const car of active.values())
+      routePopulation.set(car.bridgeRoute,(routePopulation.get(car.bridgeRoute)||0)+1);
+    const relocated=observer.distanceToSquared(lastTrafficObserver)>150**2;
+    lastTrafficObserver.copy(observer);
     // Rebuild only traffic entering the visible area. Stable IDs keep
     // delayed vehicles from respawning on top of their own queues.
     const probe=vehicle();
     routes.forEach((route,index)=>{
       const across=route.axis==='x'?observer.z:observer.x;
-      if (Math.abs(across-route.offset)>390) return;
-      for (let i=0;i<route.count;i++) {
+      const delta=across-route.offset;
+      const radius=Math.sqrt(Math.max(0,390**2-delta**2-observer.y**2));
+      if(radius<=0)return;
+      const along=route.axis==='x'?observer.x:observer.z;
+      const visibleLength=Math.max(0,Math.min(route.maxAlong,along+radius)-Math.max(route.minAlong,along-radius));
+      const capacity=Math.ceil(2*visibleLength/90)+1;
+      let population=routePopulation.get(route)||0;
+      for (let i=0;i<route.count && population<capacity;i++) {
         const id=index*1000+i;
         if (claimed.has(id) || active.has(id)) continue;
         probe.bridgeRoute=route;
         probe.speed=route.speed;
         probe.routeTime=time+(i+route.phase)*route.cycle/route.count;
         updateBridgeCar(probe,0);
-        if (probe.mesh.position.distanceToSquared(observer)>390**2 || traffic.blocked(probe)) continue;
+        const approach=signals.approach(probe);
+        const distance=probe.mesh.position.distanceToSquared(observer);
+        if (distance>390**2 || (!relocated && distance<310**2) ||
+          traffic.occupied(probe.mesh.position.x,probe.mesh.position.z,probe.mesh.position.y,7,probe) || traffic.blocked(probe) ||
+          (approach && Math.abs(approach.distance)<18)) continue;
         const car=vehicle();
         car.id=id;
         car.bridgeRoute=route;
@@ -488,6 +510,7 @@ export function buildStreetLife(scene, { fleet, districts, blocks, billboards, b
         car.routeTime=probe.routeTime;
         updateBridgeCar(car,0);
         active.set(id,car);
+        population++;
         traffic.reserve(car);
         drawCar(car,observer);
       }
@@ -513,6 +536,7 @@ export function buildStreetLife(scene, { fleet, districts, blocks, billboards, b
       stamp(limbs,x+c*side*0.24+s*swing,y+0.99,z-s*side*0.24+c*swing,yaw,coat,-tilt);
     }
   }
+  const crossingStates=new Map();
   function updatePedestrians(dt, observer) {
     torsos.count = heads.count = limbs.count = 0;
     for (const {cx,cz,phase} of nearbyBlocks) {
@@ -524,6 +548,44 @@ export function buildStreetLife(scene, { fleet, districts, blocks, billboards, b
         walk(cx+[a,18.9,-a,-18.9][side],cx||cz?0.42:0,cz+[-18.9,a,18.9,-a][side],
           (1-side)*Math.PI/2,tick*5+i,i+phase);
       }
+    }
+    // Every four-way and waterfront junction gets a protected pedestrian
+    // crossing. Stagger the crossing side and alternate direction per cycle.
+    const progress=signals.pedestrianProgress(time);
+    const cycle=Math.floor(time/signals.period);
+    const cycleTime=time%signals.period;
+    const gx=Math.floor(observer.x/blockSpacing),gz=Math.floor(observer.z/blockSpacing);
+    for(let i=gx-4;i<=gx+4;i++)for(let j=gz-4;j<=gz+4;j++){
+      const x=(i+0.5)*blockSpacing,z=(j+0.5)*blockSpacing;
+      if(!signals.valid(x,z) || Math.hypot(x-observer.x,z-observer.z)>230)continue;
+      const axis=(i+j)%2===0?'x':'z';
+      const across=-9.5;
+      const key=i+':'+j;
+      let state=crossingStates.get(key);
+      if(!state || state.cycle!==cycle){
+        state={cycle,allowed:null,direction:state?.allowed?-state.direction:(state?.direction ?? (cycle%2===0?1:-1))};
+        crossingStates.set(key,state);
+      }
+      if(progress>=0 && state.allowed===null){
+        // Stay on the curb if an emergency vehicle has not cleared the crossing.
+        const midX=x+(axis==='x'?0:across);
+        const midZ=z+(axis==='z'?0:across);
+        state.allowed=progress<0.12 && [-5,0,5].every(offset=>!traffic.occupied(
+          midX+(axis==='x'?offset:0),midZ+(axis==='z'?offset:0),0,3.7,null));
+      }
+      for(let k=0;k<2;k++){
+        const passed=cycleTime>=signals.walkEnd;
+        const u=state.allowed?(passed?1:Math.max(0,Math.min(1,(progress-0.12*k)/0.82))):0;
+        const direction=state.direction;
+        const along=direction*(10.1-20.2*u);
+        const px=x+(axis==='x'?along:across-k*0.8);
+        const pz=z+(axis==='z'?along:across-k*0.8);
+        walk(px,Math.abs(along)>8?0.42:0,pz,axis==='z'?(direction>0?Math.PI:0):(direction>0?-Math.PI/2:Math.PI/2),
+          u>0&&u<1?time*9:0,k+Math.abs(i+j));
+      }
+    }
+    if(crossingStates.size>1000){
+      for(const [key,state] of crossingStates)if(state.cycle<cycle-1)crossingStates.delete(key);
     }
     if (Math.hypot(observer.x-park,observer.z-park)<300) {
       for (let i=0;i<16;i++) {
