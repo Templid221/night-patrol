@@ -1,11 +1,11 @@
-import { buildGothamCity } from './city.js?v=harbor-bridges-17';
+import { buildGothamCity } from './city.js?v=mainland-skyline-18';
 import { createVigilanteRig, animateVigilante } from './player.js?v=loadout-14';
 import { buildRiggedBatman } from './batmanRig.js';
 import { buildJokerRig, poseJoker } from './jokerRig.js';
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x080d18, 0.00145);
-const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.3, 1800);
+const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.85, 3400);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
@@ -580,16 +580,18 @@ function getDynamicColliders() {
   const dynamicBoxes = colliders.slice();
   for (let c = 0; c < cars.length; c++) {
     const car = cars[c];
-    const cx = car.mesh.position.x;
-    const cz = car.mesh.position.z;
-    const hw = car.axis === 'z' ? car.halfD : car.halfW;      // cars driving along z are turned sideways
-    const hd = car.axis === 'z' ? car.halfW : car.halfD;
-    dynamicBoxes.push(
-      new THREE.Box3(
-        new THREE.Vector3(cx - hw, 0, cz - hd),
-        new THREE.Vector3(cx + hw, car.height, cz + hd)
-      )
+    const { x: cx, y: cy, z: cz } = car.mesh.position;
+    const yaw = car.mesh.rotation.y;
+    const cos = Math.abs(Math.cos(yaw)), sin = Math.abs(Math.sin(yaw));
+    const hw = car.halfW * cos + car.halfD * sin;
+    const hd = car.halfW * sin + car.halfD * cos;
+    const tilt = Math.abs(Math.sin(car.mesh.rotation.z)) * car.halfW;
+    const bounds = new THREE.Box3(
+      new THREE.Vector3(cx - hw, cy - tilt, cz - hd),
+      new THREE.Vector3(cx + hw, cy + car.height + tilt, cz + hd)
     );
+    bounds.noGrapple = true;
+    dynamicBoxes.push(bounds);
   }
   return dynamicBoxes;
 }

@@ -29,6 +29,9 @@ class Batch {
     this.m.forEach((mx, i) => mesh.setMatrixAt(i, mx));
     this.col.forEach((c, i) => mesh.setColorAt(i, _c.set(c)));
     mesh.instanceMatrix.needsUpdate = true;
+    // A batch spans many city blocks, so its unit-geometry bounds alone
+    // are not sufficient for visibility culling.
+    mesh.frustumCulled = false;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     scene.add(mesh);
   }
@@ -74,7 +77,7 @@ function signTexture(text, color) {
   return t;
 }
 
-export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMap, colliders }) {
+export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes = [] }) {
   const rand = seeded(2024);
   const pick = (arr) => arr[Math.floor(rand() * arr.length)];
   const box = new THREE.BoxGeometry(1, 1, 1), plane = new THREE.PlaneGeometry(1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
@@ -250,6 +253,77 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
     }
   }
 
+  // Bridge traffic uses the same cars, lights, and collider dimensions as
+  // ordinary city traffic. Every route is a continuous two-lane circuit
+  // between an outer Gotham avenue and the mainland, with U-turns at its ends.
+  const laneRadius = 3.2;
+  const arcLength = Math.PI * laneRadius;
+  function updateBridgeCar(car, dt) {
+    const route = car.bridgeRoute, straight = route.maxAlong - route.minAlong;
+    const straightTime = straight / car.speed;
+    const turnTime = arcLength / 4.0;
+    const cycleTime = 2 * (straightTime + turnTime);
+    car.routeTime = (car.routeTime + dt) % cycleTime;
+    // Every vehicle has the same time profile, so they slow down for the
+    // turnarounds and retain their spacing even as they change speed.
+    let t = car.routeTime, d;
+    if (t < straightTime) d = t * car.speed;
+    else if ((t -= straightTime) < turnTime) d = straight + t * 4.0;
+    else if ((t -= turnTime) < straightTime) d = straight + arcLength + t * car.speed;
+    else d = straight * 2 + arcLength + (t - straightTime) * 4.0;
+    const outbound = route.axis === 'x' ? route.sign : -route.sign;
+    let along, across, dAlong, dAcross;
+    if (d < straight) {
+      along = route.minAlong + d;
+      across = outbound * laneRadius;
+      dAlong = 1; dAcross = 0;
+    } else if ((d -= straight) < arcLength) {
+      const angle = d / laneRadius;
+      along = route.maxAlong + laneRadius * Math.sin(angle);
+      across = outbound * laneRadius * Math.cos(angle);
+      dAlong = Math.cos(angle); dAcross = -outbound * Math.sin(angle);
+    } else if ((d -= arcLength) < straight) {
+      along = route.maxAlong - d;
+      across = -outbound * laneRadius;
+      dAlong = -1; dAcross = 0;
+    } else {
+      const angle = (d - straight) / laneRadius;
+      along = route.minAlong - laneRadius * Math.sin(angle);
+      across = -outbound * laneRadius * Math.cos(angle);
+      dAlong = -Math.cos(angle); dAcross = outbound * Math.sin(angle);
+    }
+
+    const height = route.roadHeight(along);
+    const slope = (route.roadHeight(along + dAlong * 0.75)
+      - route.roadHeight(along - dAlong * 0.75)) / 1.5;
+    const longitudinal = route.sign * (route.islandHalf + along);
+    const lateral = route.offset + across;
+    const dx = route.axis === 'x' ? route.sign * dAlong : dAcross;
+    const dz = route.axis === 'z' ? route.sign * dAlong : dAcross;
+    if (route.axis === 'x') car.mesh.position.set(longitudinal, height, lateral);
+    else car.mesh.position.set(lateral, height, longitudinal);
+    // Cars face local +X. Their pitch follows the deck grade, including the
+    // approach ramp, while the yaw follows the circular turnarounds.
+    car.mesh.rotation.set(0, Math.atan2(-dz, dx), Math.atan(slope), 'YXZ');
+  }
+
+  for (const route of bridgeRoutes) {
+    const speed = 13.5;
+    const cycleTime = 2 * ((route.maxAlong - route.minAlong) / speed + arcLength / 4.0);
+    const count = 18;
+    for (let i = 0; i < count; i++) {
+      const mesh = new THREE.Group();
+      mesh.add(new THREE.Mesh(carBody, pick(paintMats)), new THREE.Mesh(carDark, darkMat), new THREE.Mesh(carLights, lightMat));
+      scene.add(mesh);
+      const car = {
+        mesh, bridgeRoute: route, routeTime: (i + 0.23) * cycleTime / count,
+        speed, axis: route.axis, halfW: 2.5, halfD: 1.0, height: 1.7
+      };
+      updateBridgeCar(car, 0);
+      cars.push(car);
+    }
+  }
+
   // parked cars along the kerbs (solid, but the grapple ignores them)
   const parked = { paint: new Batch(carBody, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.7, envMap, envMapIntensity: 1.0 })),
     dark: new Batch(carDark, darkMat), lights: new Batch(carLights, lightMat) };
@@ -276,6 +350,10 @@ export function buildStreetLife(scene, { blocks, billboards, blockSpacing, envMa
 
   function updateTraffic(dt) {
     for (const car of cars) {
+      if (car.bridgeRoute) {
+        updateBridgeCar(car, dt);
+        continue;
+      }
       const step = car.dir * car.speed * dt;
       if (car.axis === 'x') {
         car.mesh.position.x += step;

@@ -1,5 +1,5 @@
-import { buildStreetLife } from './streetLife.js?v=traffic-loop-recovery-7';
-import { buildHarborTraffic } from './harborTraffic.js';
+import { buildStreetLife } from './streetLife.js?v=bridge-traffic-18';
+import { buildHarborTraffic } from './harborTraffic.js?v=bridge-traffic-18';
 
 function createSeededRandom(seed) {
   let state = seed >>> 0;
@@ -225,24 +225,24 @@ function buildGothamHarbor(scene, islandHalf, waterLevel) {
         vec3 viewDir = normalize(cameraPosition - vWorld);
         float fresnel = 0.025 + 0.75 * pow(1.0 - max(dot(normal, viewDir), 0.0), 4.0);
 
-        vec3 deepWater = vec3(0.009, 0.030, 0.054);
-        vec3 skyColor = vec3(0.047, 0.081, 0.135);
+        vec3 deepWater = vec3(0.025, 0.088, 0.139);
+        vec3 skyColor = vec3(0.088, 0.168, 0.255);
         vec3 color = mix(deepWater, skyColor, fresnel);
-        color += vec3(0.010, 0.018, 0.025) * ripple;
+        color += vec3(0.014, 0.034, 0.048) * ripple;
 
         // Soft moon glitter across the wind-driven wave normals.
         vec3 moonDir = normalize(vec3(-0.52, 0.73, 0.40));
         float highlight = pow(max(dot(reflect(-moonDir, normal), viewDir), 0.0), 38.0);
-        color += vec3(0.24, 0.33, 0.48) * highlight;
+        color += vec3(0.38, 0.52, 0.76) * highlight;
 
         // The closest quay creates broken streaks of blue and sodium light.
         float shoreDistance = max(abs(p.x), abs(p.y)) - shoreline;
         float alongShore = abs(p.x) > abs(p.y) ? p.y : p.x;
         float reflectedLight = pow(0.5 + 0.5 * sin(alongShore * 0.19 + ripple * 1.8), 12.0);
-        float shoreGlow = exp(-max(shoreDistance, 0.0) / 36.0);
+        float shoreGlow = exp(-min(abs(shoreDistance), abs(260.0 - shoreDistance)) / 50.0);
         vec3 lightColor = mix(vec3(0.055, 0.16, 0.25), vec3(0.29, 0.125, 0.035),
                               step(0.0, sin(alongShore * 0.051)));
-        color += lightColor * reflectedLight * shoreGlow * (0.42 + fresnel * 0.6);
+        color += lightColor * reflectedLight * shoreGlow * (0.58 + fresnel * 0.8);
 
         // A thin moving line of disturbed water against the retaining walls.
         float wash = exp(-max(shoreDistance, 0.0) * 0.46)
@@ -376,7 +376,7 @@ export function buildGothamCity(scene) {
   const envMap = createGothamEnvMap();
   scene.environment = envMap;
   scene.background = new THREE.Color(0x060916);
-  scene.fog = new THREE.FogExp2(0x0b1226, 0.00085);
+  scene.fog = new THREE.FogExp2(0x0b172b, 0.00055);
 
   scene.add(new THREE.HemisphereLight(0x88a6e8, 0x161224, 1.0));
 
@@ -408,7 +408,7 @@ export function buildGothamCity(scene) {
   islandGround.noGrapple = true;
   colliders.push(islandGround);
   const updateWater = buildGothamHarbor(scene, islandHalf, waterLevel);
-  const updateVessels = buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, envMap });
+  const { updateVessels, bridgeRoutes } = buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, envMap });
   const updateHarbor = dt => {
     updateWater(dt);
     updateVessels(dt);
@@ -470,7 +470,7 @@ export function buildGothamCity(scene) {
   });
 
   const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x777b84, roughness: 0.94, metalness: 0.02 });
-  const sidewalkJointMat = new THREE.MeshStandardMaterial({ color: 0x4b505b, roughness: 1 });
+  const sidewalkJointMat = new THREE.MeshStandardMaterial({ color: 0x4b505b, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   const curbMat = new THREE.MeshStandardMaterial({ color: 0x9699a0, roughness: 0.88 });
   const sidewalkJointGeo = new THREE.BoxGeometry(0.055, 0.012, 39.5);
   const sidewalkJointInstances = [];
@@ -979,6 +979,7 @@ export function buildGothamCity(scene) {
   const jointMesh = new THREE.InstancedMesh(sidewalkJointGeo, sidewalkJointMat, sidewalkJointInstances.length);
   sidewalkJointInstances.forEach((matrix, i) => jointMesh.setMatrixAt(i, matrix));
   jointMesh.instanceMatrix.needsUpdate = true;
+  jointMesh.frustumCulled = false;
   scene.add(jointMesh);
   const curbGeo = new THREE.BoxGeometry(1, 1, 1);
   const curbMesh = new THREE.InstancedMesh(curbGeo, curbMat, curbInstances.length);
@@ -987,6 +988,7 @@ export function buildGothamCity(scene) {
     curbMesh.setMatrixAt(i, new THREE.Matrix4().compose(_sidewalkPos, _sidewalkQuat, _sidewalkScale));
   });
   curbMesh.instanceMatrix.needsUpdate = true;
+  curbMesh.frustumCulled = false;
   scene.add(curbMesh);
 
   // Rain-dark asphalt with fine aggregate and irregular reflective puddle streaks.
@@ -994,11 +996,15 @@ export function buildGothamCity(scene) {
   const roadCtx = roadCanvas.getContext('2d'); roadCtx.fillStyle = '#171c25'; roadCtx.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 3200; i++) { const v = 18 + (rand() * 35 | 0); roadCtx.fillStyle = `rgba(${v},${v + 2},${v + 5},${0.08 + rand() * 0.2})`; roadCtx.fillRect(rand() * 512, rand() * 512, 1 + rand() * 3, 1); }
   for (let i = 0; i < 34; i++) { roadCtx.fillStyle = `rgba(90,112,136,${0.025 + rand() * 0.045})`; roadCtx.beginPath(); roadCtx.ellipse(rand() * 512, rand() * 512, 10 + rand() * 44, 2 + rand() * 8, rand() * 3.14, 0, Math.PI * 2); roadCtx.fill(); }
-  const roadTex = new THREE.CanvasTexture(roadCanvas); roadTex.wrapS = roadTex.wrapT = THREE.RepeatWrapping; roadTex.repeat.set(30, 30); roadTex.encoding = THREE.sRGBEncoding;
+  const roadTex = new THREE.CanvasTexture(roadCanvas); roadTex.wrapS = roadTex.wrapT = THREE.RepeatWrapping; roadTex.repeat.set(islandHalf * 2 * 30 / 1100, islandHalf * 2 * 30 / 1100); roadTex.encoding = THREE.sRGBEncoding; roadTex.anisotropy = 8;
   const wetRoadMat = new THREE.MeshPhysicalMaterial({ map: roadTex, color: 0x818994, roughness: 0.28, metalness: 0.22, clearcoat: 0.85, clearcoatRoughness: 0.12, envMap, envMapIntensity: 0.55 });
-  const wetRoad = new THREE.Mesh(new THREE.PlaneGeometry(1100, 1100), wetRoadMat); wetRoad.rotation.x = -Math.PI / 2; wetRoad.position.y = 0.012; wetRoad.receiveShadow = true; scene.add(wetRoad);
+  // Reuse the existing island plane. The previous wet-road overlay sat just
+  // 0.012 m above it, causing severe depth fighting from tall rooftops.
+  streetMesh.material.dispose();
+  streetMesh.material = wetRoadMat;
+  streetMesh.receiveShadow = true;
 
-  const street = buildStreetLife(scene, { blocks: shopBlocks, billboards, blockSpacing, envMap, colliders });
+  const street = buildStreetLife(scene, { blocks: shopBlocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes });
   buildRoofProps();
 
   // Street patrol guards across expanded avenues

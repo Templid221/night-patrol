@@ -18,7 +18,13 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
   const steel = material(0x273746, 0.38, 0.7);
   const stone = material(0x393f4c, 0.91);
   const paint = material(0xb4a370, 0.75);
+  paint.polygonOffset = true;
+  paint.polygonOffsetFactor = -2;
+  paint.polygonOffsetUnits = -2;
   const white = material(0xa8b2b9, 0.7);
+  white.polygonOffset = true;
+  white.polygonOffsetFactor = -2;
+  white.polygonOffsetUnits = -2;
   const warm = new THREE.MeshBasicMaterial({ color: 0xffc173 });
   const red = new THREE.MeshBasicMaterial({ color: 0xff4444 });
   const green = new THREE.MeshBasicMaterial({ color: 0x77ffc0 });
@@ -61,15 +67,13 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
     queue(rodBatches, mat);
   }
 
-  // Three-dimensional mainland, with a low industrial waterfront skyline.
-  // The inner shore is open water everywhere between the four bridges.
+  // Each mainland strip has a single solid top surface. This avoids the
+  // overlapping asphalt and foundation planes that flickered at a distance.
   const thickness = mainlandOuter - mainlandEdge;
   for (const sign of [-1, 1]) {
     const center = sign * (mainlandEdge + thickness / 2);
-    box(center, -3.5, 0, thickness, 7, mainlandOuter * 2, stone, true);
-    box(0, -3.5, center, mainlandEdge * 2, 7, thickness, stone, true);
-    box(center, 0.025, 0, thickness, 0.05, mainlandOuter * 2, asphalt);
-    box(0, 0.025, center, mainlandEdge * 2, 0.05, thickness, asphalt);
+    box(center, -3.5, 0, thickness, 7, mainlandOuter * 2, asphalt, true);
+    box(0, -3.5, center, mainlandEdge * 2, 7, thickness, asphalt, true);
   }
 
   const bridges = [
@@ -78,7 +82,83 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
     { axis: 'x', sign: -1, offset: -87 },
     { axis: 'x', sign: 1, offset: 87 }
   ];
-  const towerMats = [material(0x37434f), material(0x505760), material(0x333a47), material(0x424d58)];
+  const bridgeRoutes = [];
+
+  // The mainland towers use actual textured curtain walls on all four faces.
+  // Lit windows are part of the material, eliminating separate overlapping
+  // window boxes and keeping even the far skyline visible.
+  const towerPalettes = [
+    { wall: '#263f68', frame: '#101a2b', accent: '#62beff', lights: ['#b6eaff', '#ffc579'] },
+    { wall: '#255e60', frame: '#143536', accent: '#62ead0', lights: ['#d3ffdf', '#ffe3a3'] },
+    { wall: '#44315f', frame: '#21182e', accent: '#d3a0ff', lights: ['#c4cbff', '#ffd4a3'] },
+    { wall: '#704733', frame: '#34241c', accent: '#ffb04d', lights: ['#ffe1a2', '#ffb997'] },
+    { wall: '#592e44', frame: '#2c1624', accent: '#fa88af', lights: ['#ffb7dd', '#f7ce8b'] }
+  ];
+  const roofMaterial = material(0x2c3546, 0.8);
+  function makeTowerStyle(palette, index) {
+    const width = 256, height = 512;
+    function canvas() {
+      const image = document.createElement('canvas');
+      image.width = width; image.height = height;
+      return image;
+    }
+    const color = canvas(), glow = canvas(), rough = canvas();
+    const ctx = color.getContext('2d'), light = glow.getContext('2d'), surface = rough.getContext('2d');
+    ctx.fillStyle = palette.wall; ctx.fillRect(0, 0, width, height);
+    light.fillStyle = '#000'; light.fillRect(0, 0, width, height);
+    surface.fillStyle = '#d6d6d6'; surface.fillRect(0, 0, width, height);
+    const columns = index === 3 ? 6 : 8;
+    const rows = 32;
+    const cellW = width / columns, cellH = height / rows;
+    let seed = 13519 * (index + 1);
+    const random = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < columns; col++) {
+        const x = col * cellW + 2, y = row * cellH + 2;
+        const paneW = cellW - 4, paneH = cellH - 4;
+        const lit = random() > 0.48;
+        ctx.fillStyle = palette.frame;
+        ctx.fillRect(x, y, paneW, paneH);
+        surface.fillStyle = '#303030';
+        surface.fillRect(x, y, paneW, paneH);
+        if (lit) {
+          const value = palette.lights[random() > 0.6 ? 1 : 0];
+          ctx.fillStyle = value;
+          ctx.fillRect(x + 1, y + 1, paneW - 2, paneH - 2);
+          light.fillStyle = value;
+          light.fillRect(x + 1, y + 1, paneW - 2, paneH - 2);
+          if (random() > 0.5) {
+            light.fillStyle = '#222';
+            light.fillRect(x + paneW * 0.52, y + 1, 1, paneH - 2);
+          }
+        }
+      }
+      if (row % 8 === 0) {
+        ctx.fillStyle = palette.accent; ctx.fillRect(0, row * cellH, width, 2);
+        light.fillStyle = palette.accent; light.fillRect(0, row * cellH, width, 1);
+      }
+    }
+    function texture(image, srgb) {
+      const map = new THREE.CanvasTexture(image);
+      map.anisotropy = 8;
+      if (srgb) map.encoding = THREE.sRGBEncoding;
+      return map;
+    }
+    const facade = new THREE.MeshPhysicalMaterial({
+      map: texture(color, true), emissiveMap: texture(glow, true),
+      emissive: 0xffffff, emissiveIntensity: 1.12,
+      roughnessMap: texture(rough, false), roughness: 0.9, metalness: 0.35,
+      clearcoat: 0.55, clearcoatRoughness: 0.13, envMap, envMapIntensity: 0.9
+    });
+    return {
+      faces: [facade, facade, roofMaterial, roofMaterial, facade, facade],
+      accent: new THREE.MeshBasicMaterial({ color: palette.accent })
+    };
+  }
+  const towerStyles = towerPalettes.map(makeTowerStyle);
 
   function buildBridge(bridge) {
     const { axis, sign, offset } = bridge;
@@ -92,6 +172,11 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
     const world = (along, across, y) => axis === 'x'
       ? new THREE.Vector3(sign * (islandHalf + along), y, offset + across)
       : new THREE.Vector3(offset + across, y, sign * (islandHalf + along));
+    bridgeRoutes.push({
+      axis, sign, offset, islandHalf,
+      minAlong: -241, maxAlong: channelWidth + 253,
+      roadHeight: along => along < start || along > end ? 0 : deckY(along)
+    });
     function bridgeBox(along, across, y, length, width, height, mat, solid = false, noGrapple = true) {
       const p = world(along, across, y);
       box(p.x, p.y, p.z, axis === 'x' ? length : width, height,
@@ -165,28 +250,47 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
       }
     }
 
-    // Continue the road onto a genuine land area, lined with low warehouses
-    // and a second row of office blocks. Leave the bridge approach clear.
-    bridgeBox(channelWidth + 145, 0, 0.055, 290, 18, 0.08, asphalt);
-    for (let along = channelWidth + 12; along < channelWidth + 290; along += 8) {
-      bridgeBox(along, 0, 0.11, 4, 0.15, 0.025, paint);
+    // Extend painted lanes along both approaches, using the existing ground
+    // surface instead of an additional coplanar road mesh.
+    for (const [first, last] of [[-250, start], [end, channelWidth + 290]]) {
+      for (let along = first + 3; along < last - 2; along += 8) {
+        bridgeBox(along, 0, 0.06, 4, 0.22, 0.04, paint);
+        for (const side of [-1, 1]) {
+          bridgeBox(along, side * 6.8, 0.06, 4, 0.16, 0.04, white);
+        }
+      }
     }
-    for (let row = 0; row < 2; row++) {
-      for (let tangent = -850; tangent <= 850; tangent += 55) {
-        if (Math.abs(tangent - offset) < 65) continue;
+
+    // A more varied mainland skyline rises behind each bridge. All tiers have
+    // textured illuminated facades and visible colored crown bands.
+    for (let row = 0; row < 3; row++) {
+      for (let tangent = -900; tangent <= 900; tangent += 67) {
+        if (Math.abs(tangent - offset) < 56) continue;
         const across = tangent - offset;
-        const along = channelWidth + 40 + row * 92 + rand() * 18;
-        const w = 25 + rand() * 17, depth = 27 + rand() * 18;
-        const h = row === 0 ? 12 + rand() * 24 : 22 + rand() * 75;
-        const mat = towerMats[Math.floor(rand() * towerMats.length)];
-        bridgeBox(along, across, h / 2, depth, w, h, mat, true, false);
-        bridgeBox(along, across, h + 0.4, depth + 0.8, w + 0.8, 0.8, concrete);
-        for (let y = 4; y < h - 2; y += 5) {
-          for (let u = -w / 2 + 3; u < w / 2 - 2; u += 4.4) {
-            if (rand() < 0.47) {
-              bridgeBox(along - depth / 2 - 0.05, across + u, y, 0.12, 1.8, 2.6, rand() < 0.7 ? warm : white);
-            }
-          }
+        const along = channelWidth + 47 + row * 104 + rand() * 18;
+        const width = 29 + rand() * 18;
+        const depth = 30 + rand() * 19;
+        const height = row === 0 ? 83 + rand() * 108
+          : row === 1 ? 128 + rand() * 154 : 156 + rand() * 176;
+        const style = towerStyles[Math.floor(rand() * towerStyles.length)];
+        const stepped = rand() > 0.35;
+        const baseHeight = stepped ? height * 0.72 : height;
+        bridgeBox(along, across, baseHeight / 2, depth, width, baseHeight, style.faces, true, false);
+        let crownWidth = width, crownDepth = depth;
+        if (stepped) {
+          crownWidth = width * 0.7;
+          crownDepth = depth * 0.7;
+          bridgeBox(along, across, (baseHeight + height) / 2, crownDepth, crownWidth,
+            height - baseHeight, style.faces, true, false);
+          bridgeBox(along, across, baseHeight + 0.65, depth + 0.6, width + 0.6,
+            1.3, style.accent);
+        }
+        bridgeBox(along, across, height + 0.8, crownDepth + 0.9, crownWidth + 0.9, 1.6, style.accent);
+        bridgeBox(along, across, height + 2.4, crownDepth * 0.7, crownWidth * 0.7, 2.8, roofMaterial);
+        if (rand() > 0.6) {
+          const p = world(along, across, height + 3);
+          rod(p, p.clone().add(new THREE.Vector3(0, 13, 0)), 0.65, steel);
+          bridgeBox(along, across, height + 16, 0.65, 0.65, 0.7, red);
         }
       }
     }
@@ -356,5 +460,5 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
     }
   }
   updateVessels(0);
-  return updateVessels;
+  return { updateVessels, bridgeRoutes };
 }
