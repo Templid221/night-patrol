@@ -1,90 +1,134 @@
-// The avenue at z=29 is clear all the way to the east terminal.
-export function buildZipline(scene, colliders, startY, endX, endY) {
-  const stations = [new THREE.Vector3(0,startY,29), new THREE.Vector3(endX,endY,29)];
-  const rail = new THREE.MeshStandardMaterial({color:0x384657,metalness:0.68,roughness:0.38});
-  const amber = new THREE.MeshBasicMaterial({color:0xffae3d});
-  const ice = new THREE.MeshBasicMaterial({color:0x78eaff});
-  const box = new THREE.BoxGeometry();
-  function part(parent, mat, x,y,z,w,h,d) {
-    const mesh = new THREE.Mesh(box,mat);
-    mesh.position.set(x,y,z);
-    mesh.scale.set(w,h,d);
-    parent.add(mesh);
-    return mesh;
+// Four avenue-aligned cables share a hub on the central clock tower.
+export function buildZipline(scene,colliders,startY,endX,endY) {
+  const rail=new THREE.MeshStandardMaterial({color:0x384657,metalness:0.68,roughness:0.38});
+  const amber=new THREE.MeshBasicMaterial({color:0xffae3d});
+  const ice=new THREE.MeshBasicMaterial({color:0x78eaff});
+  const box=new THREE.BoxGeometry();
+  const hub=new THREE.Vector3(0,startY,29);
+  const junction=new THREE.Vector3(29,startY,29);
+  const routes=[
+    {name:'East End',start:hub,end:new THREE.Vector3(endX,endY,29)},
+    {name:'Bristol Heights',start:junction,end:new THREE.Vector3(29,endY,-endX)},
+    {name:'West Coventry',start:hub,end:new THREE.Vector3(-endX,endY,29)},
+    {name:'South Docks',start:junction,end:new THREE.Vector3(29,endY,endX)}
+  ];
+  function part(parent,mat,x,y,z,w,h,d){
+    const mesh=new THREE.Mesh(box,mat);
+    mesh.position.set(x,y,z);mesh.scale.set(w,h,d);parent.add(mesh);return mesh;
   }
-  for (const {x,y} of stations) {
-    part(scene,rail,x,y-0.35,18.5,7,0.7,29);
-    colliders.push(new THREE.Box3(new THREE.Vector3(x-3.5,y-0.7,4),new THREE.Vector3(x+3.5,y,33)));
-    for (const side of [-1,1]) {
-      part(scene,amber,x+side*3.35,y+0.03,18.5,0.15,0.06,29);
-      part(scene,rail,x,y+2.1,29+side*3.5,0.38,4.2,0.38);
-      part(scene,ice,x,y+2.6,29+side*3.5,0.41,1.9,0.41);
+  function deck(x,y,z,w,d){
+    part(scene,rail,x,y-0.35,z,w,0.7,d);
+    colliders.push(new THREE.Box3(new THREE.Vector3(x-w/2,y-0.7,z-d/2),new THREE.Vector3(x+w/2,y,z+d/2)));
+  }
+  // The old departure platform stays accessible from the starting rooftop,
+  // and a short walkway links it to the north and south boarding junction.
+  deck(0,startY,18.5,7,29);
+  deck(14.5,startY,29,36,7);
+  for(const x of [-3.25,3.25])part(scene,amber,x,startY+0.03,18.5,0.15,0.06,29);
+  function gate(position,axisX){
+    for(const side of [-1,1]){
+      part(scene,rail,position.x+(axisX?0:side*3.5),position.y+2.1,position.z+(axisX?side*3.5:0),0.38,4.2,0.38);
+      part(scene,ice,position.x+(axisX?0:side*3.5),position.y+2.6,position.z+(axisX?side*3.5:0),0.41,1.9,0.41);
     }
-    part(scene,rail,x,y+4.2,29,0.48,0.36,7.4);
-    part(scene,amber,x,y+4.45,29,0.5,0.15,7.4);
+    part(scene,rail,position.x,position.y+4.2,position.z,axisX?0.48:7.4,0.36,axisX?7.4:0.48);
+    part(scene,amber,position.x,position.y+4.45,position.z,axisX?0.5:7.4,0.15,axisX?7.4:0.5);
   }
-  function sample(out,t,lane=0) {
-    return out.set(t*endX,THREE.MathUtils.lerp(startY,endY,t)-46*Math.sin(Math.PI*t),29+lane);
+  gate(hub,true);gate(junction,false);
+  function sign(position,name,axisX){
+    const canvas=document.createElement('canvas');canvas.width=512;canvas.height=96;
+    const ctx=canvas.getContext('2d');ctx.fillStyle='#14202c';ctx.fillRect(0,0,512,96);
+    ctx.fillStyle='#8de9ff';ctx.textAlign='center';ctx.font='bold 45px Arial';
+    ctx.fillText(name.toUpperCase(),256,65,490);
+    const mesh=new THREE.Mesh(new THREE.PlaneGeometry(8,1.5),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(canvas),side:THREE.DoubleSide}));
+    mesh.position.copy(position);mesh.position.y+=5.5;
+    if(axisX)mesh.rotation.y=Math.PI/2;
+    scene.add(mesh);
   }
-  for (const lane of [-2,0,2]) {
-    const path = [];
-    for (let i=0;i<=96;i++) {
-      const p = sample(new THREE.Vector3(),i/96,lane);
-      p.y += 4;
-      path.push(p);
-      if (!lane && i%4===2) part(scene,ice,p.x,p.y,p.z,1.6,0.18,0.18);
+  sign(hub,'ZIPLINE HUB',true);
+  const riders=[];
+  function sample(route,out,t,lane=0){
+    out.copy(route.start).lerp(route.end,t);
+    // Hold a level cable over each platform before the smooth descent.
+    const distance=t*route.length;
+    const u=THREE.MathUtils.clamp((distance-route.startFlat)/(route.length-route.startFlat-8),0,1);
+    const smooth=u*u*(3-2*u);
+    out.y=THREE.MathUtils.lerp(route.start.y,route.end.y,smooth)-46*Math.sin(Math.PI*u)**2;
+    out.x+=route.normalX*lane;out.z+=route.normalZ*lane;
+    return out;
+  }
+  for(const [index,route] of routes.entries()){
+    const dx=route.end.x-route.start.x,dz=route.end.z-route.start.z;
+    route.length=Math.hypot(dx,dz);
+    route.startFlat=index===0?38:8;
+    route.heading=Math.atan2(dx,dz);
+    route.normalX=-dz/route.length;route.normalZ=dx/route.length;
+    const axisX=Math.abs(dx)>Math.abs(dz);
+    deck(axisX?route.end.x:18.5,endY,axisX?18.5:route.end.z,axisX?7:29,axisX?29:7);
+    gate(route.end,axisX);sign(route.end,route.name,axisX);
+    for(const lane of [-2,0,2]){
+      const path=[];
+      for(let i=0;i<=96;i++){
+        const p=sample(route,new THREE.Vector3(),i/96,lane);p.y+=4;path.push(p);
+        if(!lane && i%4===2)part(scene,ice,p.x,p.y,p.z,axisX?1.6:0.18,0.18,axisX?0.18:1.6);
+      }
+      scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path),96,0.055,5,false),rail));
     }
-    scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path),96,0.055,5,false),rail));
-  }
-  const riders = [];
-  for (const direction of [-1,1]) for (let i=0;i<8;i++) {
-    const rider = new THREE.Group();
-    const coat = new THREE.MeshStandardMaterial({color:[0x973d25,0x345c83,0xbd842e,0x46766a][i%4]});
-    part(rider,rail,0,3.47,0,0.08,1,0.08);
-    part(rider,amber,0,4,0,0.52,0.22,0.24);
-    part(rider,rail,0,3,0,0.13,0.1,0.8);
-    part(rider,coat,-0.15,2.1,0,0.38,0.68,0.53).rotation.z=0.2;
-    part(rider,rail,-0.22,2.6,0,0.31,0.34,0.32);
-    for (const s of [-1,1]) {
-      part(rider,coat,-0.07,2.66,s*0.3,0.13,0.77,0.13).rotation.z=-0.22;
-      part(rider,rail,0.08,1.46,s*0.15,0.17,0.85,0.18).rotation.z=0.48;
+    for(const direction of [-1,1])for(let i=0;i<4;i++){
+      const rider=new THREE.Group();
+      const coat=new THREE.MeshStandardMaterial({color:[0x973d25,0x345c83,0xbd842e,0x46766a][(i+index)%4]});
+      part(rider,rail,0,3.47,0,0.08,1,0.08);
+      part(rider,amber,0,4,0,0.52,0.22,0.24);
+      part(rider,rail,0,3,0,0.13,0.1,0.8);
+      part(rider,coat,-0.15,2.1,0,0.38,0.68,0.53).rotation.z=0.2;
+      part(rider,rail,-0.22,2.6,0,0.31,0.34,0.32);
+      for(const side of [-1,1]){
+        part(rider,coat,-0.07,2.66,side*0.3,0.13,0.77,0.13).rotation.z=-0.22;
+        part(rider,rail,0.08,1.46,side*0.15,0.17,0.85,0.18).rotation.z=0.48;
+      }
+      rider.rotation.y=route.heading-Math.PI/2+(direction<0?Math.PI:0);
+      scene.add(rider);riders.push({rider,route,direction,phase:(i+(direction>0?0:0.5))/4});
     }
-    rider.rotation.y=direction<0?Math.PI:0;
-    scene.add(rider);
-    riders.push({rider,direction,phase:(i+(direction>0?0:0.5))/8});
   }
-  let elapsed=0, ride=null;
-  function nearby(pos) {
-    return stations.findIndex(p => Math.abs(pos.x-p.x)<4 && Math.abs(pos.y-p.y)<4 && pos.z>=4 && pos.z<=34);
+  let elapsed=0,ride=null;
+  function nearby(pos){
+    if(Math.abs(pos.y-startY)<4 && ((Math.abs(pos.x)<4&&pos.z>=4&&pos.z<=34) ||
+      (pos.x>=-4&&pos.x<=33&&pos.z>=25&&pos.z<=34)))return 0;
+    for(const [i,r] of routes.entries()){
+      const axisX=Math.abs(r.end.x)>Math.abs(r.end.z);
+      if(Math.abs(pos.y-endY)<4 && (axisX?Math.abs(pos.x-r.end.x)<4&&pos.z>=4&&pos.z<=34:
+        Math.abs(pos.z-r.end.z)<4&&pos.x>=4&&pos.x<=34))return i+1;
+    }
+    return -1;
   }
-  function board(pos) {
-    const from = nearby(pos);
-    if (ride || from<0) return 0;
-    ride={from, age:0, start:pos.clone()};
-    return from ? -1 : 1;
+  function board(pos,choice=0){
+    const station=nearby(pos);
+    if(ride||station<0)return null;
+    const route=routes[station===0?choice:station-1];
+    if(!route)return null;
+    const returning=station!==0;
+    ride={route,returning,age:0,start:pos.clone()};
+    return {heading:route.heading+(returning?Math.PI:0),destination:returning?'Central Hub':route.name};
   }
-  const handle = part(scene,amber,0,0,0,0.13,1,0.13);
-  handle.visible=false;
-  function update(dt,pos,active) {
+  const handle=part(scene,amber,0,0,0,0.13,1,0.13);handle.visible=false;
+  function update(dt,pos,active){
     elapsed+=dt;
-    for (const {rider,direction,phase} of riders) {
-      const t=(phase+elapsed*38/endX)%1;
-      sample(rider.position,direction>0?t:1-t,2*direction);
-      rider.visible=Math.abs(rider.position.x-pos.x)<430 && Math.abs(pos.z-29)<430;
+    for(const {rider,route,direction,phase} of riders){
+      const t=(phase+elapsed*38/route.length)%1;
+      sample(route,rider.position,direction>0?t:1-t,2*direction);
+      rider.visible=rider.position.distanceToSquared(pos)<430**2;
       rider.rotation.x=0.08*Math.sin(elapsed*3+phase*10);
     }
-    if (!ride || !active) return;
+    if(!ride||!active)return;
     ride.age+=dt;
-    const t=THREE.MathUtils.clamp((ride.age-0.65)*89/endX,0,1);
-    sample(pos,ride.from?1-t:t);
+    const t=THREE.MathUtils.clamp((ride.age-0.65)*89/ride.route.length,0,1);
+    sample(ride.route,pos,ride.returning?1-t:t);
     pos.lerp(ride.start,1-THREE.MathUtils.smoothstep(ride.age,0,0.65));
-    handle.visible=ride.age>=0.65;
-    handle.position.copy(pos);
-    handle.position.y+=3.52;
-    if (t===1) stop();
+    handle.visible=ride.age>=0.65;handle.position.copy(pos);handle.position.y+=3.52;
+    if(t===1)stop();
   }
-  function stop(){ ride=null; handle.visible=false; }
-  return {board, nearby, update, stop, get riding(){return !!ride;}};
+  function stop(){ride=null;handle.visible=false;}
+  return {routes,board,nearby,update,stop,get riding(){return !!ride;},
+    get destination(){return ride?(ride.returning?'Central Hub':ride.route.name):'';}};
 }
 
 // One camera-space draw. Streaks accelerate outwards, keeping the reticle clear.

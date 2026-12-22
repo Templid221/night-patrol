@@ -1,5 +1,5 @@
 import {landmarks,districtSites} from './civic.js?v=29';
-export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSpacing, outerGridRadius, inland, coast, bridgeRoutes, terminalX, batmobile }) {
+export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSpacing, outerGridRadius, inland, coast, bridgeRoutes, ziplineRoutes, batmobile }) {
   const panel = document.getElementById('minimap');
   const canvas = document.getElementById('mapCanvas');
   const location = document.getElementById('mapLocation');
@@ -41,7 +41,7 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
     { name: 'WEST COVENTRY', x: -1740, z: 0 },
     { name: 'WAYNE TOWER', x: 58, z: 0, landmark: true },
     { name: 'JUSTICE HALL', x: 0, z: -58, landmark: true },
-    { name: 'EAST TERMINAL', x: terminalX, z: 29, landmark: true },
+    ...ziplineRoutes.map(route=>({name:route.name.toUpperCase()+' TERMINAL',x:route.end.x,z:route.end.z,landmark:true})),
     { name: 'TRICORNER RIVER', x: 315, z: -1095, water: true },
     { name: 'TRICORNER RIVER', x: -1095, z: 315, water: true, vertical: true },
     { name: 'TRICORNER RIVER', x: -315, z: 1095, water: true },
@@ -116,7 +116,9 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
   paint.strokeStyle = '#53d3e7';
   paint.lineWidth = 8;
   paint.setLineDash([14,9]);
-  paint.beginPath(); paint.moveTo(0,29); paint.lineTo(terminalX,29); paint.stroke();
+  for(const route of ziplineRoutes){
+    paint.beginPath();paint.moveTo(route.start.x,route.start.z);paint.lineTo(route.end.x,route.end.z);paint.stroke();
+  }
   paint.setLineDash([]);
 
   const north=document.querySelector('.map-north');

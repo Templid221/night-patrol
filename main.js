@@ -3,10 +3,10 @@ import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js';
 import {createCrimeSystem} from './crimeSystem.js?v=30';
 import { createDriving } from './driving.js?v=29';
-import { createMinimap } from './minimap.js?v=30';
+import { createMinimap } from './minimap.js?v=31';
 import { indexBounds } from './spatial.js';
-import { buildZipline, createRush } from './transit.js';
-import { buildGothamCity, landmarks } from './city.js?v=patrol-29';
+import { buildZipline, createRush } from './transit.js?v=hub31';
+import { buildGothamCity, landmarks } from './city.js?v=hub31';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=streets-26';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=28';
@@ -55,7 +55,7 @@ const crime=createCrimeSystem({scene,camera,nearby,driving,fleet,cars,ranRed,spe
 const controlHints = document.getElementById('controlHints');
 const walkingControls = controlHints.textContent;
 const drivingControls = 'B Favorite · WASD Drive · Space Brake · Shift Boost · G Exit · M Map · Tab Gear';
-const minimap = createMinimap({islandHalf,mainlandEdge,mainlandOuter,blockSpacing,outerGridRadius,inland,coast,bridgeRoutes,terminalX,batmobile});
+const minimap = createMinimap({islandHalf,mainlandEdge,mainlandOuter,blockSpacing,outerGridRadius,inland,coast,bridgeRoutes,ziplineRoutes:zipline.routes,batmobile});
 
 // ---- Batman GLB model: one static mesh (no skeleton), so the whole body is animated as a single piece ----
 const visual = new THREE.Group();               // pivots at the hips so leaning looks natural
@@ -562,14 +562,15 @@ window.addEventListener('keydown', (e) => {
     if (e.code === 'Space') { zipline.stop(); playerVel.y = 2; }
     return;
   }
-  if (e.code === 'KeyR' && !e.repeat && !grappleActive && !shockSlamPending) {
-    const sign = zipline.board(playerPos);
-    if (sign) {
+  const ziplineKey=['Digit1','Digit2','Digit3','Digit4'].indexOf(e.code);
+  if((e.code==='KeyR'||ziplineKey>=0) && !e.repeat && !grappleActive && !shockSlamPending){
+    const ride=zipline.board(playerPos,ziplineKey>=0?ziplineKey:0);
+    if(ride){
       playerVel.set(0,0,0);
-      gliding = grounded = false;
-      facing = sign*Math.PI/2;
-      yaw = -facing;
-      pitch = 0.14;
+      gliding=grounded=false;
+      facing=ride.heading;
+      yaw=-facing;
+      pitch=0.14;
     }
     return;
   }
@@ -1150,9 +1151,9 @@ function updateSimulation(dt) {
     status = driving.car.model + '  ·  ' + speed + ' KM/H  ·  LIMIT ' + limit + ' KM/H';
     stateReadout.classList.toggle('speeding', speed > limit);
   } else if (zipline.riding) {
-    status = 'HARBOR ZIPLINE · SPACE TO DROP';
+    status = 'ZIPLINE TO '+zipline.destination.toUpperCase()+' · SPACE TO DROP';
   } else if (!grappleActive && zipline.nearby(playerPos) >= 0) {
-    status = 'R · RIDE HARBOR ZIPLINE';
+    status=zipline.nearby(playerPos)===0?'ZIPLINE HUB · 1 EAST · 2 BRISTOL · 3 COVENTRY · 4 DOCKS':'R · RETURN TO CENTRAL HUB';
   } else if (grappleActive) {
     status = 'GRAPPLING TO ROOFTOP';
   } else if (gliding) {

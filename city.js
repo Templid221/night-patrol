@@ -1438,11 +1438,14 @@ export function buildGothamCity(scene) {
   let terminalY = 0.42;
   for (let x = -coast; x <= coast; x++) for (let z = -coast; z <= coast; z++) {
     if (Math.max(Math.abs(x), Math.abs(z)) < inland) continue;
-    if (x === inland && z === 0) {
-      addSolidBox(terminalX, 0, 42, 42, 0, terminalY, sidewalkMat);
-      for (const [w,h] of [[34,55],[26,42],[20,31]])
-        terminalY = addSolidBox(terminalX, 0, w, w, terminalY, h, gothicStoneMat, true, false, w === 20);
-      addLobby(terminalX, 0, 34, 34, 0.42, true);
+    if ((Math.abs(x)===inland && z===0) || (Math.abs(z)===inland && x===0)) {
+      const cx=x*blockSpacing,cz=z*blockSpacing;
+      let roof=0.42;
+      addSolidBox(cx,cz,42,42,0,roof,sidewalkMat);
+      for(const [w,h] of [[34,55],[26,42],[20,31]])
+        roof=addSolidBox(cx,cz,w,w,roof,h,gothicStoneMat,true,false,w===20);
+      terminalY=roof;
+      addLobby(cx,cz,34,34,0.42,true);
     } else buildBlock(x, z, distantRandom, false);
   }
   flushArchitecture();
