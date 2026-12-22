@@ -559,5 +559,7 @@ canvas {
   #minimap.city-map { width:min(68vh,calc(100vw - 16px)); }
 }
 
-#jokerHealth { color:#afefb9;font:700 12px/1.4 'JetBrains Mono',monospace;margin:5px 0; }
-#jokerHealth.urgent {color:#ff705b;}
+#playerHealth { color:#afefb9;font:700 12px/1.4 'JetBrains Mono',monospace;margin:5px 0; }
+#playerHealth.urgent {color:#ff705b;}
+
+#recoveryHint { color:#9ddec0;font:600 12px/1.4 Inter,sans-serif;margin:4px 0 6px; }

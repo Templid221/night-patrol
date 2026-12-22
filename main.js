@@ -1,9 +1,9 @@
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js';
-import {createCrimeSystem} from './crimeSystem.js?v=29';
+import {createCrimeSystem} from './crimeSystem.js?v=30';
 import { createDriving } from './driving.js?v=29';
-import { createMinimap } from './minimap.js?v=29';
+import { createMinimap } from './minimap.js?v=30';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js';
 import { buildGothamCity, landmarks } from './city.js?v=patrol-29';

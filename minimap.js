@@ -390,6 +390,23 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
       ctx.fillRect(-6,-5,12,4);
       ctx.restore();
     }
+    // Nearby supplies appear as green medical crosses. On the city map
+    // show the three closest supplies when injured to avoid a crowded map.
+    let medical=crime.healthKits.filter(kit=>kit.available);
+    if(!local){
+      medical=crime.wounds>0?medical.slice().sort((a,b)=>
+        a.position.distanceToSquared(pos)-b.position.distanceToSquared(pos)).slice(0,3):[];
+    }
+    for(const kit of medical){
+      const [x,y]=point(kit.position.x,kit.position.z);
+      if(x<8||x>size-8||y<8||y>size-8)continue;
+      const r=local?8:6;
+      ctx.save();ctx.translate(x,y);
+      ctx.fillStyle='#113c30';ctx.strokeStyle='#8effbd';ctx.lineWidth=1.5;
+      ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.fill();ctx.stroke();
+      ctx.fillStyle='#baffd6';ctx.fillRect(-r*0.58,-r*0.19,r*1.16,r*0.38);ctx.fillRect(-r*0.19,-r*0.58,r*0.38,r*1.16);
+      ctx.restore();
+    }
     for(const unit of crime.airUnits||[]){
       const [x,y]=point(unit.mesh.position.x,unit.mesh.position.z);
       if(x<10||x>size-10||y<10||y>size-10)continue;
