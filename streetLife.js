@@ -1,5 +1,5 @@
 import {fleetViews} from './fleetModels.js?v=41';
-import { junctions, trafficGrid } from './junctions.js?v=40';
+import { junctions, trafficGrid } from './junctions.js?v=42';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
 // Almost everything is drawn as instanced batches (one draw call per kind of object).
@@ -793,5 +793,5 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     for (const mesh of [torsos,heads,limbs,hair,hands,shoes,shoulders,collars]) upload(mesh);
   }
   const ranRed=(from,to)=>signals.crossedRed(from,to,time);
-  return {ranRed,cars,takeCar,leaveCar,preserveCar,updateTraffic,updatePedestrians,civilians,hitCivilian,resetCivilians};
+  return {ranRed,sabotageSignals:pos=>signals.sabotage(pos,time),cars,takeCar,leaveCar,preserveCar,updateTraffic,updatePedestrians,civilians,hitCivilian,resetCivilians};
 }

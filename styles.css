@@ -595,3 +595,11 @@ canvas {
 #repairMarker {position:fixed;z-index:8;transform:translate(-50%,-50%);pointer-events:none;
   border:1px solid #6af5c1;border-left:3px solid #6af5c1;background:#0d2428ed;color:#afffe1;
   font:700 12px/1.4 Inter,sans-serif;padding:6px 10px;white-space:nowrap;box-shadow:0 0 12px #25b99538;}
+
+#missionTask {margin:7px 0 8px;padding:8px 10px;background:#142536b5;border-left:2px solid #62d7e7;line-height:1.35;}
+#missionTask[hidden],#missionProgress[hidden] {display:none;}
+#missionStep {display:block;color:#a7eff5;font:700 15px 'Barlow Condensed',sans-serif;letter-spacing:.035em;}
+#missionInstruction {margin:4px 0;font:500 11px Inter,sans-serif;color:#e2ecf4;}
+#missionProgress {height:5px;background:#344252;border-radius:2px;overflow:hidden;margin-top:6px;}
+#missionProgress span {display:block;height:100%;background:#eac16c;border-radius:2px;}
+#missionProgress.ready span {background:#65f2a0;}

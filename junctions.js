@@ -34,7 +34,12 @@ export function junctions(scene,spacing,land) {
     mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);
   }
   const part=new THREE.Object3D();
-  let lastX,lastZ,lastPhase;
+  let lastX,lastZ,lastPhase,override=null;
+  function sabotage(position,time){
+    override={x:(Math.floor(position.x/spacing)+.5)*spacing,z:(Math.floor(position.z/spacing)+.5)*spacing,until:time+38};
+    lastPhase=-1;
+  }
+  function affected(x,z,time){return override&&time<override.until&&Math.hypot(x-override.x,z-override.z)<spacing*1.6;}
   function add(mesh,x,y,z,w,h,d,angle,tilt=0){
     part.position.set(x,y,z);part.scale.set(w,h,d);
     part.rotation.set(tilt,angle,0,'YXZ');part.updateMatrix();
@@ -56,7 +61,7 @@ export function junctions(scene,spacing,land) {
           add(hardware,px,3.15,pz,0.19,6.3,0.19,yaw);
           add(hardware,px-3*c,6.2,pz+3*s,6.2,0.15,0.15,yaw);
           add(hardware,hx,5.39,hz,0.59,1.6,0.43,yaw);
-          heads.push(k%2?'x':'z');
+          heads.push({axis:k%2?'x':'z',x,z});
           for(let row=0;row<3;row++){
             const y=5.88-row*0.49;
             add(hardware,hx+s*0.33,y+0.2,hz+c*0.33,0.46,0.05,0.36,yaw);
@@ -70,13 +75,14 @@ export function junctions(scene,spacing,land) {
       for(const mesh of [hardware,lens,signs,indicators])mesh.instanceMatrix.needsUpdate=true;
     }
     const walk=pedestrianProgress(time)>=0;
-    const key=phase('x',time)*6+phase('z',time)*2+Number(walk);
+    const key=(phase('x',time)*6+phase('z',time)*2+Number(walk))*3+(override&&time<override.until?1+Math.floor(time*2)%2:0);
     if(key===lastPhase)return;
     lastPhase=key;
     const color=new THREE.Color();
-    heads.forEach((axis,i)=>{
-      for(let row=0;row<3;row++)lens.setColorAt(i*3+row,color.setHex(phase(axis,time)===row?[0xff1809,0xffab00,0x06ff62][row]:0x100f13));
-      indicators.setColorAt(i,color.setHex(walk?0x32ff82:0xff4120));
+    heads.forEach(({axis,x,z},i)=>{
+      const jam=affected(x,z,time),light=jam?(Math.floor(time*2)%2?0:-1):phase(axis,time);
+      for(let row=0;row<3;row++)lens.setColorAt(i*3+row,color.setHex(light===row?[0xff1809,0xffab00,0x06ff62][row]:0x100f13));
+      indicators.setColorAt(i,color.setHex(walk&&!jam?0x32ff82:0xff4120));
     });
     if(lens.instanceColor)lens.instanceColor.needsUpdate=true;
     if(indicators.instanceColor)indicators.instanceColor.needsUpdate=true;
@@ -99,6 +105,7 @@ export function junctions(scene,spacing,land) {
   function mustStop(car,time,traffic,dt){
     const a=approach(car);
     if(!a || a.distance<14.5 || a.distance>16+car.speed*dt)return false;
+    if(affected(a.axis==='x'?a.crossing:a.offset,a.axis==='x'?a.offset:a.crossing,time))return true;
     if(phase(a.axis,time)!==2)return true;
     // Never enter a crossing if the outgoing lane cannot fit the whole car.
     const exit=a.crossing+a.direction*18;
@@ -118,7 +125,7 @@ export function junctions(scene,spacing,land) {
     }
     return false;
   }
-  return {refresh,mustStop,crossedRed,pedestrianProgress,valid,approach,period:PERIOD,walkStart:WALK_START,walkEnd:WALK_END};
+  return {refresh,mustStop,crossedRed,sabotage,pedestrianProgress,valid,approach,period:PERIOD,walkStart:WALK_START,walkEnd:WALK_END};
 }
 
 // Spatial reservations retain the exact oriented footprint of every car.

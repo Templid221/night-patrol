@@ -1,3 +1,4 @@
+import {batTypes,jokerTypes,createMissionPlan,currentTask,taskProgress,nextTask,inTimingWindow} from './missionObjectives.js';
 import {playAircraftCrash} from './gameAudio.js';
 import {interceptors} from './interceptors.js?v=38';
 import {createRecovery} from './recovery.js';
@@ -21,6 +22,11 @@ export function createCrimeSystem(world) {
   const challenge=document.getElementById('crimeChallenge');
   const healthLabel=document.getElementById('playerHealth');
   const recoveryLabel=document.getElementById('recoveryHint');
+  const taskPanel=document.getElementById('missionTask');
+  const taskTitle=document.getElementById('missionStep');
+  const taskHint=document.getElementById('missionInstruction');
+  const taskMeter=document.getElementById('missionProgress');
+  const taskMeterFill=taskMeter.firstElementChild;
   const recovery=createRecovery(world);
   const store='night-patrol.stats.1';
   const scores={stopped:0,arrests:0,committed:0,chaos:0,civilianDeaths:0};
@@ -116,6 +122,10 @@ export function createCrimeSystem(world) {
     part(r,0xd8b76d,0,0.79,0,0.56,0.12,0.12);
     part(r,0x98c2ca,0,0.45,0.43,0.59,0.23,0.06);
   });
+  const loot=group();
+  part(loot,0x343e4a,0,-.18,0,.43,.34,.25);
+  part(loot,0xb29a5c,0,-.17,.13,.34,.08,.025);
+  part(loot,0x161b22,0,.045,0,.22,.08,.1);
   const hostage=actor(false);
   hostage.root.visible=false;
   const shotMaterial=new THREE.LineBasicMaterial({color:0xffcf73,transparent:true,opacity:0.88});
@@ -150,8 +160,8 @@ export function createCrimeSystem(world) {
   }
   let role, joker, time=0, sequence=0, mission=null, next=0;
   let wanted=0, pending=0, pendingQuota=0, pendingChaos=0, escape=0, caught=0, blind=0;
-  let round=1,roundProgress=0,roundQuota=3,roundRemaining=360,failed=null;
-  let wounds=0,hitGrace=0,violentHeat=0,airTracking=false,opportunisticCredited=false;
+  let round=1,roundProgress=0,roundQuota=3,roundRemaining=420,failed=null;
+  let wounds=0,hitGrace=0,violentHeat=0,airTracking=false;
   const detentionTime=5;
   let message='', notice=0, violation=0, cooldown=0, swing=0, shot=null, flash=0, fumes=0;
   let fireTime=0, spray=0, previousCar=null;
@@ -174,7 +184,7 @@ export function createCrimeSystem(world) {
     if(failed)return;
     failed={reason,kind,role,round,progress:roundProgress,quota:roundQuota};
     dispatch.mute();
-    panel.hidden=marker.hidden=true;
+    panel.hidden=marker.hidden=taskPanel.hidden=true;
   }
   function creditIncident(count=1) {
     credits+=count;roundProgress+=count;
@@ -183,7 +193,7 @@ export function createCrimeSystem(world) {
       round++;
       roundProgress=0;
       roundQuota=Math.min(5,3+Math.floor((round-1)/2));
-      roundRemaining=Math.max(240,360-(round-1)*20);
+      roundRemaining=Math.max(240,420-(round-1)*25);
       say('Quota met · next round begins');
     }
   }
@@ -197,28 +207,21 @@ export function createCrimeSystem(world) {
   const areaSites=[
     {x:1392,z:116},{x:116,z:1334},{x:-1392,z:-116},{x:-116,z:-1392}
   ];
-  const batTypes=[
-    {type:'Store robbery',prop:'evidence',count:3,hp:2},
-    {type:'Cargo raid',prop:'cargo',count:4,hp:2},
-    {type:'Bridge sabotage',prop:'charge',count:3,hp:2},
-    {type:'Hostage rescue',prop:'barrier',count:4,hp:3,hostage:true},
-    {type:'Building fire',fire:true},
-    {type:'Gang blockade',prop:'barrier',count:4,hp:3},
-    {type:'Evidence theft',prop:'evidence',count:3,hp:2},
-    {type:'Bridge ambush',prop:'charge',count:3,hp:3},
-    {type:'Electrical fire',fire:true}
-  ];
-  const jokerTypes=[
-    {type:'Vault heist',prop:'vault',hp:3},
-    {type:'Harbor cargo theft',prop:'cargo',hp:2},
-    {type:'Bridge charge',prop:'charge',hp:3,fire:true},
-    {type:'Grid sabotage',prop:'grid',hp:3,fire:true},
-    {type:'Evidence heist',prop:'evidence',hp:2},
-    {type:'Traffic control sabotage',prop:'grid',hp:3},
-    {type:'Armored cash raid',prop:'vault',hp:3},
-    {type:'Bridge blockade',prop:'barrier',hp:3},
-    {type:'Supply depot arson',prop:'cargo',hp:3,fire:true}
-  ];
+  let missionDeck=[];
+  function drawDefinition(){
+    const table=joker?jokerTypes:batTypes;
+    if(!missionDeck.length){
+      missionDeck=table.slice();
+      for(let i=missionDeck.length-1;i>0;i--){
+        const j=Math.floor(Math.random()*(i+1));[missionDeck[i],missionDeck[j]]=[missionDeck[j],missionDeck[i]];
+      }
+      if(sequence===0){
+        const safe=missionDeck.findIndex(d=>!d.type.includes('Bridge'));
+        [missionDeck[0],missionDeck[safe]]=[missionDeck[safe],missionDeck[0]];
+      }
+    }
+    return missionDeck.shift();
+  }
   function siteFor(index,bridgeMission) {
     if(bridgeMission && index>0){
       const b=world.bridgeRoutes[Math.floor(Math.random()*world.bridgeRoutes.length)];
@@ -258,13 +261,13 @@ export function createCrimeSystem(world) {
     return {pos:new THREE.Vector3(anchor.x+9,0.12,anchor.z+21.2),region};
   }
   function start() {
-    const table=joker?jokerTypes:batTypes;
-    const definition=table[sequence===0?Math.floor(Math.random()*2):Math.floor(Math.random()*table.length)];
+    const definition=drawDefinition();
     const bridgeMission=definition.type.includes('Bridge');
     const {pos,region,bridge}=siteFor(sequence,bridgeMission);
     sequence++;
     const {type,prop,count=0,hp=2,fire=false}=definition;
-    mission={type,pos,region,remaining:bridge||player.distanceTo(pos)>700?135:95,health:hp,maxHealth:hp,fire,bridge,prop};
+    mission={type,kind:definition.plan,pos,region,remaining:bridge||player.distanceTo(pos)>700?175:125,health:hp,maxHealth:hp,fire,bridge,prop};
+    mission.plan=createMissionPlan(mission,definition,nearby);
     beacon.visible=true;beacon.position.copy(pos);
     target.position.copy(pos);
     for(const [name,obj] of objectives)obj.visible=name===prop;
@@ -272,7 +275,7 @@ export function createCrimeSystem(world) {
     if(bridge)target.rotation.y=bridge.axis==='x'?Math.PI/2:0;
     else target.rotation.y=0;
     if(!joker){
-      if(fire)ignite(pos);
+      if(fire){for(const a of gang)a.root.visible=false;ignite(pos);}
       else gang.forEach((a,i)=>{
         a.root.visible=i<count;
         a.root.rotation.set(0,0,0);
@@ -285,7 +288,117 @@ export function createCrimeSystem(world) {
         }else a.root.position.x+=offset;
       });
       hostage.root.visible=Boolean(definition.hostage);
-      if(definition.hostage){hostage.root.position.copy(pos);hostage.root.position.z+=2;hostage.root.rotation.x=-0.25;}
+      if(definition.hostage){
+        hostage.root.position.copy(pos);hostage.root.position[bridge?.axis||'x']+=2;
+        hostage.root.rotation.x=-0.25;hostage.down=0;hostage.blocker=null;
+      }
+    }
+    showTask();
+  }
+  function showTask(){
+    const task=currentTask(mission?.plan);
+    if(!task)return;
+    beacon.position.copy(task.point);
+    target.position.copy(task.point);
+    target.visible=Boolean(task.prop);target.scale.setScalar(1);
+    for(const [name,obj] of objectives)obj.visible=name===task.prop;
+  }
+  function nearbyTask(task,reached=3.8){
+    return task && world.canInteract() && player.distanceTo(task.point)<reached;
+  }
+  function guardDanger(){
+    return blind<=0 && gang.some(a=>a.root.visible&&!a.down&&a.stagger<=0&&
+      a.root.position.distanceToSquared(player)<10**2);
+  }
+  function policeDanger(){
+    return blind<=0 && wanted>0 && (dispatch.cops.some(c=>c.mesh.visible&&c.siren&&
+      c.mesh.position.distanceToSquared(player)<25**2)||officers.some(a=>a.root.visible&&!a.down&&a.root.position.distanceToSquared(player)<18**2));
+  }
+  function objectiveAlarm(reason){
+    if(!joker)return;
+    if(!mission.plan.activated){
+      mission.plan.activated=true;
+      arrestGrace=Math.max(arrestGrace,12);
+      if(!wanted)raise(reason);
+      else revealPosition();
+    }
+  }
+  function advanceTask(){
+    if(!mission)return;
+    const plan=mission.plan,task=currentTask(plan);
+    if(task.carry){plan.carrying=true;if(joker)objectiveAlarm('Theft reported · get to the escape point');}
+    if(task.rescue){
+      plan.rescued=true;hostage.root.visible=true;hostage.root.rotation.set(0,0,0);
+      hostage.blocker=null;
+      say('Civilian freed · stay close during the escort');
+    }
+    if(task.extinguish){blaze.visible=false;spray=0;}
+    if(joker && (task.kind==='code'||task.kind==='timing'))objectiveAlarm('Security alarm · finish the plan and escape');
+    nextTask(plan);
+    if(!currentTask(plan)){
+      if(joker && mission.fire)ignite(mission.pos);
+      if(joker && mission.kind==='traffic')world.sabotageSignals(mission.pos);
+      complete();return;
+    }
+    showTask();
+  }
+  function updateMissionTask(dt){
+    if(!mission)return;
+    const plan=mission.plan,task=currentTask(plan);
+    if(!task)return;
+    plan.phase+=dt;plan.hint=Math.max(0,plan.hint-dt);
+    if(task.kind==='fight'){
+      if(!gang.some(a=>a.root.visible&&!a.down))advanceTask();
+      return;
+    }
+    if(task.kind==='hold'){
+      const safe=(!task.guardSafe||!guardDanger())&&(!task.stealth||!policeDanger());
+      if(nearbyTask(task) && world.interacting() && safe)plan.progress+=dt;
+      else plan.progress=Math.max(0,plan.progress-dt*.65);
+      if(plan.progress>=task.seconds)advanceTask();
+      return;
+    }
+    if(task.kind==='escort'){
+      if(plan.rescued && hostage.root.visible){
+        const p=hostage.root.position,d=Math.hypot(p.x-player.x,p.z-player.z);
+        if(d<18 && Math.abs(player.y-p.y)<3 && d>2.3)walk(hostage,player,dt,4.5);
+        if(p.distanceTo(task.point)<5.5 && player.distanceTo(task.point)<8)advanceTask();
+      }
+      return;
+    }
+    if(task.kind==='deliver' && !driving.car && player.distanceTo(task.point)<4.5)advanceTask();
+    else if(task.kind==='driveDrop' && driving.car && Math.abs(driving.speed)<2.2 && player.distanceTo(task.point)<13)advanceTask();
+    else if(task.kind==='evacuate' && player.distanceTo(mission.pos)>32 && player.y<25)advanceTask();
+  }
+  function interact(){
+    if(!mission)return;
+    const plan=mission.plan,task=currentTask(plan);
+    if(!nearbyTask(task))return;
+    if(task.kind==='code'){plan.hint=3;return;}
+    if(task.kind==='timing'){
+      if(inTimingWindow(plan)){
+        plan.successes++;plan.phase=0;
+        if(plan.successes>=task.cycles)advanceTask();
+        else say('Override step accepted');
+      }else{
+        plan.phase=0;mission.remaining=Math.max(1,mission.remaining-3);
+        if(joker)objectiveAlarm('Mistimed override · security alert');
+        say('Too early or late · wait for the green window');
+      }
+    }
+  }
+  function codeInput(number){
+    if(!mission)return;
+    const plan=mission.plan,task=currentTask(plan);
+    if(task.kind!=='code'||!nearbyTask(task))return;
+    if(plan.code[plan.input]===number){
+      plan.input++;
+      if(plan.input===plan.code.length)advanceTask();
+    }else{
+      plan.input=0;plan.hint=2.5;
+      mission.remaining=Math.max(1,mission.remaining-4);
+      if(joker)objectiveAlarm('Wrong code · security alert');
+      say('Incorrect sequence · try again');
     }
   }
   function complete() {
@@ -298,16 +411,17 @@ export function createCrimeSystem(world) {
       scores.stopped++;
       save();
       say('Incident resolved');
+      for(const a of gang)a.root.visible=false;
       creditIncident();
     }
-    mission=null;
+    mission=null;loot.visible=false;
     beacon.visible=target.visible=hostage.root.visible=false;
     next=1.5;
   }
   function abandonMission(){
     if(!mission)return;
     if(!joker && mission.fire)blaze.visible=false;
-    mission=null;beacon.visible=target.visible=hostage.root.visible=false;
+    mission=null;loot.visible=false;beacon.visible=target.visible=hostage.root.visible=false;
     if(!joker)for(const a of gang)a.root.visible=false;
     next=1.5;
     say('Objective expired');
@@ -323,19 +437,12 @@ export function createCrimeSystem(world) {
     }
     const aircraft=helis.nearbyTarget(pos,radius,clear);
     if(aircraft)hitAircraft(aircraft,explosive?2:1,pos);
-    if(joker && mission && pos.distanceTo(mission.pos)<=radius && clear(pos,mission.pos)) {
-      if(mission.health===mission.maxHealth && wanted<4)arrestGrace=Math.max(arrestGrace,9);
-      if(!wanted)raise('Alarm triggered · police dispatched');
-      mission.health--;
-      target.scale.setScalar(0.9+0.035*mission.health);
-      if(mission.health<=0){
-        if(explosive || mission.fire)ignite(mission.pos);
-        complete();
-      }else say('Target damaged · '+mission.health+' more hits');
+    if(joker && mission && pos.distanceTo(currentTask(mission.plan)?.point||mission.pos)<=radius){
+      objectiveAlarm('Security alarm triggered');
+      say('Use the mission controls to complete this objective');
     } else if(joker && explosive && pos.y<3 && !blaze.visible) {
       ignite(pos);
       pending++;
-      if(!opportunisticCredited){pendingQuota++;opportunisticCredited=true;}
       raise('Arson reported');
     }
     for(const a of actors) {
@@ -358,7 +465,7 @@ export function createCrimeSystem(world) {
         save();
       }
     }
-    if(!joker && mission && !mission.fire && !gang.some(a=>a.root.visible&&!a.down)) complete();
+
   }
   function hurtCivilian(person,lethal=false){
     let result=hitCivilian(person);
@@ -367,7 +474,6 @@ export function createCrimeSystem(world) {
     violentHeat=25;
     if(result==='fatal'){
       scores.civilianDeaths++;save();pending++;pendingChaos++;
-      if(!opportunisticCredited){pendingQuota++;opportunisticCredited=true;}
       raise('Civilian killed · all units respond',5);
     }else raise('Civilian assault · police dispatched',4);
   }
@@ -382,7 +488,7 @@ export function createCrimeSystem(world) {
     if(!result)return;
     if(result.down){
       if(joker){
-        pendingChaos++;pending++;pendingQuota++;
+        pendingChaos++;pending++;
         raise('GCPD helicopter disabled · escape the search',2);
       }else say('Joker helicopter disabled · watch for debris');
     }else say('Helicopter hull · '+result.health+'/4');
@@ -496,11 +602,11 @@ export function createCrimeSystem(world) {
   function reset(newRole) {
     credits=2;stolen=new WeakSet();gear.reset();speedingTime=arrestGrace=policeShotAt=searchDelay=escapeDuration=0;hiddenNow=false;
     helis.reset();
-    role=newRole;
+    role=newRole;missionDeck=[];loot.visible=false;
     joker=role==='joker';
     wanted=pending=pendingQuota=pendingChaos=escape=caught=sequence=next=blind=cooldown=swing=fumes=flash=notice=0;
-    round=1;roundProgress=0;roundQuota=3;roundRemaining=360;failed=null;
-    wounds=hitGrace=violentHeat=0;airTracking=false;opportunisticCredited=false;hostage.root.visible=false;
+    round=1;roundProgress=0;roundQuota=3;roundRemaining=420;failed=null;
+    wounds=hitGrace=violentHeat=0;airTracking=false;hostage.root.visible=false;
     for(const t of tracers){t.life=0;t.line.visible=false;}
     time=violation=fireTime=spray=0;previousCar=null;message='';
     driver.root.visible=false;dispatch.reset();recovery.reset();
@@ -713,7 +819,7 @@ export function createCrimeSystem(world) {
     violation-=dt;
     arrestGrace=Math.max(0,arrestGrace-dt);
     if(joker && car && car!==previousCar && !car.owner && !stolen.has(car)){
-      stolen.add(car);pending++;pendingQuota++;arrestGrace=8;
+      stolen.add(car);pending++;arrestGrace=8;
       raise('Grand theft auto · evade police',2);
     }
     if(joker)for(const person of driving.victims.values()){
@@ -794,7 +900,7 @@ export function createCrimeSystem(world) {
       say(escaped?'Wanted cleared · crimes banked':'Citation issued');
       hiddenNow=false;
       wanted=pending=pendingQuota=pendingChaos=escape=caught=0;
-      opportunisticCredited=false;
+
       violation=4;
     }
   }
@@ -802,10 +908,10 @@ export function createCrimeSystem(world) {
     if(element.textContent!==text) element.textContent=text;
   }
   function display() {
-    const location=mission?.pos || (!wanted && !joker && blaze.visible?blaze.position:null);
+    const location=currentTask(mission?.plan)?.point || (!wanted && !joker && blaze.visible?blaze.position:null);
     const distance=location?Math.round(location.distanceTo(player)):0;
-    const task=mission?.type || (wanted?'Evade pursuit':blaze.visible?'Fire response':'Monitoring dispatch');
-    const text=task+(location?' · '+distance+' m':'');
+    const titleText=mission?.type || (wanted?'Evade pursuit':blaze.visible?'Fire response':'Monitoring dispatch');
+    const text=titleText+(location?' · '+distance+' m':'');
     if(mission)label(title,text+' · '+mission.region);
     const seconds=Math.max(0,Math.ceil(roundRemaining));
     const clock=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
@@ -819,12 +925,32 @@ export function createCrimeSystem(world) {
     recoveryLabel.hidden=!recovery.hint;
     label(stats,joker?'Crimes committed '+scores.committed+' · Chaos '+scores.chaos+' · Civilian deaths '+scores.civilianDeaths:
       'Crimes stopped '+scores.stopped+' · Criminals apprehended '+scores.arrests);
-    let advice=joker?'Strike or throw gas at the target':blaze.visible?'Approach fire to extinguish':'Strike, throw or use shock';
-    if(mission){
-      if(joker)advice='Target · '+mission.health+' hits remaining';
-      else if(!mission.fire)advice=gang.filter(a=>a.root.visible&&!a.down).length+' suspects remaining';
-      advice+=' · '+Math.ceil(mission.remaining)+'s';
-    }else advice='';
+    let advice='';
+    const plan=mission?.plan,task=currentTask(plan);
+    taskPanel.hidden=!task;
+    if(task){
+      label(taskTitle,(plan.index+1)+' / '+plan.steps.length+' · '+task.title);
+      let instruction='';
+      if(task.kind==='fight')instruction=gang.filter(a=>a.root.visible&&!a.down).length+' suspects remaining · use combat or gadgets';
+      if(task.kind==='hold'){
+        instruction='Hold X near the objective · '+Math.ceil(Math.max(0,task.seconds-plan.progress))+'s';
+        if(task.guardSafe&&guardDanger())instruction='Guards watching · use smoke or neutralize them';
+        if(task.stealth&&policeDanger())instruction='Police watching · use smoke or break sight';
+        if(task.clue)instruction+=' · Memorize '+plan.code.join(' – ');
+      }
+      if(task.kind==='code')instruction='Enter 7 / 8 / 9 · '+plan.input+'/3 · '+(plan.hint>0?plan.code.join(' – '):'X to review code');
+      if(task.kind==='timing')instruction=(inTimingWindow(plan)?'GREEN · PRESS X NOW':'Wait for the green window')+' · '+plan.successes+'/'+task.cycles;
+      if(task.kind==='escort')instruction='Stay within 18 m of the civilian · walk to the safe marker';
+      if(task.kind==='deliver')instruction='Carry the objective to the marked handoff on foot';
+      if(task.kind==='driveDrop')instruction='Get a vehicle · drive to the marker · stop inside the zone';
+      if(task.kind==='evacuate')instruction='Move at least 32 m away from the incident';
+      label(taskHint,instruction+' · '+Math.ceil(mission.remaining)+'s');
+      taskMeter.hidden=!['hold','code','timing'].includes(task.kind);
+      const progress=task.kind==='timing'?(plan.phase%2.2)/2.2:taskProgress(plan);
+      taskMeterFill.style.width=(progress*100)+'%';
+      taskMeter.classList.toggle('ready',task.kind==='timing'&&inTimingWindow(plan));
+      advice='';
+    }
     if(spray>0 && !joker) advice='Extinguishing · '+Math.min(100,Math.round(25*spray))+'%';
     if(wanted){
       if(caught>0)advice='Detention in '+Math.ceil(detentionTime-caught)+'s';
@@ -850,9 +976,9 @@ export function createCrimeSystem(world) {
   }
   function update(dt,pos,selected,deployed) {
     panel.hidden=!deployed;
-    if(!deployed) {marker.hidden=true;dispatch.mute();return;}
+    if(!deployed) {marker.hidden=true;taskPanel.hidden=true;loot.visible=false;dispatch.mute();return;}
     if(role!==selected) reset(selected);
-    if(failed){panel.hidden=marker.hidden=true;return;}
+    if(failed){panel.hidden=marker.hidden=taskPanel.hidden=true;return;}
     player.copy(pos);
     if(!wanted && pos.y<12) lastSeen.copy(pos);
     time+=dt;
@@ -869,7 +995,7 @@ export function createCrimeSystem(world) {
     }
     for(const car of dispatch.cops) if(car.disabled>0) car.disabled=Math.max(0,car.disabled-dt);
     cooldown-=dt; swing-=dt; notice-=dt; blind-=dt; flash-=dt; fumes-=dt;
-    if(!mission && (joker || !blaze.visible) && (next-=dt)<=0) start();
+    if(!mission && (joker ? !wanted : !blaze.visible) && (next-=dt)<=0) start();
     if(bar.visible) {
       if(swing<=0 || !joker) bar.visible=false;
       else {
@@ -884,6 +1010,9 @@ export function createCrimeSystem(world) {
     dispatch.update(dt,lastSeen,driving.car,wanted>0,!joker&&mission?mission.pos:null,
       blaze.visible?blaze.position:null,wanted,blind>0);
     updateActors(dt);
+    updateMissionTask(dt);
+    loot.visible=Boolean(mission?.plan.carrying&&!driving.car);
+    if(loot.visible){loot.position.copy(world.hand());loot.rotation.y=world.heading();}
     if(failed)return;
     const criminalAirThreat=!joker && mission && player.distanceTo(mission.pos)<150;
     helis.update(dt,player,{active:true,joker,threat:joker?wanted:criminalAirThreat?1:0,
@@ -918,20 +1047,12 @@ export function createCrimeSystem(world) {
       blaze.children.forEach((p,i)=>p.scale.y=1.8+Math.sin(time*9+i)*0.65);
       if(spray>4 || (joker&&fireTime>45)) {
         blaze.visible=false;
-        if(!joker && mission) {
-          if(helping) complete();
-          else {
-            say('Fire contained by Engine 14');
-            mission=null;
-            beacon.visible=false;
-            next=1.5;
-          }
-        }
+        if(!joker && mission?.fire)say('Fire contained · finish the rescue and safety checks');
       }
     }
     display();
   }
-  return {update,attack,reset,reportAccident(pos,other,source){
+  return {update,attack,reset,interact,codeInput,reportAccident(pos,other,source){
       dispatch.reportAccident(pos,other,source);
       if(other?.onFire || source?.onFire)say("Vehicle fire reported · fire and recovery units responding");
       else if(other)say("Accident reported · police, EMS and recovery responding");
@@ -953,14 +1074,14 @@ export function createCrimeSystem(world) {
       else say('Refill at an AUTO marker · '+Math.round(Math.min(...gear.depots.map(p=>p.distanceTo(player))))+' m');
     }, get failed(){return failed;}, toggle:()=>dispatch.toggle(driving.car),
     shock(){if(role&&!failed&&wounds<3)impact(player,7);}, smoke(){if(role&&!failed)blind=3;},
-    get movementFactor(){return Math.max(0.44,1-0.14*wounds);},
+    get movementFactor(){return Math.max(0.44,1-0.14*wounds)*(mission?.plan.carrying&&!driving.car?0.86:1);},
     get wounds(){return wounds;},
     get healthKits(){return recovery.kits;},
     get hospitalEntrance(){return recovery.entrance;},
     get actorPositions(){return [...actors,hostage].filter(a=>a.root.visible&&!a.down).map(a=>a.root.position);},
     get objectiveSolid(){
       if(!mission?.prop || !target.visible)return null;
-      const p=mission.pos,b=new THREE.Box3(new THREE.Vector3(p.x-0.65,p.y,p.z-0.55),new THREE.Vector3(p.x+0.65,p.y+1.2,p.z+0.55));
+      const p=target.position,b=new THREE.Box3(new THREE.Vector3(p.x-0.65,p.y,p.z-0.55),new THREE.Vector3(p.x+0.65,p.y+1.2,p.z+0.55));
       b.noGrapple=true;return b;
     },
     get airUnits(){return airPatrol.units.concat(helis.units);},
@@ -972,5 +1093,5 @@ export function createCrimeSystem(world) {
       return joker&&wanted?radius*(hiddenNow?1-0.45*Math.min(1,escape/Math.max(escapeDuration,1)):1):0;
     },
     get action(){return Math.max(0,swing/0.34);},
-    get objective(){return mission?.pos || (blaze.visible?blaze.position:null);}};
+    get objective(){return currentTask(mission?.plan)?.point || (blaze.visible?blaze.position:null);}};
 }

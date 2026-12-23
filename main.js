@@ -5,12 +5,12 @@ import {equipment} from './equipment.js?v=38';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=38';
-import {createCrimeSystem} from './crimeSystem.js?v=41';
+import {createCrimeSystem} from './crimeSystem.js?v=42';
 import { createDriving } from './driving.js?v=41';
 import { createMinimap } from './minimap.js?v=41';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
-import { buildGothamCity, landmarks } from './city.js?v=41';
+import { buildGothamCity, landmarks } from './city.js?v=42';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=streets-26';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=28';
@@ -32,7 +32,7 @@ renderer.shadowMap.autoUpdate = false;
 document.body.appendChild(renderer.domElement);
 
 const {
-  fleet, batmobile, jokermobile, ranRed, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, preserveCar, terminalX, terminalY, colliders, roofPerches, cars,
+  fleet, batmobile, jokermobile, ranRed, sabotageSignals, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, preserveCar, terminalX, terminalY, colliders, roofPerches, cars,
   updateTraffic, updatePedestrians, civilians,hitCivilian,resetCivilians,updateHarbor, updateLighting,boatBounds, islandHalf,
   mainlandEdge, mainlandOuter, waterLevel, spawnY
 } = buildGothamCity(scene);
@@ -60,9 +60,10 @@ function speedLimit(pos) {
   const radius=Math.max(Math.abs(pos.x),Math.abs(pos.z));
   return radius>islandHalf && radius<mainlandEdge ? 80 : 50;
 }
-const crime=createCrimeSystem({scene,camera,nearby,driving,fleet,cars,ranRed,speedLimit,gear,hit:()=>impactShake=0.45,
+const crime=createCrimeSystem({scene,camera,nearby,driving,fleet,cars,ranRed,sabotageSignals,speedLimit,gear,hit:()=>impactShake=0.45,
   bridgeRoutes,blockSpacing,outerGridRadius,inland,coast,stations:landmarks,civilians,hitCivilian,airPatrol,waterLevel,islandHalf,preserveCar,
-  protectedTraversal:()=>grappleActive || zipline.riding || (!grounded && !driving.car && playerVel.y<-5),heading:()=>facing,
+  protectedTraversal:()=>grappleActive || zipline.riding || (!grounded && !driving.car && playerVel.y<-5),
+  interacting:()=>keys.has('KeyX'),canInteract:()=>grounded&&!driving.car&&!grappleActive&&!zipline.riding,heading:()=>facing,
   hand:handPosition});
 function handPosition(){
     if(selectedCharacter==='joker' && jokerRig) return jokerRig.bones.rightHand.getWorldPosition(jokerRig.muzzle);
@@ -668,6 +669,8 @@ window.addEventListener('keydown', (e) => {
     if (e.code === 'Space') { zipline.stop(); playerVel.y = 2; }
     return;
   }
+  if(e.code==='KeyX' && !e.repeat){crime.interact();return;}
+  if(['Digit7','Digit8','Digit9'].includes(e.code) && !e.repeat){crime.codeInput(Number(e.code.slice(-1)));return;}
   if(e.code==='KeyJ' && !e.repeat)gear.cycle(selectedCharacter==='joker');
   if(e.code==='KeyY' && !e.repeat)crime.reload();
   const ziplineKey=['Digit1','Digit2','Digit3','Digit4'].indexOf(e.code);
@@ -1278,7 +1281,7 @@ function updateSimulation(dt) {
   }
   let hints = driving.car ? drivingControls : walkingControls;
   if(driving.car?.owner==='batman')hints+=driving.flying?' · Z Rise · X Descend · T Land on road':' · T Flight';
-  if(!driving.car)hints+=' · J Weapon'+(selectedCharacter==='joker'?' · Y Refill · G Steal':'');
+  if(!driving.car)hints+=' · X Interact · J Weapon'+(selectedCharacter==='joker'?' · Y Refill · G Steal':'');
   if (driving.car?.emergency) hints+=' · H Siren '+(driving.car.siren?'ON':'OFF');
   if (controlHints.textContent !== hints) controlHints.textContent = hints;
 }
