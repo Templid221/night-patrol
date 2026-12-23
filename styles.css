@@ -603,3 +603,6 @@ canvas {
 #missionProgress {height:5px;background:#344252;border-radius:2px;overflow:hidden;margin-top:6px;}
 #missionProgress span {display:block;height:100%;background:#eac16c;border-radius:2px;}
 #missionProgress.ready span {background:#65f2a0;}
+
+#threatRating {margin:5px 0 2px;font:800 14px 'Barlow Condensed',sans-serif;letter-spacing:.07em;color:#ffbd69;}
+#threatRating.joker-heat {color:#ff79b9;}

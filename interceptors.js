@@ -1,14 +1,13 @@
 import {createImpactEffects} from './aircraftEffects.js';
 import {normalized} from './fleetModels.js?v=41';
 
-// Five aircraft, each assigned to a district. Only the nearest district's
-// pilot may engage. The rest continue their normal patrols.
+// Two aircraft per district. A bounded response group takes turns firing.
 const patrolCenters=[
   [0,0], [1450,0], [0,1450], [-1450,0], [0,-1450]
 ];
-const ATTACK_RANGE=100;
-const FIRE_INTERVAL=12;
-const WARNING_TIME=2.3;
+const ATTACK_RANGE=115;
+const WARNING_TIME=2;
+const avenue=value=>Math.round((value-29)/58)*58+29;
 
 export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
   const units=[],target=new THREE.Vector3(),next=new THREE.Vector3(),aim=new THREE.Vector3();
@@ -31,7 +30,15 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
     const signGeo=new THREE.PlaneGeometry(2.2,0.85);
     const beaconGeo=new THREE.BoxGeometry(0.3,0.16,0.3);
     const warningMat=new THREE.MeshBasicMaterial({color:0xffa34b});
-    for(let i=0;i<patrolCenters.length;i++){
+    const beamGeo=new THREE.ConeGeometry(8,80,16,1,true);
+    const policeBeam=new THREE.MeshBasicMaterial({color:0x81c7ff,transparent:true,opacity:.055,
+      depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending});
+    const jokerBeam=policeBeam.clone();jokerBeam.color.setHex(0xff6eb9);
+    const navGeo=new THREE.SphereGeometry(.22,7,5);
+    const blueNav=new THREE.MeshBasicMaterial({color:0x5faaff});
+    const pinkNav=new THREE.MeshBasicMaterial({color:0xff49af});
+    const redNav=new THREE.MeshBasicMaterial({color:0xff454e});
+    for(let i=0;i<patrolCenters.length*2;i++){
       const mesh=prototype.clone(),rotor=mesh.getObjectByName('rotor');
       const hub=new THREE.Group();mesh.add(hub);
       mesh.updateMatrixWorld(true);
@@ -55,16 +62,21 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
         signs.add(sign);
       }
       mesh.add(signs);
+      const beam=new THREE.Mesh(beamGeo,policeBeam);beam.visible=false;beam.position.y=-40;mesh.add(beam);
+      const nav=[new THREE.Mesh(navGeo,blueNav),new THREE.Mesh(navGeo,redNav)];
+      nav[0].position.set(1.35,1.1,0);nav[1].position.set(-1.35,1.1,0);mesh.add(...nav);
       const light=new THREE.Mesh(beaconGeo,warningMat);
       light.position.set(0,3.1,0);mesh.add(light);light.visible=false;
-      const [x,z]=patrolCenters[i];
-      mesh.position.set(x+170,410,z);scene.add(mesh);
-      units.push({mesh,hub,materials,signs,light,x,z,phase:i*1.7,warning:0,themed:null,
+      const [x,z]=patrolCenters[Math.floor(i/2)],slot=i%2;
+      mesh.position.set(avenue(x)+116,125+slot*25,avenue(z)+slot*116);scene.add(mesh);
+      units.push({mesh,hub,materials,signs,light,beam,nav,policeBeam,jokerBeam,blueNav,pinkNav,x,z,slot,id:i,phase:i*1.7,warning:0,themed:null,
+        engaged:false,shotAt:0,
         health:4,state:'patrol',velocity:new THREE.Vector3(),trailTime:0,recoverAt:0});
     }
   }).catch(console.error);
 
-  let elapsed=0,fireAt=0,engaged=null;
+  let elapsed=0,fireAt=0,selectionAt=0,lastThreat=0;
+  const response=new Set();
   function blocked(p){
     return nearby(p,8).some(b=>!b.bridgeDeck && b.max.y>p.y-1 && b.min.y<p.y+5 &&
       p.x>b.min.x-6 && p.x<b.max.x+6 && p.z>b.min.z-6 && p.z<b.max.z+6);
@@ -91,7 +103,7 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
     effects.hit(position);
     unit.health=Math.max(0,unit.health-amount);
     if(unit.health===0){
-      unit.state='falling';unit.warning=0;unit.light.visible=false;
+      unit.state='falling';unit.warning=0;unit.light.visible=false;unit.beam.visible=false;
       unit.velocity.multiplyScalar(.65);unit.velocity.y=Math.min(-5,unit.velocity.y);
       effects.trail(unit.mesh.position);
     }
@@ -99,8 +111,8 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
   }
   function restore(u){
     u.state='patrol';u.health=4;u.warning=0;u.trailTime=0;u.velocity.set(0,0,0);
-    u.mesh.position.set(u.x+170,410,u.z);u.mesh.rotation.set(0,0,0);u.mesh.visible=true;
-    u.light.visible=false;
+    u.mesh.position.set(avenue(u.x)+116,125+u.slot*25,avenue(u.z)+u.slot*116);u.mesh.rotation.set(0,0,0);u.mesh.visible=true;u.engaged=false;u.shotAt=elapsed+2;
+    u.light.visible=false;u.beam.visible=false;
   }
   function crash(u,position,surface,wet){
     u.state='wreck';u.recoverAt=elapsed+65;u.wreckUntil=elapsed+13;u.wet=wet;
@@ -145,57 +157,95 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
     }
     if((u.trailTime+=dt)>.055){u.trailTime=0;effects.trail(p);}
   }
-  function update(dt,player,{active=false,joker=true,threat=0,protected:protectedPlayer=false,trackPosition=player}={},clear,shoot,warn){
-    elapsed+=dt;
-    let local=null,distance=Infinity;
-    for(const unit of units){
-      const d=(trackPosition.x-unit.x)**2+(trackPosition.z-unit.z)**2;
-      if(d<distance){distance=d;local=unit;}
-      if(unit.themed!==!joker){
-        unit.themed=!joker;unit.color=joker?policeColor:pink;
-        for(const part of unit.materials)part.mesh.material=joker?part.original:part.themed;
-        unit.signs.visible=!joker;
+  function safeArrival(u,track,ordinal){
+    // Reinforcements enter along open avenues close enough to be seen from
+    // the ground. Pick a clear intersection before lowering an aircraft.
+    const x=avenue(track.x),z=avenue(track.z),alongX=Math.abs(track.z-z)<Math.abs(track.x-x);
+    const range=116+58*Math.floor(ordinal/2),side=ordinal%2?1:-1;
+    const choices=alongX?[[x+range*side,z],[x,z+range*side]]:[[x,z+range*side],[x+range*side,z]];
+    for(const [px,pz] of choices){
+      next.set(px,Math.min(452,Math.max(68,track.y+59+ordinal*8)),pz);
+      for(let attempt=0;attempt<16;attempt++){
+        if(!blocked(next)){u.mesh.position.copy(next);return;}
+        next.y+=8;if(next.y>465)break;
       }
     }
-    if(local!==engaged){if(engaged)engaged.warning=0;engaged=local;}
+    u.mesh.position.set(x,Math.min(465,Math.max(110,track.y+92)),z);
+  }
+  function patrolTarget(u){
+    const x=avenue(u.x)+u.slot*58,z=avenue(u.z),r=116;
+    const t=(u.phase*55+elapsed*23)%(8*r),side=Math.floor(t/(2*r)),d=t%(2*r)-r;
+    target.set(x+[d,r,-d,-r][side],125+u.slot*25,z+[-r,d,r,-d][side]);
+  }
+  function update(dt,player,{active=false,joker=true,threat=0,protected:protectedPlayer=false,trackPosition=player}={},clear,shoot,warn){
+    elapsed+=dt;
+    const level=active?threat:0;
+    if(elapsed>=selectionAt || level!==lastThreat){
+      selectionAt=elapsed+2;lastThreat=level;
+      response.clear();
+      if(level){
+        const available=units.filter(u=>u.state==='patrol');
+        available.sort((a,b)=>a.mesh.position.distanceToSquared(trackPosition)-b.mesh.position.distanceToSquared(trackPosition));
+        const count=Math.min(4,level>=4?4:level>=2?3:2);
+        for(const unit of available.slice(0,count))response.add(unit);
+      }
+    }
+    let ordinal=0;
     for(const u of units){
+      if(u.themed!==!joker){
+        u.themed=!joker;u.color=joker?policeColor:pink;
+        for(const part of u.materials)part.mesh.material=joker?part.original:part.themed;
+        u.signs.visible=!joker;u.beam.material=joker?u.policeBeam:u.jokerBeam;u.nav[0].material=joker?u.blueNav:u.pinkNav;
+      }
       const {mesh,hub}=u,p=mesh.position;
-      if(u.state!=='patrol'){updateCrash(u,dt);continue;}
-      const engaging=active && threat>0 && u===local;
+      if(u.state!=='patrol'){u.engaged=false;u.beam.visible=false;updateCrash(u,dt);continue;}
+      const engaging=level>0 && response.has(u);
+      const slot=engaging?ordinal++:0;
+      if(engaging && !u.engaged){
+        if(p.distanceToSquared(trackPosition)>215**2)safeArrival(u,trackPosition,slot);
+        u.shotAt=elapsed+2.5;u.warning=0;
+      }
+      u.engaged=engaging;
+      u.beam.visible=engaging;
+      if(engaging){
+        const length=THREE.MathUtils.clamp(p.y-trackPosition.y,18,115);
+        u.beam.position.y=-length/2;u.beam.scale.set(1,length/80,1);
+      }
+      u.nav[0].visible=Math.floor(elapsed*4+u.id)%2===0;u.nav[1].visible=!u.nav[0].visible;
       mesh.visible=true;hub.rotation.y=(hub.rotation.y+dt*33)%(2*Math.PI);
       if(engaging){
-        const x=Math.round((trackPosition.x-29)/58)*58+29;
-        const z=Math.round((trackPosition.z-29)/58)*58+29;
-        // Keep above either open avenue. A roof or a closed alley gives cover.
-        target.set(Math.abs(x-trackPosition.x)<Math.abs(z-trackPosition.z)?x:trackPosition.x,
-          Math.min(460,trackPosition.y+58),Math.abs(x-trackPosition.x)<Math.abs(z-trackPosition.z)?trackPosition.z:z);
-      }else{
-        const angle=u.phase+elapsed*0.075;
-        target.set(u.x+Math.cos(angle)*230,410+10*Math.sin(angle*2),u.z+Math.sin(angle)*230);
-      }
+        const x=avenue(trackPosition.x),z=avenue(trackPosition.z);
+        const side=slot%2?1:-1,offset=(30+Math.floor(slot/2)*25)*side;
+        const alongX=Math.abs(z-trackPosition.z)<Math.abs(x-trackPosition.x);
+        target.set(alongX?trackPosition.x+offset:x,
+          Math.min(460,Math.max(55,trackPosition.y+50+slot*8)),alongX?z:trackPosition.z+offset);
+      }else patrolTarget(u);
       mesh.rotation.y=Math.atan2(target.x-p.x,target.z-p.z);
-      next.copy(target).sub(p).clampLength(0,dt*(engaging?34:25)).add(p);
+      next.copy(target).sub(p).clampLength(0,dt*(engaging?50:25)).add(p);
       u.velocity.set(0,0,0);
       if(!blocked(next)){
         if(dt>0)u.velocity.subVectors(next,p).divideScalar(dt);
         p.copy(next);
-      }else if(p.y<463){next.copy(p);next.y+=dt*24;if(!blocked(next))p.copy(next);}
+      }else if(p.y<463){next.copy(p);next.y+=dt*33;if(!blocked(next))p.copy(next);}
       if(u.health<=2 && (u.trailTime+=dt)>.18){u.trailTime=0;effects.trail(p);}
       aim.copy(player);aim.y+=1.15;
       const inRange=engaging && !protectedPlayer && p.distanceToSquared(aim)<=ATTACK_RANGE**2 &&
-        elapsed>=fireAt && clear(p,aim);
+        elapsed>=fireAt && elapsed>=u.shotAt && clear(p,aim);
       if(!inRange){u.warning=0;u.light.visible=false;continue;}
       if(u.warning===0)warn?.(joker?'GCPD helicopter aiming · take cover':'Joker helicopter aiming · take cover');
       u.warning+=dt;u.light.visible=Math.floor(elapsed*6)%2===0;
       if(u.warning>=WARNING_TIME){
-        fireAt=elapsed+FIRE_INTERVAL;u.warning=0;u.light.visible=false;
+        // More visible aircraft, but shared fire spacing prevents stacked
+        // hits. Individual pilots must also reload between attacks.
+        fireAt=elapsed+(level>=4?6.5:8.5);u.shotAt=elapsed+13;
+        u.warning=0;u.light.visible=false;
         shoot(p,aim,joker?'Police helicopter hit':'Joker helicopter hit');
       }
     }
     effects.update(dt);
   }
   return {units,update,damage,isTarget,targetAt,nearbyTarget,reset(){
-    fireAt=elapsed+5;engaged=null;effects.reset();
+    fireAt=elapsed+5;selectionAt=0;lastThreat=0;response.clear();effects.reset();
     for(const u of units)restore(u);
   }};
 }

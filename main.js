@@ -5,9 +5,9 @@ import {equipment} from './equipment.js?v=38';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=38';
-import {createCrimeSystem} from './crimeSystem.js?v=42';
+import {createCrimeSystem} from './crimeSystem.js?v=43';
 import { createDriving } from './driving.js?v=41';
-import { createMinimap } from './minimap.js?v=41';
+import { createMinimap } from './minimap.js?v=43';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
 import { buildGothamCity, landmarks } from './city.js?v=42';
@@ -550,7 +550,7 @@ function showFailure(failure){
     driving.reset();syncCharacterVisibility();
   }
   gameOver.classList.toggle('lost',!won);
-  document.getElementById('failureTitle').textContent=won?'You Win':'You failed/defeated — Retry Heist';
+  document.getElementById('failureTitle').textContent=won?'You Win':failure.role==='joker'?'You failed':'Patrol failed';
   document.getElementById('failureReason').textContent=failure.reason;
   document.getElementById('failureProgress').textContent='ROUND '+failure.round+' · '+failure.progress+'/'+failure.quota+' OBJECTIVES COMPLETED';
   retryRun.textContent=won?'PLAY AGAIN':'RETRY HEIST';

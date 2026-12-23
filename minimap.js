@@ -246,10 +246,10 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
       ctx.save();
       ctx.beginPath();
       ctx.arc(x,y,searchRadius*factor,0,Math.PI*2);
-      ctx.fillStyle=crime.hidden?'rgba(76,218,165,0.10)':'rgba(239,50,63,0.12)';
+      ctx.fillStyle=crime.hidden?'rgba(76,218,165,0.10)':crime.joker?'rgba(239,50,63,0.12)':'rgba(255,65,157,0.13)';
       ctx.fill();
       ctx.setLineDash([9,6]);
-      ctx.strokeStyle=crime.hidden?'#57d8ae':'#ff5868';
+      ctx.strokeStyle=crime.hidden?'#57d8ae':crime.joker?'#ff5868':'#ff65b2';
       ctx.lineWidth=3;
       ctx.stroke();
       ctx.restore();
