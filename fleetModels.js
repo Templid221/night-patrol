@@ -14,7 +14,7 @@ export function normalized(source,yaw,length,width=Infinity){
   return root;
 }
 
-// The four standalone exports bake the tyres into the chassis. Separate
+// The standalone exports bake the tyres into the chassis. Separate
 // triangles around each axle in vehicle coordinates, sharing vertex buffers.
 function axles(root,locations){
   const L=size(root).x,half=size(root).z/2;
@@ -56,7 +56,8 @@ const definitions={
   armor:[-Math.PI/2,5.8,2.92,[[0.24,0.082],[-0.33,0.082]]],
   haha:[Math.PI,5.85,2.97,[[0.297,0.058],[-0.18,0.058]]],
   mini:[Math.PI/2,4.44,2.08,[[0.30,0.085],[-0.34,0.085]]],
-  e55:[Math.PI/2,4.72,2.05,[[0.31,0.071],[-0.27,0.071]]]
+  e55:[Math.PI/2,4.72,2.05,[[0.31,0.071],[-0.27,0.071]]],
+  diablo:[Math.PI/2,4.47,2.10,[[0.292,0.0693],[-0.306,0.0735]]]
 };
 const cache=new Map();
 function standalone(key){
@@ -86,7 +87,7 @@ export function personalCars(scene,batmobile){
   return joker;
 }
 
-const names=['Cubara','Liga','Sedan','Terra','Post Van','Road Service','City Bus','Garbage Truck','Mini JCW F56','Mercedes-Benz W211 E55'];
+const names=['Cubara','Liga','Sedan','Terra','Post Van','Road Service','City Bus','Garbage Truck','Mini JCW F56','Mercedes-Benz W211 E55','Lamborghini Diablo SV'];
 const bodies=['BodyCubara','BodyLiga','SedanBody','Terra','BodyPost_Van_Low','BodyRdServTruck','BodyCityBus','BodyGarbageTruck'];
 async function trafficPack(){
   const src=await load('traffic_ai_vehicles_lowpoly.glb');
@@ -114,7 +115,7 @@ async function trafficPack(){
 export function fleetViews(scene){
   const templates=[],pools=names.map(()=>[]),used=new Uint8Array(names.length);
   trafficPack().then(models=>models.forEach((model,i)=>templates[i]=model)).catch(console.error);
-  for(const [i,key] of [[8,'mini'],[9,'e55']])standalone(key).then(m=>templates[i]=m).catch(console.error);
+  for(const [i,key] of [[8,'mini'],[9,'e55'],[10,'diablo']])standalone(key).then(m=>templates[i]=m).catch(console.error);
   let serial=0;
   return {
     replace(car){

@@ -7,7 +7,7 @@ import { createDriving } from './driving.js?v=fleet32';
 import { createMinimap } from './minimap.js?v=fleet32';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
-import { buildGothamCity, landmarks } from './city.js?v=fleet32';
+import { buildGothamCity, landmarks } from './city.js?v=fleet33';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=streets-26';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=28';
