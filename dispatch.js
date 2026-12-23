@@ -1,4 +1,4 @@
-import {createVehicleRescue} from './vehicleRescue.js';
+import {createVehicleRescue} from './vehicleRescue.js?v=44';
 import {createAccidentScene} from './accidentScene.js';
 import {ambulanceModel,spin} from './fleetModels.js?v=41';
 import {audioOutput,unlockAudio} from './gameAudio.js';
@@ -130,17 +130,42 @@ export function createDispatch(world) {
   const hospital=new THREE.Vector3(hospitalSite.x,.42,hospitalSite.z+14);
   const hospitalRoad=new THREE.Vector3(hospitalSite.x,0,hospitalSite.z+29);
   const rescue=createVehicleRescue(world,{drive,nearest,reserveUnit,engine,
-    canTow:car=>!accident||accident.other!==car||accident.phase==='transport'||accident.phase==='unload'});
+    canTow:car=>!calls.some(call=>call.other===car)&&(!accident||accident.other!==car||accident.phase==='transport'||accident.phase==='unload')});
   function reportAccident(pos,other,source){
     for(const car of [other,source]){
       if(!car||car.damage<(car===other?25:48))continue;
-      if(car===other)world.preserveCar(car);
+      if(car===other&&!car.isAircraftWreck)world.preserveCar(car);
       rescue.report(car);
     }
     if(!other)return;
     if(accident && accident.pos.distanceToSquared(pos)<20**2)return;
     if(calls.some(c=>c.pos.distanceToSquared(pos)<20**2))return;
-    if(calls.length<3)calls.push({pos:pos.clone(),other,age:0,onScene:0,phase:"respond",unloadTime:0});
+    if(other.isAircraftWreck || calls.length<6)calls.push({pos:pos.clone(),other,age:0,onScene:0,phase:"respond",unloadTime:0});
+  }
+  function reportAircraftCrash(position,wet,aircraft,surface){
+    // Ground wrecks are physically loaded onto the recovery vehicle. A
+    // rooftop, wall or water impact instead has a street-side rescue point.
+    const node=nearest(position);
+    const nearRoad=Math.min(Math.abs(position.x-node.x),Math.abs(position.z-node.z))<13;
+    const accessible=!wet&&Number.isFinite(surface)&&surface<13&&nearRoad&&aircraft.mesh.visible;
+    const access=accessible?position.clone():new THREE.Vector3(node.x,0,node.z);
+    const wreckMesh=accessible?aircraft.mesh:new THREE.Object3D();
+    if(!accessible){wreckMesh.position.copy(access);wreckMesh.visible=false;}
+    const wreck={mesh:wreckMesh,model:'Helicopter wreck',halfW:4.2,halfD:3.4,height:2.8,
+      damage:100,damageZones:null,onFire:!wet,fireIntensity:wet?0:1,
+      needsFireResponse:true,isAircraftWreck:true,wreckAccessible:accessible,
+      emergency:'wreck',lights:[],serviceOnly:true,accidentHold:300,
+      clearWreck(){
+        aircraft.clearWreck?.();
+        const index=fleet.indexOf(wreck);
+        if(index>=0)fleet.splice(index,1);
+      }};
+    if(!rescue.report(wreck))return false;
+    if(accessible)fleet.push(wreck);
+    reportAccident(access,wreck,null);
+    // This report already reserved recovery. The rescue team and dispatch
+    // now share a single persistent crash record.
+    return true;
   }
   function startAccident(){
     if(accident || !ambulance.ready || ambulance.claimed || !calls.length)return;
@@ -368,7 +393,7 @@ export function createDispatch(world) {
       if(unit.district){unit.routeIndex=1;unit.goal=nearest(unit.home);}
     }
   }
-  return {update,toggle,reset,cops,ambulance,rescue,reportAccident,get accident(){return accident;},get engine(){return engine;},mute(){
+  return {update,toggle,reset,cops,ambulance,rescue,reportAccident,reportAircraftCrash,get accident(){return accident;},get engine(){return engine;},mute(){
     if(gain) {
       gain.gain.cancelScheduledValues(audio.currentTime);
       gain.gain.value=0;

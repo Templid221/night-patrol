@@ -102,7 +102,18 @@ export function createMissionPlan(mission,definition,nearby){
         timing('Set the second barrier',20,'barrier'),safe('Leave the bridge approach',46)];break;
     default:steps=[fight(),hold('Secure the scene',0,2,'evidence')];
   }
+  // Every mission must contain a genuine keyboard challenge. For missions
+  // without a vault code, insert a solvable circuit before the handoff.
+  if(!steps.some(task=>task.kind==='code')){
+    let index=steps.findIndex(task=>task.carry||task.rescue||task.kind==='evacuate'||task.kind==='deliver'||task.kind==='driveDrop');
+    if(index<0)index=Math.max(1,steps.length-1);
+    const next=steps[index];
+    steps.splice(index,0,{kind:'puzzle',title:'Match the security circuit',point:next.point.clone(),
+      prop:'grid',guardSafe:Boolean(next.guardSafe),stealth:Boolean(next.stealth)});
+  }
+  const circuitGoal=makeCircuitGoal();
   return {steps,index:0,progress:0,phase:0,input:0,successes:0,code:codeSequence(),hint:0,carrying:false,
+    puzzleSolved:false,circuit:0,circuitGoal,circuitHint:null,
     rescued:false,penalty:0,activated:false};
 }
 
@@ -112,9 +123,32 @@ export const taskProgress=plan=>{
   if(task.kind==='hold')return Math.min(1,plan.progress/task.seconds);
   if(task.kind==='code')return plan.input/plan.code.length;
   if(task.kind==='timing')return plan.successes/task.cycles;
+  if(task.kind==='puzzle')return 1-[0,1,2,3].filter(i=>((plan.circuit^plan.circuitGoal)&(1<<i))!==0).length/4;
   return 0;
 };
 export function nextTask(plan){
-  plan.index++;plan.progress=plan.phase=plan.input=plan.successes=0;plan.hint=2.7;
+  plan.index++;plan.progress=plan.phase=plan.input=plan.successes=0;plan.hint=2.7;plan.circuitHint=null;
 }
 export function inTimingWindow(plan){const p=plan.phase%2.2;return p>=.82 && p<=1.42;}
+
+// Four lamps. A switch toggles itself and its immediate neighbors. The
+// matrix is invertible; a goal constructed from two or three distinct
+// switches always has a valid, nontrivial solution.
+export const CIRCUIT_KEYS=[7,8,9,0];
+export function toggleCircuit(mask,index){
+  const flip=(1<<index)|(1<<((index+1)%4))|(1<<((index+3)%4));
+  return mask^flip;
+}
+function makeCircuitGoal(){
+  const order=[0,1,2,3];
+  for(let i=3;i>0;i--){const j=Math.floor(Math.random()*(i+1));[order[i],order[j]]=[order[j],order[i]];}
+  return order.slice(0,Math.random()<.5?2:3).reduce(toggleCircuit,0);
+}
+export function circuitHint(plan){
+  for(let mask=1;mask<16;mask++){
+    let value=plan.circuit;
+    for(let i=0;i<4;i++)if(mask&(1<<i))value=toggleCircuit(value,i);
+    if(value===plan.circuitGoal)return CIRCUIT_KEYS.find((_,i)=>mask&(1<<i));
+  }
+  return null;
+}

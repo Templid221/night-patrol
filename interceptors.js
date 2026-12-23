@@ -111,7 +111,7 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
   }
   function restore(u){
     u.state='patrol';u.health=4;u.warning=0;u.trailTime=0;u.velocity.set(0,0,0);
-    u.mesh.position.set(avenue(u.x)+116,125+u.slot*25,avenue(u.z)+u.slot*116);u.mesh.rotation.set(0,0,0);u.mesh.visible=true;u.engaged=false;u.shotAt=elapsed+2;
+    u.mesh.position.set(avenue(u.x)+116,125+u.slot*25,avenue(u.z)+u.slot*116);u.mesh.rotation.set(0,0,0);u.mesh.visible=true;u.engaged=false;u.recoveryActive=false;u.shotAt=elapsed+2;
     u.light.visible=false;u.beam.visible=false;
   }
   function crash(u,position,surface,wet){
@@ -121,11 +121,19 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
     if(Number.isFinite(surface))u.mesh.position.y=surface+.2;
     else u.mesh.visible=false;
     u.velocity.set(0,0,0);effects.explode(u.mesh.position,wet);
-    onCrash?.(u.mesh.position,wet);
+    u.recoveryActive=Boolean(onCrash?.(u.mesh.position.clone(),wet,u,surface));
+    u.clearWreck=()=>{
+      if(u.state!=='wreck')return;
+      u.recoveryActive=false;u.mesh.visible=false;u.wreckUntil=elapsed;u.recoverAt=elapsed+65;
+    };
   }
   function updateCrash(u,dt){
     const p=u.mesh.position;
     if(u.state==='wreck'){
+      if(u.recoveryActive){
+        if(!u.wet&&u.mesh.visible&&(u.trailTime+=dt)>.3){u.trailTime=0;effects.trail(p);}
+        return;
+      }
       if(elapsed>=u.recoverAt){restore(u);return;}
       if(elapsed>=u.wreckUntil){u.mesh.visible=false;return;}
       if(!u.mesh.visible)return;

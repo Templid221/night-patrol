@@ -52,9 +52,9 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
   const queue=[];let job=null,clock=0;
   const target=new THREE.Vector3(),hoseStart=new THREE.Vector3(),carried=new THREE.Vector3();
   function report(car){
-    if(!car || (car.damage||0)<25 || car.recoveryPending)return;
-    if(queue.length>=6)return;
-    car.recoveryPending=true;queue.push(car);
+    if(!car || (car.damage||0)<25 || car.recoveryPending)return false;
+    if(queue.length>=8&&!car.isAircraftWreck)return false;
+    car.recoveryPending=true;queue.push(car);return true;
   }
   function activate(unit,p){
     const sites=unit===tender?[[116,-116],[1450,145],[-1450,-145],[145,1450],[-145,-1450]]:
@@ -72,7 +72,8 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
     if(job){
       const car=job.car;
       car.recoveryPending=false;car.towedBy=null;car.accidentHold=0;
-      if(repaired){clearDamage(car);car.roadPitch=0;car.mesh.rotation.x=car.mesh.rotation.z=0;}
+      if(car.isAircraftWreck){car.clearWreck?.();}
+      else if(repaired){clearDamage(car);car.roadPitch=0;car.mesh.rotation.x=car.mesh.rotation.z=0;}
     }
     tow.towing=null;job=null;deactivate(tender);deactivate(tow);
     firefighter.visible=spray.visible=mist.visible=false;
@@ -81,13 +82,13 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
     if(job || !queue.length)return;
     for(let i=queue.length-1;i>=0;i--)if(!queue[i].damage){queue[i].recoveryPending=false;queue.splice(i,1);}
     if(!queue.length)return;
-    const index=queue.findIndex(car=>car.onFire || (car!==driven && canTow(car) && tow.ready));
+    const index=queue.findIndex(car=>car.onFire || car.needsFireResponse || (car!==driven && canTow(car) && tow.ready));
     if(index<0)return;
     const car=queue.splice(index,1)[0];
     if(!car.damage){car.recoveryPending=false;return;}
-    if(car!==driven)world.preserveCar(car);
-    job={car,phase:car.onFire?'fire':'tow',age:0,work:0,origin:car.mesh.position.clone()};
-    activate(car.onFire?tender:tow,car.mesh.position);
+    if(car!==driven&&!car.isAircraftWreck)world.preserveCar(car);
+    job={car,phase:car.onFire||car.needsFireResponse?'fire':'tow',age:0,work:0,origin:car.mesh.position.clone()};
+    activate(job.phase==='fire'?tender:tow,car.mesh.position);
   }
   function extinguish(dt,p){
     const q=tender.mesh.position;
@@ -128,27 +129,30 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
     job.age+=dt;const car=job.car,p=car.mesh.position;
     if(!car.damage){finish();return;}
     if(job.phase==='fire'){
-      if(!car.onFire){deactivate(tender);firefighter.visible=spray.visible=mist.visible=false;queue.push(car);job=null;return;}
+      if(!car.onFire&&!car.needsFireResponse){deactivate(tender);firefighter.visible=spray.visible=mist.visible=false;queue.push(car);job=null;return;}
       if(tender.mesh.position.distanceTo(p)>15)drive(tender,p,dt,23);
       else{
-        job.work+=dt;extinguish(dt,target.copy(p).add(new THREE.Vector3(0,car.height*.5,0)));
+        job.work+=dt;if(car.onFire)extinguish(dt,target.copy(p).add(new THREE.Vector3(0,car.height*.5,0)));
         const nearbyFires=[car,...queue.filter(c=>c.onFire && c.mesh.position.distanceToSquared(p)<18**2)];
         for(const burning of nearbyFires)burning.fireIntensity=Math.max(.08,1-job.work/8);
         if(job.work>=8){
-          for(const burning of nearbyFires){burning.onFire=false;burning.fireIntensity=0;}
+          for(const burning of nearbyFires){burning.onFire=false;burning.fireIntensity=0;burning.needsFireResponse=false;}
           deactivate(tender);firefighter.visible=spray.visible=mist.visible=false;
           queue.push(car);job=null;
         }
       }
     }else if(job.phase==='wait'){
       if(car!==driven && canTow(car) && tow.ready){
-        world.preserveCar(car);activate(tow,p);job.phase='tow';job.age=0;
+        if(!car.isAircraftWreck)world.preserveCar(car);activate(tow,p);job.phase='tow';job.age=0;
       }else if(job.age>5){queue.push(car);job=null;}
     }else if(job.phase==='tow'){
       if(car===driven || !canTow(car)){deactivate(tow);job.phase='wait';job.age=0;return;}
       const before=mesh.position.clone();
       if(mesh.position.distanceTo(p)>13)drive(tow,p,dt,19);
-      else{
+      else if(car.isAircraftWreck && !car.wreckAccessible){
+        job.work+=dt;
+        if(job.work>=7)finish(true);
+      }else{
         mesh.rotation.y=Math.atan2(p.z-mesh.position.z,mesh.position.x-p.x);
         job.phase='hook';job.work=0;job.origin.copy(p);car.towedBy=tow;tow.towing=car;
       }
@@ -172,7 +176,7 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
           if(!world.cars.some(other=>other!==car && other!==tow &&
             other.mesh.position.distanceToSquared(drop)<(car.halfW+other.halfW+.4)**2))break;
         }
-        p.copy(drop);car.mesh.rotation.set(0,Math.PI,0);
+        if(!car.isAircraftWreck){p.copy(drop);car.mesh.rotation.set(0,Math.PI,0);}
         finish(true);return;
       }
       p.copy(towPosition(car));car.mesh.rotation.y=mesh.rotation.y;
@@ -181,6 +185,6 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
     }
     if(job && job.age>240){finish();}
   }
-  return {report,update,reset(){for(const car of queue){car.recoveryPending=false;car.onFire=false;car.fireIntensity=0;}if(job){job.car.onFire=false;job.car.fireIntensity=0;}queue.length=0;finish();},
+  return {report,update,reset(){for(const car of queue){car.recoveryPending=false;car.onFire=false;car.fireIntensity=0;if(car.isAircraftWreck)car.clearWreck?.();}if(job){job.car.onFire=false;job.car.fireIntensity=0;}queue.length=0;finish();},
     get job(){return job;},units:[tender,tow]};
 }

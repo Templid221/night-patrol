@@ -1,16 +1,19 @@
-import {batTypes,jokerTypes,createMissionPlan,currentTask,taskProgress,nextTask,inTimingWindow} from './missionObjectives.js';
+import {batTypes,jokerTypes,createMissionPlan,currentTask,taskProgress,nextTask,inTimingWindow,toggleCircuit,circuitHint,CIRCUIT_KEYS} from './missionObjectives.js?v=44';
 import {playAircraftCrash} from './gameAudio.js';
-import {interceptors} from './interceptors.js?v=43';
+import {interceptors} from './interceptors.js?v=44';
 import {createRecovery} from './recovery.js';
-import {createDispatch} from './dispatch.js?v=41';
+import {createDispatch} from './dispatch.js?v=44';
 
 export function createCrimeSystem(world) {
   const {scene,nearby,camera,driving,ranRed,stations,blockSpacing:step,civilians,hitCivilian,airPatrol}=world;
   const dispatch=createDispatch(world);
-  const helis=interceptors(scene,nearby,world.waterLevel,(position,water)=>{
+  const helis=interceptors(scene,nearby,world.waterLevel,(position,water,aircraft,surface)=>{
     const distance=player.distanceTo(position);
     playAircraftCrash(distance,water);
     if(distance<42)world.hit();
+    const accepted=dispatch.reportAircraftCrash(position,water,aircraft,surface);
+    if(accepted)say('Aircraft crash · police, fire and EMS dispatched');
+    return accepted;
   }),gear=world.gear;
   let speedingTime=0,arrestGrace=0,policeShotAt=0,searchDelay=0,hiddenNow=false,escapeDuration=0;
   let stolen=new WeakSet(),credits=2;
@@ -28,6 +31,9 @@ export function createCrimeSystem(world) {
   const taskHint=document.getElementById('missionInstruction');
   const taskMeter=document.getElementById('missionProgress');
   const taskMeterFill=taskMeter.firstElementChild;
+  const puzzleBoard=document.getElementById('puzzleBoard');
+  const goalLamps=[...document.querySelectorAll('#puzzleGoal i')];
+  const currentLamps=[...document.querySelectorAll('#puzzleCurrent i')];
   const recovery=createRecovery(world);
   const store='night-patrol.stats.1';
   const scores={stopped:0,arrests:0,committed:0,chaos:0,civilianDeaths:0};
@@ -337,6 +343,7 @@ export function createCrimeSystem(world) {
   function advanceTask(){
     if(!mission)return;
     const plan=mission.plan,task=currentTask(plan);
+    if(task.kind==='code'||task.kind==='puzzle')plan.puzzleSolved=true;
     if(task.carry){plan.carrying=true;if(joker)objectiveAlarm('Theft reported · get to the escape point');}
     if(task.rescue){
       plan.rescued=true;hostage.root.visible=true;hostage.root.rotation.set(0,0,0);
@@ -386,6 +393,7 @@ export function createCrimeSystem(world) {
     const plan=mission.plan,task=currentTask(plan);
     if(!nearbyTask(task))return;
     if(task.kind==='code'){plan.hint=3;return;}
+    if(task.kind==='puzzle'){say('Use 7, 8, 9 and 0 to change the lamps. Y gives a hint.');return;}
     if(task.kind==='timing'){
       if(inTimingWindow(plan)){
         plan.successes++;plan.phase=0;
@@ -401,7 +409,15 @@ export function createCrimeSystem(world) {
   function codeInput(number){
     if(!mission)return;
     const plan=mission.plan,task=currentTask(plan);
-    if(task.kind!=='code'||!nearbyTask(task))return;
+    if(!nearbyTask(task))return;
+    if(task.kind==='puzzle'){
+      if((task.guardSafe&&guardDanger())||(task.stealth&&policeDanger())){say('Use smoke or clear the guards first');return;}
+      const index=CIRCUIT_KEYS.indexOf(number);if(index<0)return;
+      plan.circuit=toggleCircuit(plan.circuit,index);plan.circuitHint=null;
+      if(plan.circuit===plan.circuitGoal)advanceTask();
+      return;
+    }
+    if(task.kind!=='code')return;
     if(plan.code[plan.input]===number){
       plan.input++;
       if(plan.input===plan.code.length)advanceTask();
@@ -412,7 +428,22 @@ export function createCrimeSystem(world) {
       say('Incorrect sequence · try again');
     }
   }
+  function assist(){
+    const plan=mission?.plan,task=currentTask(plan);
+    if(task && nearbyTask(task)){
+      if(task.kind==='puzzle'){
+        plan.circuitHint=circuitHint(plan);plan.hint=4;
+        mission.remaining=Math.max(1,mission.remaining-3);
+        say('Circuit hint · time penalty 3s');return;
+      }
+      if(task.kind==='code'){plan.hint=4;say('Security sequence reviewed');return;}
+    }
+    if(joker && atBay()){gear.refill();say('Sniper ammunition replenished');return;}
+    if(task)say('Next objective · '+task.title+' · '+Math.round(task.point.distanceTo(player))+' m');
+    else say(joker?'Evade police or refill sniper ammunition at an AUTO bay':'Follow the next dispatch waypoint');
+  }
   function complete() {
+    if(!mission?.plan.puzzleSolved || currentTask(mission.plan))return;
     if(joker) {
       pending++;
       pendingQuota++;
@@ -623,7 +654,6 @@ export function createCrimeSystem(world) {
   }
   function reset(newRole) {
     credits=2;stolen=new WeakSet();gear.reset();speedingTime=arrestGrace=policeShotAt=searchDelay=escapeDuration=0;hiddenNow=false;
-    helis.reset();
     role=newRole;missionDeck=[];loot.visible=false;
     joker=role==='joker';
     wanted=pending=pendingQuota=pendingChaos=escape=caught=sequence=next=blind=cooldown=swing=fumes=flash=notice=0;
@@ -631,7 +661,7 @@ export function createCrimeSystem(world) {
     wounds=hitGrace=violentHeat=batHeat=batEscape=batSearchDelay=0;airTracking=batHidden=false;hostage.root.visible=false;
     for(const t of tracers){t.life=0;t.line.visible=false;if(t.streak)t.streak.visible=false;}
     time=violation=fireTime=spray=0;previousCar=null;message='';
-    driver.root.visible=false;dispatch.reset();recovery.reset();
+    driver.root.visible=false;dispatch.reset();helis.reset();recovery.reset();
     mission=shot=null;
     for(const obj of [beacon,target,blaze,boomerang,canister,gas,burst,bar]) obj.visible=false;
     for(const actor of actors) {actor.root.visible=false;actor.down=0;actor.health=2;actor.stagger=0;actor.nextHit=actor.nextShot=actor.attackAt=0;actor.blocker=null;}
@@ -970,6 +1000,7 @@ export function createCrimeSystem(world) {
     let advice='';
     const plan=mission?.plan,task=currentTask(plan);
     taskPanel.hidden=!task;
+    puzzleBoard.hidden=task?.kind!=='puzzle';
     if(task){
       label(taskTitle,(plan.index+1)+' / '+plan.steps.length+' · '+task.title);
       let instruction='';
@@ -980,14 +1011,24 @@ export function createCrimeSystem(world) {
         if(task.stealth&&policeDanger())instruction='Police watching · use smoke or break sight';
         if(task.clue)instruction+=' · Memorize '+plan.code.join(' – ');
       }
-      if(task.kind==='code')instruction='Enter 7 / 8 / 9 · '+plan.input+'/3 · '+(plan.hint>0?plan.code.join(' – '):'X to review code');
+      if(task.kind==='code')instruction='Enter 7 / 8 / 9 · '+plan.input+'/3 · '+(plan.hint>0?plan.code.join(' – '):'Y to review code');
+      if(task.kind==='puzzle'){
+        for(let i=0;i<4;i++){
+          goalLamps[i].classList.toggle('lit',Boolean(plan.circuitGoal&(1<<i)));
+          currentLamps[i].classList.toggle('lit',Boolean(plan.circuit&(1<<i)));
+          currentLamps[i].classList.toggle('hinted',plan.hint>0&&plan.circuitHint===CIRCUIT_KEYS[i]);
+        }
+        instruction=nearbyTask(task)?'7 / 8 / 9 / 0 flips a lamp and its two neighbors · match the goal':'Approach the circuit terminal';
+        if(plan.hint>0&&plan.circuitHint!==null)instruction+=' · Try '+plan.circuitHint;
+        else instruction+=' · Y hint (−3s)';
+      }
       if(task.kind==='timing')instruction=(inTimingWindow(plan)?'GREEN · PRESS X NOW':'Wait for the green window')+' · '+plan.successes+'/'+task.cycles;
       if(task.kind==='escort')instruction='Stay within 18 m of the civilian · walk to the safe marker';
       if(task.kind==='deliver')instruction='Carry the objective to the marked handoff on foot';
       if(task.kind==='driveDrop')instruction='Get a vehicle · drive to the marker · stop inside the zone';
       if(task.kind==='evacuate')instruction='Move at least 32 m away from the incident';
       label(taskHint,instruction+' · '+Math.ceil(mission.remaining)+'s');
-      taskMeter.hidden=!['hold','code','timing'].includes(task.kind);
+      taskMeter.hidden=!['hold','code','timing','puzzle'].includes(task.kind);
       const progress=task.kind==='timing'?(plan.phase%2.2)/2.2:taskProgress(plan);
       taskMeterFill.style.width=(progress*100)+'%';
       taskMeter.classList.toggle('ready',task.kind==='timing'&&inTimingWindow(plan));
@@ -1100,7 +1141,7 @@ export function createCrimeSystem(world) {
     }
     display();
   }
-  return {update,attack,reset,interact,codeInput,reportAccident(pos,other,source){
+  return {update,attack,reset,interact,codeInput,assist,reportAccident(pos,other,source){
       dispatch.reportAccident(pos,other,source);
       if(other?.onFire || source?.onFire)say("Vehicle fire reported · fire and recovery units responding");
       else if(other)say("Accident reported · police, EMS and recovery responding");

@@ -5,7 +5,7 @@ import {equipment} from './equipment.js?v=38';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=38';
-import {createCrimeSystem} from './crimeSystem.js?v=43';
+import {createCrimeSystem} from './crimeSystem.js?v=44';
 import { createDriving } from './driving.js?v=41';
 import { createMinimap } from './minimap.js?v=43';
 import { indexBounds } from './spatial.js';
@@ -657,6 +657,7 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
+  if(e.code==='KeyY' && !e.repeat){crime.assist();return;}
   if (driving.car) {
     if(e.code==='KeyT' && !e.repeat)driving.toggleFlight();
     if(e.code==='KeyN' && !e.repeat)crime.buy();
@@ -670,9 +671,8 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if(e.code==='KeyX' && !e.repeat){crime.interact();return;}
-  if(['Digit7','Digit8','Digit9'].includes(e.code) && !e.repeat){crime.codeInput(Number(e.code.slice(-1)));return;}
+  if(['Digit7','Digit8','Digit9','Digit0'].includes(e.code) && !e.repeat){crime.codeInput(Number(e.code.slice(-1)));return;}
   if(e.code==='KeyJ' && !e.repeat)gear.cycle(selectedCharacter==='joker');
-  if(e.code==='KeyY' && !e.repeat)crime.reload();
   const ziplineKey=['Digit1','Digit2','Digit3','Digit4'].indexOf(e.code);
   if((e.code==='KeyR'||ziplineKey>=0) && !e.repeat && !grappleActive && !shockSlamPending){
     const ride=zipline.board(playerPos,ziplineKey>=0?ziplineKey:0);
@@ -1281,7 +1281,7 @@ function updateSimulation(dt) {
   }
   let hints = driving.car ? drivingControls : walkingControls;
   if(driving.car?.owner==='batman')hints+=driving.flying?' · Z Rise · X Descend · T Land on road':' · T Flight';
-  if(!driving.car)hints+=' · X Interact · J Weapon'+(selectedCharacter==='joker'?' · Y Refill · G Steal':'');
+  if(!driving.car)hints+=' · X Interact · Y Analyze · J Weapon'+(selectedCharacter==='joker'?' · Y Refill · G Steal':'');
   if (driving.car?.emergency) hints+=' · H Siren '+(driving.car.siren?'ON':'OFF');
   if (controlHints.textContent !== hints) controlHints.textContent = hints;
 }
@@ -1421,7 +1421,7 @@ function animate() {
     deployed,waterProximity,minimap.region(playerPos));
   // Personal and service vehicles render directly, while civilian traffic
   // uses the same appearance system through its pooled detailed views.
-  for(const car of [batmobile,jokermobile,...fleet])applyVehicleDamage(car.mesh,car);
+  for(const car of [batmobile,jokermobile,...fleet])if(!car.isAircraftWreck)applyVehicleDamage(car.mesh,car);
   let smoking=0;
   for(const car of cars){
     if(car.damage<18 || !car.damage || smoking>=8 ||
