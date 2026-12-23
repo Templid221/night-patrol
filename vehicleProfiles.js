@@ -24,14 +24,17 @@ const profiles = {
 export const vehicleProfile = model => profiles[model] || profiles.Sedan;
 
 export function drivePerformance(profile, speed, throttle, brake, boost, dt, condition=1) {
-  if (brake) return Math.sign(speed)*Math.max(0, Math.abs(speed)-11*dt);
-  if (!throttle) return Math.sign(speed)*Math.max(0, Math.abs(speed)-(0.55+0.0009*speed*speed)*dt);
-  if (speed*throttle<0) return Math.sign(speed)*Math.max(0, Math.abs(speed)-9*dt);
+  // Braking builds with road speed. Fast cars need significantly more
+  // stopping distance, while a parking-speed tap comes to a gentle stop.
+  const magnitude=Math.abs(speed);
+  if (brake) return Math.sign(speed)*Math.max(0,magnitude-Math.min(17,6.5+magnitude*.16)*dt);
+  if (!throttle) return Math.sign(speed)*Math.max(0, magnitude-(1.25+0.038*magnitude+0.0012*magnitude*magnitude)*dt);
+  if (speed*throttle<0) return Math.sign(speed)*Math.max(0, magnitude-Math.min(14,5+magnitude*.13)*dt);
 
   const maxSpeed=profile.topSpeed/3.6 * condition;
   const limit=throttle<0 ? 11 : maxSpeed;
   const ratio=Math.min(1,Math.abs(speed)/Math.max(1,limit));
-  const acceleration=27.78/profile.zeroToHundred * 1.10 * (1-0.94*ratio**2)
-    * condition*(boost?1.18:1);
+  const acceleration=27.78/profile.zeroToHundred * 1.95 * (1-0.90*ratio**2)
+    * condition*(boost?1.28:1);
   return Math.sign(throttle)*Math.min(limit,Math.abs(speed)+acceleration*dt);
 }

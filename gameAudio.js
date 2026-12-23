@@ -1,27 +1,48 @@
 import {vehicleProfile} from './vehicleProfiles.js';
 
 // A single master output controls all synthesized game audio.
-let context, master, volume=0.65, suspended=false;
+let context,master,worldGain,musicGain,musicSource,musicLoad;
+let volume=.65,musicVolume=.45,suspended=false,menuMusic=true;
 export function audioOutput(){
   if(!context){
     const AudioContext=window.AudioContext || window.webkitAudioContext;
     if(!AudioContext)return null;
     context=new AudioContext();
     master=context.createGain();
-    master.gain.value=suspended?0:volume;
-    master.connect(context.destination);
+    master.gain.value=volume;master.connect(context.destination);
+    worldGain=context.createGain();worldGain.gain.value=suspended?0:1;worldGain.connect(master);
+    musicGain=context.createGain();musicGain.gain.value=0;musicGain.connect(master);
   }
-  return {context,master};
+  return {context,master,world:worldGain};
 }
 export function unlockAudio(){
   const audio=audioOutput();
-  if(audio?.context.state==='suspended')audio.context.resume().catch(()=>{});
+  if(audio?.context.state==='suspended')audio.context.resume().then(updateMusic).catch(()=>{});
+  if(audio && !musicLoad){
+    musicLoad=fetch('assets/audio/night-patrol-menu.wav').then(r=>{
+      if(!r.ok)throw Error('Menu audio unavailable');
+      return r.arrayBuffer();
+    }).then(bytes=>context.decodeAudioData(bytes)).then(buffer=>{
+      musicSource=context.createBufferSource();
+      musicSource.buffer=buffer;musicSource.loop=true;
+      musicSource.connect(musicGain);musicSource.start();
+      updateMusic();
+    }).catch(console.warn);
+  }
 }
 function applyVolume(){
-  if(master)master.gain.setTargetAtTime(suspended?0:volume,context.currentTime,0.035);
+  if(master)master.gain.setTargetAtTime(volume,context.currentTime,0.035);
 }
 export function setVolume(value){volume=Math.max(0,Math.min(1,value));applyVolume();}
-export function pauseAudio(value){suspended=value;applyVolume();}
+export function pauseAudio(value){
+  suspended=value;
+  if(worldGain)worldGain.gain.setTargetAtTime(value?0:1,context.currentTime,.08);
+}
+function updateMusic(){
+  if(musicGain)musicGain.gain.setTargetAtTime(menuMusic?musicVolume*.55:0,context.currentTime,.35);
+}
+export function setMenuMusic(value){menuMusic=value;updateMusic();}
+export function setMusicVolume(value){musicVolume=Math.max(0,Math.min(1,value));updateMusic();}
 
 // Two harmonics and a resonant exhaust filter per voice. The fundamental is
 // the four-stroke firing frequency, so V12, V8 and diesel motors differ.
@@ -65,12 +86,14 @@ export function createEngineAudio(){
   return {
     update(dt,driving,cars,position,keys,active){
       if(!context)return;
-      if(!voices)voices=Array.from({length:3},()=>engineVoice({context,master}));
+      if(!voices)voices=Array.from({length:3},()=>engineVoice({context,master:worldGain}));
       elapsed+=dt;
       if(elapsed<0.055)return;
       const step=elapsed;elapsed=0;
       const current=active?driving.car:null;
-      voices[0].update(current,driving.speed,keys.has('KeyW')?1:0,0.15,step);
+      const drivingLoad=keys.has('KeyW')?1:0;
+      const ownVolume=current?.model==='Batmobile' ? .022 : .044;
+      voices[0].update(current,driving.speed,drivingLoad,ownVolume*(.72+.28*drivingLoad),step);
       const nearest=[];
       if(active)for(const car of cars){
         if(car===current || !car.moving || !car.mesh.visible)continue;
@@ -82,7 +105,7 @@ export function createEngineAudio(){
       for(let i=0;i<2;i++){
         const entry=nearest[i];
         voices[i+1].update(entry?.car,entry?.car.actualSpeed||0,0.3,
-          entry?0.055*(1-Math.sqrt(entry.distance)/32):0,step);
+          entry?0.014*(1-Math.sqrt(entry.distance)/32):0,step);
       }
     }
   };
@@ -103,8 +126,97 @@ export function playAircraftCrash(distance,water){
   source.buffer=impactNoise;filter.type='lowpass';
   filter.frequency.setValueAtTime(water?1000:1700,t);
   filter.frequency.exponentialRampToValueAtTime(water?310:90,t+.7);
-  gain.gain.setValueAtTime(.24*(1-distance/300),t);
+  gain.gain.setValueAtTime(.14*(1-distance/300),t);
   gain.gain.exponentialRampToValueAtTime(.001,t+.8);
-  source.connect(filter).connect(gain).connect(master);
+  source.connect(filter).connect(gain).connect(worldGain);
   source.start(t);
+}
+
+function noiseBuffer(duration){
+  const buffer=context.createBuffer(1,Math.ceil(context.sampleRate*duration),context.sampleRate);
+  const values=buffer.getChannelData(0);
+  for(let i=0;i<values.length;i++)values[i]=Math.random()*2-1;
+  return buffer;
+}
+// The city soundscape is synthesized locally from traffic wash, wind,
+// muffled crowd noise and occasional distant horns and sirens.
+export function createCityAudio(){
+  let layers,noise,elapsed=0,nextEvent=3,stepClock=0;
+  function layer(type,frequency,q=.7){
+    const source=context.createBufferSource(),filter=context.createBiquadFilter(),gain=context.createGain();
+    source.buffer=noise;source.loop=true;filter.type=type;filter.frequency.value=frequency;filter.Q.value=q;
+    gain.gain.value=0;source.connect(filter).connect(gain).connect(worldGain);
+    source.start(0,Math.random()*noise.duration);
+    return gain.gain;
+  }
+  function tone(kind,strength){
+    const t=context.currentTime,osc=context.createOscillator(),filter=context.createBiquadFilter(),gain=context.createGain();
+    osc.type=kind==='horn'?'triangle':'sine';
+    filter.type='lowpass';filter.frequency.value=1300;
+    const duration=kind==='horn'?.48:2.3;
+    osc.frequency.setValueAtTime(kind==='horn'?390:520,t);
+    if(kind==='siren'){
+      for(let i=1;i<=5;i++)osc.frequency.linearRampToValueAtTime(i%2?800:480,t+i*.4);
+    }else osc.frequency.linearRampToValueAtTime(365,t+duration);
+    gain.gain.setValueAtTime(.001,t);
+    gain.gain.linearRampToValueAtTime(strength,t+.08);
+    gain.gain.exponentialRampToValueAtTime(.001,t+duration);
+    osc.connect(filter).connect(gain).connect(worldGain);osc.start(t);osc.stop(t+duration+.01);
+  }
+  function footstep(strength){
+    const t=context.currentTime,source=context.createBufferSource(),filter=context.createBiquadFilter(),gain=context.createGain();
+    source.buffer=noise;filter.type='lowpass';filter.frequency.value=800;
+    gain.gain.setValueAtTime(.035*strength,t);gain.gain.exponentialRampToValueAtTime(.001,t+.11);
+    source.connect(filter).connect(gain).connect(worldGain);source.start(t,Math.random()*2);source.stop(t+.12);
+  }
+  return {update(dt,position,traffic,crowd,walking,active,nearWater){
+    if(!context)return;
+    if(!layers){
+      noise=noiseBuffer(3);
+      layers=[layer('lowpass',470),layer('bandpass',850,.6),layer('bandpass',320,.4),layer('lowpass',180)];
+    }
+    elapsed+=dt;stepClock-=dt;nextEvent-=dt;
+    if(elapsed>=.14){
+      elapsed=0;
+      let nearbyCars=0,people=0;
+      if(active){
+        for(const car of traffic)if(car.moving && car.mesh.position.distanceToSquared(position)<75**2)nearbyCars++;
+        for(const person of crowd)if(person.position.distanceToSquared(position)<28**2)people++;
+      }
+      const height=Math.max(0,position.y),street=Math.max(.1,1-height/65);
+      const crowdLevel=Math.min(1,people/12),trafficLevel=Math.min(1,nearbyCars/12);
+      const levels=active?[.055*street*(.35+.65*trafficLevel),.029*street*crowdLevel,
+        .022+.035*Math.min(1,height/120),nearWater ? .045 : 0]:[0,0,0,0];
+      layers.forEach((gain,i)=>gain.setTargetAtTime(levels[i],context.currentTime,.25));
+      if(active && nextEvent<=0){
+        nextEvent=5+Math.random()*10;
+        if(nearbyCars>2 && height<40)tone(Math.random()<.66?'horn':'siren',.012+trafficLevel*.008);
+      }
+    }
+    if(active && walking>1 && stepClock<=0){
+      stepClock=Math.max(.22,.55-walking*.022);footstep(Math.min(1,.4+walking*.05));
+    }
+  }};
+}
+export function playVehicleCrash(strength){
+  if(!context || context.state!=='running')return;
+  if(!impactNoise)impactNoise=noiseBuffer(.85);
+  const t=context.currentTime,source=context.createBufferSource(),filter=context.createBiquadFilter(),gain=context.createGain();
+  source.buffer=impactNoise;filter.type='lowpass';
+  filter.frequency.setValueAtTime(1800+strength*1000,t);
+  filter.frequency.exponentialRampToValueAtTime(170,t+.3);
+  gain.gain.setValueAtTime(.05+.11*strength,t);
+  gain.gain.exponentialRampToValueAtTime(.001,t+.39);
+  source.connect(filter).connect(gain).connect(worldGain);source.start(t);source.stop(t+.42);
+}
+
+let nextSkidSound=0;
+export function playTireSkid(strength){
+  if(!context || context.state!=='running' || context.currentTime<nextSkidSound)return;
+  if(!impactNoise)impactNoise=noiseBuffer(.85);
+  const t=context.currentTime;nextSkidSound=t+.26;
+  const source=context.createBufferSource(),filter=context.createBiquadFilter(),gain=context.createGain();
+  source.buffer=impactNoise;filter.type='bandpass';filter.frequency.value=2200;filter.Q.value=2;
+  gain.gain.setValueAtTime(.035*strength,t);gain.gain.exponentialRampToValueAtTime(.001,t+.24);
+  source.connect(filter).connect(gain).connect(worldGain);source.start(t);source.stop(t+.26);
 }

@@ -2,9 +2,9 @@ import {vehicleProfile,drivePerformance} from './vehicleProfiles.js';
 import {spin} from './fleetModels.js?v=35';
 // Cars face local +X, like the existing traffic models. The same road profile
 // used by AI traffic supports the player across the suspension bridge ramps.
-export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, blockSpacing, islandHalf, mainlandEdge, mainlandOuter,civilians=[] }) {
+export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, blockSpacing, islandHalf, mainlandEdge, mainlandOuter,civilians=[],onCrash,onSkid }) {
   let current = null;
-  let speed=0,flying=false,role,repair=0,impact=0;
+  let speed=0,flying=false,role,repair=0,impact=0,crashRecovery=0,crashAge=1,crashStrength=0,crashDirection=1,crashRoll=1,pitch=0,roll=0,skidClock=0;
   const victims=new Map();
   function toggleFlight(){
     if(current?.owner!=='batman')return;
@@ -13,11 +13,27 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
       current.mesh.position.y<=surface(current.mesh.position.x,current.mesh.position.z)+0.1)flying=false;
   }
   function crash(){
-    if(Math.abs(speed)>6){
-      impact=Math.min(1,Math.abs(speed)/28);
-      current.damage=Math.min(100,(current.damage||0)+Math.round((Math.abs(speed)-5)**2*0.095));
+    const velocity=Math.abs(speed),direction=Math.sign(speed)||1;
+    if(velocity>4.5){
+      impact=Math.min(1,velocity/24);
+      crashStrength=impact;crashAge=0;crashDirection=direction;
+      crashRoll=Math.random()<.5?-1:1;
+      crashRecovery=.18+impact*.55;
+      current.damage=Math.min(100,(current.damage||0)+Math.round(3+(velocity-4)**2*.12));
+      const p=current.mesh.position.clone();
+      p.x+=Math.cos(current.mesh.rotation.y)*current.halfW*direction;
+      p.z-=Math.sin(current.mesh.rotation.y)*current.halfW*direction;
+      p.y+=.45;
+      onCrash?.(current,p,impact,velocity);
     }
     speed=0;
+  }
+  function settle(){
+    crashRecovery=0;crashAge=1;crashStrength=pitch=roll=0;
+    if(current){
+      current.mesh.rotation.x=0;
+      current.mesh.rotation.z=current.roadPitch||0;
+    }
   }
   let length, width;
   const candidate = new THREE.Vector3();
@@ -68,6 +84,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     length=source.halfW;
     width=source.halfD;
     current = takeCar(source);
+    current.roadPitch=current.mesh.rotation.z;settle();
     speed = 0;
     pos.copy(current.mesh.position);
     return true;
@@ -126,7 +143,9 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     length=current.halfW;width=current.halfD;
     impact=0;
     if(repair>0 && (repair-=dt)<=0)current.damage=0;
-    const locked=current.damage>=100 || repair>0;
+    crashRecovery=Math.max(0,crashRecovery-dt);
+    crashAge+=dt;
+    const locked=repair>0 || crashRecovery>0;
     const lift=flying?(Number(keys.has('KeyZ'))-Number(keys.has('KeyX')))*23:0;
     const forward = keys.has('KeyW'), reverse = keys.has('KeyS');
     const throttle = Number(forward) - Number(reverse);
@@ -134,7 +153,15 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     const boost=keys.has('ShiftLeft') || keys.has('ShiftRight');
     const profile=vehicleProfile(current.model);
     const condition=ability*(1-0.006*(current.damage||0));
+    const oldSpeed=speed;
     speed=drivePerformance(profile,speed,throttle,handbrake,boost,dt,condition);
+    // A badly damaged vehicle can limp to the repair shop.
+    if(current.damage>=95)speed=Math.sign(speed)*Math.min(6,Math.abs(speed));
+    skidClock-=dt;
+    if(handbrake && Math.abs(oldSpeed)>12 && skidClock<=0 && !flying){
+      skidClock=.12;
+      onSkid?.(current,Math.min(1,Math.abs(oldSpeed)/30));
+    }
     const steer = Number(keys.has('KeyA')) - Number(keys.has('KeyD'));
     const steps = Math.max(1, Math.ceil(Math.hypot(lift,speed)*dt/0.45));
     const step = dt / steps;
@@ -168,8 +195,19 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
       mesh.position.copy(candidate);
       const front = surface(candidate.x+Math.cos(angle)*length*0.67,candidate.z-Math.sin(angle)*length*0.67);
       const rear = surface(candidate.x-Math.cos(angle)*length*0.67,candidate.z+Math.sin(angle)*length*0.67);
-      mesh.rotation.set(0,angle,flying ? 0 : front !== null && rear !== null ? Math.atan2(front-rear,length*1.34) : 0,'YXZ');
+      current.roadPitch=flying?0:front!==null && rear!==null?Math.atan2(front-rear,length*1.34):0;
+      mesh.rotation.set(0,angle,current.roadPitch,'YXZ');
     }
+    // Chassis weight transfer under acceleration and braking, followed by
+    // a strongly damped suspension rebound after an impact.
+    const deceleration=(oldSpeed-speed)/Math.max(dt,.001);
+    const brakingPitch=THREE.MathUtils.clamp(-deceleration*.0045,-.13,.10);
+    const bounce=crashAge<1.1?Math.cos(crashAge*15)*Math.exp(-crashAge*4)*crashStrength:0;
+    const targetPitch=brakingPitch-crashDirection*bounce*.27;
+    const targetRoll=steer*Math.min(.14,Math.abs(speed)*.003)+bounce*crashRoll*.17;
+    pitch=THREE.MathUtils.damp(pitch,targetPitch,crashAge<.2?25:11,dt);
+    roll=THREE.MathUtils.damp(roll,targetRoll,15,dt);
+    mesh.rotation.x=roll;mesh.rotation.z=(current.roadPitch||0)+pitch;
     pos.copy(mesh.position);
   }
 
@@ -200,7 +238,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
       }
       if (blocked || cars.some(car => car !== current && car.mesh.position.distanceToSquared(exit) < 3.4**2)) continue;
       pos.copy(exit);
-      leaveCar();
+      settle();leaveCar();
       current = null;
       speed = 0;
       return true;
@@ -209,7 +247,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
   }
 
   function reset(){
-    if(current)leaveCar();
+    if(current){settle();leaveCar();}
     current=null;speed=repair=impact=0;flying=false;victims.clear();
   }
 

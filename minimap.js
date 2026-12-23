@@ -211,7 +211,7 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
       z:mapZ+dx*Math.sin(rotation)+dz*Math.cos(rotation)
     });
   });
-  function update(dt,pos,heading,visible,driving,crime) {
+  function update(dt,pos,heading,visible,driving,crime,repairTarget) {
     panel.hidden = !visible;
     if (!visible) return;
     elapsed += dt;
@@ -414,6 +414,21 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
       if(x<20||x>size-20||y<10||y>size-10)continue;
       ctx.fillStyle='#0c2933';ctx.fillRect(x-18,y-8,36,16);
       ctx.fillStyle='#81fcdf';ctx.textAlign='center';ctx.font='bold 11px sans-serif';ctx.fillText('AUTO',x,y+3);
+    }
+    if(repairTarget){
+      const [rawX,rawY]=point(repairTarget.x,repairTarget.z);
+      const dx=rawX-size/2,dy=rawY-size/2;
+      const edge=Math.max(Math.abs(dx),Math.abs(dy));
+      const pin=Math.min(1,(size/2-28)/Math.max(1,edge));
+      const x=size/2+dx*pin,y=size/2+dy*pin;
+      ctx.save();ctx.translate(x,y);
+      ctx.strokeStyle='#7affda';ctx.fillStyle='#123b36';ctx.lineWidth=3;
+      ctx.beginPath();ctx.arc(0,0,18,0,Math.PI*2);ctx.fill();ctx.stroke();
+      ctx.fillStyle='#a9ffe3';ctx.font='900 16px Inter,sans-serif';ctx.textAlign='center';
+      ctx.fillText('R',0,6);
+      ctx.font='800 12px Inter,sans-serif';ctx.strokeStyle='#121920';ctx.lineWidth=4;
+      ctx.strokeText('REPAIR',0,y>size-45?-24:28);ctx.fillText('REPAIR',0,y>size-45?-24:28);
+      ctx.restore();
     }
     for(const unit of crime.airUnits||[]){
       if(!unit.mesh.visible || unit.state==='wreck')continue;

@@ -1,4 +1,4 @@
-import {createAircraftEffects} from './aircraftEffects.js';
+import {createImpactEffects} from './aircraftEffects.js';
 import {normalized} from './fleetModels.js?v=35';
 
 // Five aircraft, each assigned to a district. Only the nearest district's
@@ -12,7 +12,7 @@ const WARNING_TIME=2.3;
 
 export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
   const units=[],target=new THREE.Vector3(),next=new THREE.Vector3(),aim=new THREE.Vector3();
-  const effects=createAircraftEffects(scene);
+  const effects=createImpactEffects(scene);
   const airSphere=new THREE.Sphere(new THREE.Vector3(),4.3);
   const intersection=new THREE.Vector3();
   const pink=0xff459d, policeColor=0x397cff;

@@ -1,6 +1,6 @@
 // Shared particle buffers for all five helicopters. No per-frame geometry
 // allocation, and expired particles are recycled in place.
-export function createAircraftEffects(scene){
+export function createImpactEffects(scene){
   function pool(capacity,color,additive){
     const positions=new Float32Array(capacity*3);
     const scales=new Float32Array(capacity),opacity=new Float32Array(capacity);
@@ -74,6 +74,12 @@ export function createAircraftEffects(scene){
   const smoke=pool(150,0x53545b,false),fire=pool(96,0xff6322,true),sparks=pool(112,0xffd17a,true);
   return {
     hit(pos){sparks.emit(pos,10,.4,.23,10,0);},
+    roadImpact(pos,strength){
+      smoke.emit(pos,6+Math.round(strength*18),1.8,1.1+strength,3+strength*4,1.5);
+      sparks.emit(pos,12+Math.round(strength*42),.75,.24+strength*.1,8+strength*18,2);
+    },
+    skid(pos,strength){smoke.emit(pos,2,1.1,.8+strength*.5,2,.6);},
+    engineSmoke(pos,strength){smoke.emit(pos,2,2.9,.9+strength,1,1.3);},
     trail(pos){smoke.emit(pos,2,3.6,2.3,1.6,1);fire.emit(pos,2,.65,.9,2,.2);},
     explode(pos,water){
       if(water){smoke.emit(pos,24,1.9,2.3,7,5);return;}

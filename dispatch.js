@@ -218,7 +218,7 @@ export function createDispatch(world) {
       tone=audio.createOscillator();
       gain=audio.createGain();
       gain.gain.value=0;
-      tone.connect(gain).connect(output.master);
+      tone.connect(gain).connect(output.world);
       tone.start();
     }
     unlockAudio();
@@ -227,7 +227,7 @@ export function createDispatch(world) {
   function update(dt,player,driven,pursuit,backup,fire,level,blind) {
     time+=dt;scan-=dt;
     if(gain) {
-      gain.gain.setTargetAtTime(driven?.siren?0.047:0,audio.currentTime,0.025);
+      gain.gain.setTargetAtTime(driven?.siren?0.024:0,audio.currentTime,0.025);
       tone.frequency.setTargetAtTime(780+310*Math.sin(time*(driven?.emergency==='fire'?3:6)),audio.currentTime,0.02);
     }
     for(const unit of cops)if(unit.claimed && unit.stop)release(unit);

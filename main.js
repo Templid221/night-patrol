@@ -1,11 +1,12 @@
-import {createEngineAudio,unlockAudio,setVolume,pauseAudio} from './gameAudio.js';
+import {createEngineAudio,createCityAudio,unlockAudio,setVolume,pauseAudio,setMenuMusic,setMusicVolume,playVehicleCrash,playTireSkid} from './gameAudio.js';
+import {createImpactEffects} from './aircraftEffects.js';
 import {equipment} from './equipment.js?v=35';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=35';
-import {createCrimeSystem} from './crimeSystem.js?v=36';
-import { createDriving } from './driving.js?v=35';
-import { createMinimap } from './minimap.js?v=36';
+import {createCrimeSystem} from './crimeSystem.js?v=37';
+import { createDriving } from './driving.js?v=37';
+import { createMinimap } from './minimap.js?v=37';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
 import { buildGothamCity, landmarks } from './city.js?v=35';
@@ -45,7 +46,15 @@ const gear=equipment({scene,camera,blockSpacing,hand:()=>handPosition(),installB
 const nearby = indexBounds(colliders);
 const grappleBounds=indexBounds(colliders.filter(b=>!b.noGrapple));
 const airPatrol=createAirPatrol(scene,batmobile,nearby);
-const driving = createDriving({cars,takeCar,leaveCar,nearby,bridgeRoutes,blockSpacing,islandHalf,mainlandEdge,mainlandOuter,civilians});
+const roadEffects=createImpactEffects(scene);
+const driving = createDriving({cars,takeCar,leaveCar,nearby,bridgeRoutes,blockSpacing,islandHalf,mainlandEdge,mainlandOuter,civilians,
+  onCrash:(car,pos,strength)=>{roadEffects.roadImpact(pos,strength);playVehicleCrash(strength);impactShake=Math.max(impactShake,strength);},
+  onSkid:(car,strength)=>{
+    const yaw=car.mesh.rotation.y,p=car.mesh.position.clone();
+    p.x-=Math.cos(yaw)*car.halfW*.6;p.z+=Math.sin(yaw)*car.halfW*.6;p.y+=.12;
+    roadEffects.skid(p,strength);playTireSkid(strength);
+  }
+});
 function speedLimit(pos) {
   const radius=Math.max(Math.abs(pos.x),Math.abs(pos.z));
   return radius>islandHalf && radius<mainlandEdge ? 80 : 50;
@@ -62,6 +71,10 @@ function handPosition(){
 const controlHints = document.getElementById('controlHints');
 const walkingControls = controlHints.textContent;
 const engineAudio=createEngineAudio();
+const cityAudio=createCityAudio();
+document.addEventListener('pointerdown',unlockAudio,{once:true});
+document.addEventListener('click',unlockAudio,{once:true});
+document.addEventListener('keydown',unlockAudio,{once:true});
 const drivingControls = 'B Favorite · WASD Drive · Space Brake · Shift Boost · G Exit · C Police repair · N Trade at AUTO · M Map · Esc Settings';
 const minimap = createMinimap({islandHalf,mainlandEdge,mainlandOuter,blockSpacing,outerGridRadius,inland,coast,bridgeRoutes,ziplineRoutes:zipline.routes,batmobile,jokermobile,depots:gear.depots});
 
@@ -333,10 +346,11 @@ let flightView = 0;
 let selectedGear = null;
 let deployed = false;
 let paused=false,lockWasActive=false,lastPause=0;
-const settings={volume:65,sensitivity:100,quality:'auto',shake:true};
+const settings={volume:65,music:45,sensitivity:100,quality:'auto',shake:true};
 try{
   const saved=JSON.parse(localStorage.getItem('night-patrol.settings')||'{}');
   if(Number.isFinite(saved.volume))settings.volume=THREE.MathUtils.clamp(saved.volume,0,100);
+  if(Number.isFinite(saved.music))settings.music=THREE.MathUtils.clamp(saved.music,0,100);
   if(Number.isFinite(saved.sensitivity))settings.sensitivity=THREE.MathUtils.clamp(saved.sensitivity,50,200);
   if(['auto','high','performance'].includes(saved.quality))settings.quality=saved.quality;
   if(typeof saved.shake==='boolean')settings.shake=saved.shake;
@@ -358,10 +372,12 @@ function bindRange(id,label,key){
   input.addEventListener('input',()=>{
     settings[key]=Number(input.value);output.value=input.value+'%';
     if(key==='volume')setVolume(settings.volume/100);
+    if(key==='music')setMusicVolume(settings.music/100);
     persistSettings();
   });
 }
 bindRange('masterVolume','volumeValue','volume');
+bindRange('musicVolume','musicValue','music');
 bindRange('lookSensitivity','sensitivityValue','sensitivity');
 const quality=document.getElementById('graphicsQuality');
 quality.value=settings.quality;
@@ -369,18 +385,18 @@ quality.addEventListener('change',()=>{settings.quality=quality.value;setQuality
 const shake=document.getElementById('cameraShake');
 shake.checked=settings.shake;
 shake.addEventListener('change',()=>{settings.shake=shake.checked;persistSettings();});
-setVolume(settings.volume/100);setQuality();
+setVolume(settings.volume/100);setMusicVolume(settings.music/100);setQuality();
 
 function openPause(){
   if(!deployed || paused || !gameOver.hidden)return;
-  paused=true;lastPause=performance.now();keys.clear();pauseAudio(true);
+  paused=true;lastPause=performance.now();keys.clear();pauseAudio(true);setMenuMusic(true);
   pauseMenu.hidden=false;
   if(document.pointerLockElement)document.exitPointerLock();
   document.getElementById('resumeGame').focus();
 }
 function resumePause(){
   if(!paused)return;
-  paused=false;pauseMenu.hidden=true;keys.clear();pauseAudio(false);unlockAudio();
+  paused=false;pauseMenu.hidden=true;keys.clear();pauseAudio(false);setMenuMusic(false);unlockAudio();
   renderer.domElement.requestPointerLock?.();
 }
 document.getElementById('resumeGame').addEventListener('click',resumePause);
@@ -487,7 +503,7 @@ characterCards.forEach(card => {
 });
 
 function openMenu() {
-  deployed = false;
+  deployed = false;setMenuMusic(true);
   engineAudio.update(1,driving,cars,playerPos,keys,false);
   keys.clear();
   grappleActive = false;
@@ -508,14 +524,14 @@ function closeMenuAndLock() {
   reticle.classList.toggle('hidden', Boolean(driving.car));
   hud.classList.remove('menu-open');
   deployed = true;
-  unlockAudio();pauseAudio(false);
+  unlockAudio();pauseAudio(false);setMenuMusic(false);
   hasDeployed = true;
   renderer.domElement.requestPointerLock?.();
 }
 
 function showFailure(failure){
   if(!gameOver.hidden)return;
-  deployed=false;
+  deployed=false;setMenuMusic(true);
   keys.clear();
   grappleActive=false;
   grappleCable.visible=hook.visible=anchorMarker.visible=false;
@@ -1229,7 +1245,7 @@ function updateSimulation(dt) {
     if(driving.impact)impactShake=driving.impact;
     status = driving.car.model + '  ·  ' + speed + ' KM/H  ·  LIMIT ' + limit + ' KM/H · '+(100-(driving.car.damage||0))+'%';
     if(driving.repair>0)status+=' · GCPD SERVICE '+Math.ceil(driving.repair)+'s';
-    else if(driving.car.damage)status+=' · Stop + C for repair';
+    else if(driving.car.damage)status+=' · Repair shop marked';
     stateReadout.classList.toggle('speeding', speed > limit);
   } else if (zipline.riding) {
     status = 'ZIPLINE TO '+zipline.destination.toUpperCase()+' · SPACE TO DROP';
@@ -1319,7 +1335,31 @@ const intro=createIntro(scene,camera,introRole,introCar,poseIntroHero,()=>{
   updateLoadoutUI();
 });
 
-let lastDt = 0.016;
+let lastDt = 0.016,carSmokeTime=0;
+const repairMarker=document.getElementById('repairMarker');
+const repairProjection=new THREE.Vector3();
+function updateRepairMarker(){
+  if(!deployed || !driving.car?.damage){repairMarker.hidden=true;return null;}
+  const radius=Math.max(Math.abs(playerPos.x),Math.abs(playerPos.z));
+  const land=radius<=islandHalf?0:radius>=mainlandEdge?1:-1;
+  let best=null,bestDistance=Infinity;
+  for(const depot of gear.depots){
+    const region=Math.max(Math.abs(depot.x),Math.abs(depot.z))<=islandHalf?0:1;
+    const distance=depot.distanceToSquared(playerPos)+(land>=0&&land!==region?4000000:0);
+    if(distance<bestDistance){bestDistance=distance;best=depot;}
+  }
+  if(!best){repairMarker.hidden=true;return null;}
+  repairProjection.copy(best);repairProjection.y+=3;repairProjection.project(camera);
+  const behind=repairProjection.z>1;
+  const side=behind?(repairProjection.x>0?-1:1):repairProjection.x;
+  repairMarker.style.left=THREE.MathUtils.clamp(50+side*50,12,88)+'%';
+  repairMarker.style.top=THREE.MathUtils.clamp(50-repairProjection.y*50,23,76)+'%';
+  if(behind)repairMarker.style.top='48%';
+  const label=(behind?(side<0?'◀ ':'▶ '):'◆ ')+'NEAREST REPAIR SHOP · '+Math.round(best.distanceTo(playerPos))+' m';
+  if(repairMarker.textContent!==label)repairMarker.textContent=label;
+  repairMarker.hidden=false;
+  return best;
+}
 
 function animate() {
   requestAnimationFrame(animate);
@@ -1367,7 +1407,18 @@ function animate() {
   }
   if(crime.failed && deployed)showFailure(crime.failed);
   engineAudio.update(dt,driving,cars,playerPos,keys,deployed);
-  minimap.update(dt, playerPos, driving.car ? Math.PI/2-driving.car.mesh.rotation.y : Math.PI-facing, deployed, Boolean(driving.car),crime);
+  const radius=Math.max(Math.abs(playerPos.x),Math.abs(playerPos.z));
+  cityAudio.update(dt,playerPos,cars,civilians,deployed && grounded && !driving.car?Math.hypot(playerVel.x,playerVel.z):0,
+    deployed,Math.min(Math.abs(radius-islandHalf),Math.abs(radius-mainlandEdge),Math.abs(radius-mainlandOuter))<30);
+  carSmokeTime-=dt;
+  if(driving.car?.damage>=24 && carSmokeTime<=0){
+    const car=driving.car,p=car.mesh.position.clone(),yaw=car.mesh.rotation.y;
+    p.x+=Math.cos(yaw)*car.halfW*.65;p.z-=Math.sin(yaw)*car.halfW*.65;p.y+=car.height*.65;
+    roadEffects.engineSmoke(p,car.damage/100);carSmokeTime=.14;
+  }
+  roadEffects.update(dt);
+  const repairTarget=updateRepairMarker();
+  minimap.update(dt, playerPos, driving.car ? Math.PI/2-driving.car.mesh.rotation.y : Math.PI-facing, deployed, Boolean(driving.car),crime,repairTarget);
   updateDistricts(camera);
   if (updateLighting(playerPos)) renderer.shadowMap.needsUpdate = true;
   renderer.render(scene, camera);
