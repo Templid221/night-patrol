@@ -1,9 +1,10 @@
-import {spin} from './fleetModels.js';
+import {vehicleProfile,drivePerformance} from './vehicleProfiles.js';
+import {spin} from './fleetModels.js?v=34';
 // Cars face local +X, like the existing traffic models. The same road profile
 // used by AI traffic supports the player across the suspension bridge ramps.
 export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, blockSpacing, islandHalf, mainlandEdge, mainlandOuter,civilians=[] }) {
   let current = null;
-  let speed=0,flying=false,role,forced=false,repair=0,impact=0;
+  let speed=0,flying=false,role,repair=0,impact=0;
   const victims=new Map();
   function toggleFlight(){
     if(current?.owner!=='batman')return;
@@ -83,7 +84,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
       Math.abs(dx * s + dz * c) < width + hx * Math.abs(s) + hz * Math.abs(c);
   }
 
-  function canDrive(x, z, yaw, y, boxes) {
+  function canDrive(x, z, yaw, y, boxes, localCars, localPeople) {
     const c = Math.cos(yaw), s = Math.sin(yaw);
     // Keep all four tyres on a road or the bridge deck.
     if(!flying)for (const a of [-length, length]) for (const b of [-width, width]) {
@@ -94,7 +95,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
       if (overlaps(x,z,yaw,(box.min.x+box.max.x)/2,(box.min.z+box.max.z)/2,
         (box.max.x-box.min.x)/2,(box.max.z-box.min.z)/2)) return false;
     }
-    for (const other of cars) {
+    for (const other of localCars) {
       if (other === current) continue;
       const p = other.mesh.position;
       const reach=Math.hypot(length,width)+Math.hypot(other.halfW,other.halfD);
@@ -106,7 +107,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
         if (Math.hypot(p.x-x,p.z-z) <= Math.hypot(p.x-current.mesh.position.x,p.z-current.mesh.position.z)+0.0001) return false;
       }
     }
-    for(const person of civilians){
+    for(const person of localPeople){
       const q=person.position;
       if(Math.abs(q.y-y)>1.5 || Math.abs(q.x-x)>5 || Math.abs(q.z-z)>5)continue;
       if(role==='joker' && Math.abs(speed)>4){
@@ -124,24 +125,26 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     const mesh = current.mesh;
     impact=0;
     if(repair>0 && (repair-=dt)<=0)current.damage=0;
-    const locked=forced || current.damage>=100 || repair>0;
+    const locked=current.damage>=100 || repair>0;
     const lift=flying?(Number(keys.has('KeyZ'))-Number(keys.has('KeyX')))*23:0;
     const forward = keys.has('KeyW'), reverse = keys.has('KeyS');
     const throttle = Number(forward) - Number(reverse);
     const handbrake = locked || keys.has('Space');
     const boost=keys.has('ShiftLeft') || keys.has('ShiftRight');
-    const maxSpeed=(current.owner?(boost?48:34):(boost?38:26))*ability*(1-0.006*(current.damage||0));
-    const braking = throttle * speed < 0;
-    if (handbrake || !throttle) speed = THREE.MathUtils.damp(speed, 0, handbrake ? 9 : 2.3, dt);
-    else if (braking) speed += throttle * Math.min(Math.abs(speed), 30*dt);
-    else speed = THREE.MathUtils.clamp(speed + throttle * (current.owner==='batman'?18:14) * dt, -10, maxSpeed);
+    const profile=vehicleProfile(current.model);
+    const condition=ability*(1-0.006*(current.damage||0));
+    speed=drivePerformance(profile,speed,throttle,handbrake,boost,dt,condition);
     const steer = Number(keys.has('KeyA')) - Number(keys.has('KeyD'));
     const steps = Math.max(1, Math.ceil(Math.hypot(lift,speed)*dt/0.45));
     const step = dt / steps;
-    const obstacles = nearby(mesh.position, 10);
+    const reach=Math.abs(speed)*dt+10;
+    const obstacles=nearby(mesh.position,reach);
+    const near=p=>Math.abs(p.x-mesh.position.x)<reach && Math.abs(p.z-mesh.position.z)<reach;
+    const localCars=cars.filter(car=>car!==current && near(car.mesh.position));
+    const localPeople=civilians.filter(person=>near(person.position));
     for (let i = 0; i < steps; i++) {
       const angle = mesh.rotation.y + steer * Math.sign(speed) * Math.min(1, Math.abs(speed)/4) *
-        (handbrake ? 2.4 : 1.65) * step;
+        (handbrake ? 2.1 : 1.65)/(1+Math.abs(speed)*0.035) * step;
       candidate.copy(mesh.position);
       candidate.x += Math.cos(angle) * speed * step;
       candidate.z -= Math.sin(angle) * speed * step;
@@ -154,7 +157,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
           crash();break;
         }
       }
-      if (height === null || !canDrive(candidate.x,candidate.z,angle,height,obstacles)) {
+      if (height === null || !canDrive(candidate.x,candidate.z,angle,height,obstacles,localCars,localPeople)) {
         crash();
         break;
       }
@@ -170,7 +173,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
   }
 
   function leave(pos) {
-    if (!current || flying || forced || repair>0 || Math.abs(speed) > 3) return false;
+    if (!current || flying || repair>0 || Math.abs(speed) > 3) return false;
     const mesh = current.mesh, yaw = mesh.rotation.y;
     for (const side of [1,-1,2,-2]) {
       const lateral = Math.abs(side) === 1;
@@ -205,12 +208,11 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
 
   function reset(){
     if(current)leaveCar();
-    current=null;speed=repair=impact=0;forced=flying=false;victims.clear();
+    current=null;speed=repair=impact=0;flying=false;victims.clear();
   }
 
   return { closest, enter, update, leave, reset,toggleFlight,victims,
     get flying(){return flying;},get impact(){return impact;},get repair(){return repair;},
-    detain(value){forced=value;},
-    service(){if(current && !forced){current.damage=0;repair=0;}},
-    call(){if(current?.damage && !forced && !repair && Math.abs(speed)<1)repair=5;}, get car() { return current; }, get speed() { return speed; } };
+    service(){if(current){current.damage=0;repair=0;}},
+    call(){if(current?.damage && !repair && Math.abs(speed)<1)repair=5;}, get car() { return current; }, get speed() { return speed; } };
 }

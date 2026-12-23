@@ -1,4 +1,4 @@
-import {fleetViews} from './fleetModels.js';
+import {fleetViews} from './fleetModels.js?v=34';
 import { junctions, trafficGrid } from './junctions.js?v=26';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
@@ -475,6 +475,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     cars.push(car);
   }
 
+  let spawnClock=0;
   function updateTraffic(dt, observer) {
     time += dt;
     refreshBlocks(Math.round(observer.x/blockSpacing), Math.round(observer.z/blockSpacing));
@@ -496,6 +497,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     }
     for (const car of active.values()) {
       const oldTime=car.routeTime;
+      const oldX=car.mesh.position.x,oldZ=car.mesh.position.z;
       traffic.remove(car);
       if(car.pulledOver){
         const axis=car.bridgeRoute.axis==='x'?'z':'x',p=car.mesh.position;
@@ -510,54 +512,60 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
         }
       }
       car.moving=oldTime!==car.routeTime;
-      if(car.moving)car.travel+=car.speed*dt;
+      const travelled=car.moving?Math.hypot(car.mesh.position.x-oldX,car.mesh.position.z-oldZ):0;
+      car.travel+=travelled;
+      car.actualSpeed=travelled/Math.max(dt,0.001);
       traffic.reserve(car);
       drawCar(car,observer);
     }
     // Limit each route to its intended free-flow population. Delayed cars
     // keep their IDs and slots, so new traffic cannot accumulate behind them.
-    routePopulation.clear();
-    for(const car of active.values())
-      routePopulation.set(car.bridgeRoute,(routePopulation.get(car.bridgeRoute)||0)+1);
     const relocated=observer.distanceToSquared(lastTrafficObserver)>150**2;
-    lastTrafficObserver.copy(observer);
-    // Rebuild only traffic entering the visible area. Stable IDs keep
-    // delayed vehicles from respawning on top of their own queues.
-    const probe=vehicle();
-    routes.forEach((route,index)=>{
-      const across=route.axis==='x'?observer.z:observer.x;
-      const delta=across-route.offset;
-      const radius=Math.sqrt(Math.max(0,390**2-delta**2-observer.y**2));
-      if(radius<=0)return;
-      const along=route.axis==='x'?observer.x:observer.z;
-      const visibleLength=Math.max(0,Math.min(route.maxAlong,along+radius)-Math.max(route.minAlong,along-radius));
-      const capacity=Math.ceil(2*visibleLength/90)+1;
-      let population=routePopulation.get(route)||0;
-      for (let i=0;i<route.count && population<capacity;i++) {
-        const id=index*1000+i;
-        if (claimed.has(id) || active.has(id)) continue;
-        probe.bridgeRoute=route;
-        probe.speed=route.speed;
-        probe.routeTime=time+(i+route.phase)*route.cycle/route.count;
-        updateBridgeCar(probe,0);
-        const approach=signals.approach(probe);
-        const distance=probe.mesh.position.distanceToSquared(observer);
-        if (distance>390**2 || (!relocated && distance<310**2) ||
-          traffic.occupied(probe.mesh.position.x,probe.mesh.position.z,probe.mesh.position.y,7,probe) || traffic.blocked(probe) ||
-          (approach && Math.abs(approach.distance)<18)) continue;
-        const car=vehicle();
-        car.id=id;
-        car.bridgeRoute=route;
-        car.speed=route.speed;
-        car.paint=PAINTS[(i+Math.floor(route.phase*8))%8];
-        car.routeTime=probe.routeTime;
-        updateBridgeCar(car,0);
-        active.set(id,car);
-        population++;
-        traffic.reserve(car);
-        drawCar(car,observer);
-      }
-    });
+    spawnClock+=dt;
+    if(relocated || spawnClock>=0.18){
+      spawnClock=0;
+      lastTrafficObserver.copy(observer);
+      routePopulation.clear();
+      for(const car of active.values())
+        routePopulation.set(car.bridgeRoute,(routePopulation.get(car.bridgeRoute)||0)+1);
+      // Rebuild only traffic entering the visible area. Stable IDs keep
+      // delayed vehicles from respawning on top of their own queues.
+      const probe=vehicle();
+      routes.forEach((route,index)=>{
+        const across=route.axis==='x'?observer.z:observer.x;
+        const delta=across-route.offset;
+        const radius=Math.sqrt(Math.max(0,390**2-delta**2-observer.y**2));
+        if(radius<=0)return;
+        const along=route.axis==='x'?observer.x:observer.z;
+        const visibleLength=Math.max(0,Math.min(route.maxAlong,along+radius)-Math.max(route.minAlong,along-radius));
+        const capacity=Math.ceil(2*visibleLength/90)+1;
+        let population=routePopulation.get(route)||0;
+        for (let i=0;i<route.count && population<capacity;i++) {
+          const id=index*1000+i;
+          if (claimed.has(id) || active.has(id)) continue;
+          probe.bridgeRoute=route;
+          probe.speed=route.speed;
+          probe.routeTime=time+(i+route.phase)*route.cycle/route.count;
+          updateBridgeCar(probe,0);
+          const approach=signals.approach(probe);
+          const distance=probe.mesh.position.distanceToSquared(observer);
+          if (distance>390**2 || (!relocated && distance<310**2) ||
+            traffic.occupied(probe.mesh.position.x,probe.mesh.position.z,probe.mesh.position.y,7,probe) || traffic.blocked(probe) ||
+            (approach && Math.abs(approach.distance)<18)) continue;
+          const car=vehicle();
+          car.id=id;
+          car.bridgeRoute=route;
+          car.speed=route.speed;
+          car.paint=PAINTS[(i+Math.floor(route.phase*8))%8];
+          car.routeTime=probe.routeTime;
+          updateBridgeCar(car,0);
+          active.set(id,car);
+          population++;
+          traffic.reserve(car);
+          drawCar(car,observer);
+        }
+      });
+    }
     views.end();
     cars.push(...fleet.filter(car=>car.mesh.visible!==false),batmobile,jokermobile);
     for (const batch of [body,wheels,lights,distantCars]) upload(batch);

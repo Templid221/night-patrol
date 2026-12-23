@@ -1,3 +1,4 @@
+import {audioOutput,unlockAudio} from './gameAudio.js';
 // The graph follows avenue centres. The suspension bridges link
 // the two road grids. Routes are recomputed when a unit reaches a junction.
 export function createDispatch(world) {
@@ -35,20 +36,33 @@ export function createDispatch(world) {
     }
     return best;
   }
+  // Responders share a reverse shortest-path tree for the same dispatch
+  // destination. Cache a handful of recent junctions instead of searching
+  // the entire city separately for every patrol arriving at a turn.
+  const paths=new Map();
   function nextHop(start,target,avoid) {
-    if(start===target) return start;
-    const queue=[start], first=new Map([[start,start]]);
-    for(let i=0;i<queue.length;i++) {
-      const node=queue[i];
-      for(const link of node.links) {
-        if(first.has(link) || (node===start && link===avoid && start.links.length>1)) continue;
-        const hop=node===start?link:first.get(node);
-        if(link===target) return hop;
-        first.set(link,hop);
-        queue.push(link);
+    if(start===target)return start;
+    let distances=paths.get(target);
+    if(!distances){
+      distances=new Map([[target,0]]);
+      const queue=[target];
+      for(let i=0;i<queue.length;i++){
+        const node=queue[i],distance=distances.get(node)+1;
+        for(const link of node.links){
+          if(distances.has(link))continue;
+          distances.set(link,distance);queue.push(link);
+        }
       }
+      paths.set(target,distances);
+      if(paths.size>8)paths.delete(paths.keys().next().value);
     }
-    return start;
+    let best=start,bestDistance=Infinity;
+    for(const link of start.links){
+      if(link===avoid && start.links.length>1)continue;
+      const distance=distances.get(link)??Infinity;
+      if(distance<bestDistance){best=link;bestDistance=distance;}
+    }
+    return best;
   }
   function roadY(x,z) {
     for(const b of bridgeRoutes) {
@@ -198,14 +212,16 @@ export function createDispatch(world) {
   function toggle(car) {
     if(!car?.emergency) return;
     if(!audio) {
-      audio=new AudioContext();
+      const output=audioOutput();
+      if(!output)return;
+      audio=output.context;
       tone=audio.createOscillator();
       gain=audio.createGain();
       gain.gain.value=0;
-      tone.connect(gain).connect(audio.destination);
+      tone.connect(gain).connect(output.master);
       tone.start();
     }
-    audio.resume();
+    unlockAudio();
     car.siren=!car.siren;
   }
   function update(dt,player,driven,pursuit,backup,fire,level,blind) {

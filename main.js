@@ -1,13 +1,14 @@
-import {equipment} from './equipment.js';
+import {createEngineAudio,unlockAudio,setVolume,pauseAudio} from './gameAudio.js';
+import {equipment} from './equipment.js?v=34';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
-import {createIntro} from './intro.js';
-import {createCrimeSystem} from './crimeSystem.js?v=fleet32';
-import { createDriving } from './driving.js?v=fleet32';
+import {createIntro} from './intro.js?v=34';
+import {createCrimeSystem} from './crimeSystem.js?v=34';
+import { createDriving } from './driving.js?v=34';
 import { createMinimap } from './minimap.js?v=fleet32';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
-import { buildGothamCity, landmarks } from './city.js?v=fleet33';
+import { buildGothamCity, landmarks } from './city.js?v=34';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=streets-26';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=28';
@@ -59,7 +60,8 @@ function handPosition(){
 }
 const controlHints = document.getElementById('controlHints');
 const walkingControls = controlHints.textContent;
-const drivingControls = 'B Favorite · WASD Drive · Space Brake · Shift Boost · G Exit · C Police repair · N Trade at AUTO · M Map';
+const engineAudio=createEngineAudio();
+const drivingControls = 'B Favorite · WASD Drive · Space Brake · Shift Boost · G Exit · C Police repair · N Trade at AUTO · M Map · Esc Settings';
 const minimap = createMinimap({islandHalf,mainlandEdge,mainlandOuter,blockSpacing,outerGridRadius,inland,coast,bridgeRoutes,ziplineRoutes:zipline.routes,batmobile,jokermobile,depots:gear.depots});
 
 // ---- Batman GLB model: one static mesh (no skeleton), so the whole body is animated as a single piece ----
@@ -329,6 +331,67 @@ let flightView = 0;
 
 let selectedGear = null;
 let deployed = false;
+let paused=false,lockWasActive=false,lastPause=0;
+const settings={volume:65,sensitivity:100,quality:'auto',shake:true};
+try{
+  const saved=JSON.parse(localStorage.getItem('night-patrol.settings')||'{}');
+  if(Number.isFinite(saved.volume))settings.volume=THREE.MathUtils.clamp(saved.volume,0,100);
+  if(Number.isFinite(saved.sensitivity))settings.sensitivity=THREE.MathUtils.clamp(saved.sensitivity,50,200);
+  if(['auto','high','performance'].includes(saved.quality))settings.quality=saved.quality;
+  if(typeof saved.shake==='boolean')settings.shake=saved.shake;
+}catch{}
+const pauseMenu=document.getElementById('pauseMenu');
+const nativeRatio=Math.min(window.devicePixelRatio,1.5);
+let renderRatio=nativeRatio,frameMean=1/60,qualityTime=0;
+function setQuality(){
+  renderRatio=settings.quality==='performance'?Math.min(nativeRatio,1):nativeRatio;
+  renderer.setPixelRatio(renderRatio);
+  renderer.setSize(window.innerWidth,window.innerHeight);
+}
+function persistSettings(){
+  try{localStorage.setItem('night-patrol.settings',JSON.stringify(settings));}catch{}
+}
+function bindRange(id,label,key){
+  const input=document.getElementById(id),output=document.getElementById(label);
+  input.value=settings[key];output.value=settings[key]+'%';
+  input.addEventListener('input',()=>{
+    settings[key]=Number(input.value);output.value=input.value+'%';
+    if(key==='volume')setVolume(settings.volume/100);
+    persistSettings();
+  });
+}
+bindRange('masterVolume','volumeValue','volume');
+bindRange('lookSensitivity','sensitivityValue','sensitivity');
+const quality=document.getElementById('graphicsQuality');
+quality.value=settings.quality;
+quality.addEventListener('change',()=>{settings.quality=quality.value;setQuality();persistSettings();renderer.render(scene,camera);});
+const shake=document.getElementById('cameraShake');
+shake.checked=settings.shake;
+shake.addEventListener('change',()=>{settings.shake=shake.checked;persistSettings();});
+setVolume(settings.volume/100);setQuality();
+
+function openPause(){
+  if(!deployed || paused || !gameOver.hidden)return;
+  paused=true;lastPause=performance.now();keys.clear();pauseAudio(true);
+  pauseMenu.hidden=false;
+  if(document.pointerLockElement)document.exitPointerLock();
+  document.getElementById('resumeGame').focus();
+}
+function resumePause(){
+  if(!paused)return;
+  paused=false;pauseMenu.hidden=true;keys.clear();pauseAudio(false);unlockAudio();
+  renderer.domElement.requestPointerLock?.();
+}
+document.getElementById('resumeGame').addEventListener('click',resumePause);
+document.getElementById('pauseGear').addEventListener('click',()=>{
+  paused=false;pauseMenu.hidden=true;pauseAudio(false);openMenu();
+});
+document.addEventListener('pointerlockchange',()=>{
+  const locked=document.pointerLockElement===renderer.domElement;
+  if(lockWasActive && !locked && deployed && !paused && gameOver.hidden)openPause();
+  lockWasActive=locked;
+});
+window.addEventListener('blur',()=>keys.clear());
 let hasDeployed = false;
 let grappleActive = false;
 const grappleTarget = new THREE.Vector3();
@@ -424,6 +487,7 @@ characterCards.forEach(card => {
 
 function openMenu() {
   deployed = false;
+  engineAudio.update(1,driving,cars,playerPos,keys,false);
   keys.clear();
   grappleActive = false;
   grappleCable.visible = false;
@@ -443,6 +507,7 @@ function closeMenuAndLock() {
   reticle.classList.toggle('hidden', Boolean(driving.car));
   hud.classList.remove('menu-open');
   deployed = true;
+  unlockAudio();pauseAudio(false);
   hasDeployed = true;
   renderer.domElement.requestPointerLock?.();
 }
@@ -501,14 +566,14 @@ document.getElementById('creditsBtn').addEventListener('click', () => creditsMod
 document.getElementById('closeCreditsBtn').addEventListener('click', () => creditsModal.classList.add('hidden'));
 
 renderer.domElement.addEventListener('click', () => {
-  if (deployed && document.pointerLockElement !== renderer.domElement) {
+  if (deployed && !paused && document.pointerLockElement !== renderer.domElement) {
     renderer.domElement.requestPointerLock?.();
   }
 });
 
 renderer.domElement.addEventListener('contextmenu',e=>e.preventDefault());
 renderer.domElement.addEventListener('mousedown',e=>{
-  if (!deployed || driving.car || zipline.riding || grappleActive || shockSlamPending) return;
+  if (!deployed || paused || driving.car || zipline.riding || grappleActive || shockSlamPending) return;
   if (e.button!==0 && e.button!==2) return;
   if(e.button===0 && gear.mode && (diving() || gliding))return;
   facing=yaw+Math.PI;
@@ -516,8 +581,8 @@ renderer.domElement.addEventListener('mousedown',e=>{
 });
 
 window.addEventListener('mousemove', (e) => {
-  if (!deployed || driving.car || document.pointerLockElement !== renderer.domElement) return;
-  const sensitivity = 0.0022;
+  if (!deployed || paused || driving.car || document.pointerLockElement !== renderer.domElement) return;
+  const sensitivity = 0.0022*settings.sensitivity/100;
   yaw -= e.movementX * sensitivity;
   pitch = THREE.MathUtils.clamp(pitch + e.movementY * sensitivity, -1.25, 1.25);
 });
@@ -528,7 +593,13 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if(!gameOver.hidden)return;
-  if (e.code === 'Escape') creditsModal.classList.add('hidden');
+  if(e.code==='Escape'){
+    if(!creditsModal.classList.contains('hidden'))creditsModal.classList.add('hidden');
+    else if(paused){if(performance.now()-lastPause>300)resumePause();}
+    else if(deployed)openPause();
+    return;
+  }
+  if(paused)return;
   if (e.code === 'Tab' && deployed) {
     e.preventDefault();
     openMenu();
@@ -1141,7 +1212,7 @@ function updateSimulation(dt) {
   smoothedCamDist = THREE.MathUtils.lerp(smoothedCamDist, targetDist, Math.min(1, 14 * dt));
   impactShake = Math.max(0, impactShake - dt * 1.9);
   camera.position.copy(pivot).addScaledVector(probeDir, smoothedCamDist);
-  if (impactShake > 0) { camera.position.x += (Math.random() - 0.5) * impactShake; camera.position.y += (Math.random() - 0.5) * impactShake * 0.7; }
+  if (settings.shake && impactShake > 0) { camera.position.x += (Math.random() - 0.5) * impactShake; camera.position.y += (Math.random() - 0.5) * impactShake * 0.7; }
   camera.lookAt(pivot);
 
   const canGrapple = grappleCooldown<=0 && crime.wounds<4 && deployed && !driving.car && !zipline.riding && !grappleActive && Boolean(findGrappleDestination());
@@ -1251,7 +1322,22 @@ let lastDt = 0.016;
 
 function animate() {
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const elapsed=clock.getDelta();
+  if(paused)return;
+  const dt = Math.min(elapsed, 0.05);
+  if(settings.quality==='auto' && deployed){
+    frameMean+=(Math.min(elapsed,0.1)-frameMean)*0.05;
+    qualityTime+=elapsed;
+    if(qualityTime>=2){
+      qualityTime=0;
+      const next=frameMean>0.0195?Math.max(nativeRatio*0.72,renderRatio-0.10):
+        frameMean<0.0172?Math.min(nativeRatio,renderRatio+0.05):renderRatio;
+      if(Math.abs(next-renderRatio)>0.01){
+        renderRatio=next;renderer.setPixelRatio(renderRatio);
+        renderer.setSize(window.innerWidth,window.innerHeight);
+      }
+    }
+  }
   lastDt = dt;
 
   grappleCooldown=Math.max(0,grappleCooldown-dt);
@@ -1279,6 +1365,7 @@ function animate() {
     if(grappleActive){grappleActive=false;anchorMarker.visible=false;}
   }
   if(crime.failed && deployed)showFailure(crime.failed);
+  engineAudio.update(dt,driving,cars,playerPos,keys,deployed);
   minimap.update(dt, playerPos, driving.car ? Math.PI/2-driving.car.mesh.rotation.y : Math.PI-facing, deployed, Boolean(driving.car),crime);
   updateDistricts(camera);
   if (updateLighting(playerPos)) renderer.shadowMap.needsUpdate = true;

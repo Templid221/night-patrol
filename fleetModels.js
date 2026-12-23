@@ -16,7 +16,7 @@ export function normalized(source,yaw,length,width=Infinity){
 
 // The standalone exports bake the tyres into the chassis. Separate
 // triangles around each axle in vehicle coordinates, sharing vertex buffers.
-function axles(root,locations){
+function axles(root,locations,wheelMaterials,tireMaterial){
   const L=size(root).x,half=size(root).z/2;
   const hubs=locations.map(([x,r])=>{
     const hub=new THREE.Group();hub.name='rolling';
@@ -25,7 +25,30 @@ function axles(root,locations){
   const meshes=[];
   root.updateMatrixWorld(true);
   root.traverse(m=>{if(m.isMesh)meshes.push(m);});
+  // Refine the hub axes from the exported tyre vertices when the
+  // asset exposes a dedicated tyre material. This avoids eccentric rotation.
+  if(tireMaterial){
+    const bounds=hubs.map(()=>new THREE.Box3());
+    const p=new THREE.Vector3();
+    for(const m of meshes){
+      if(!tireMaterial.test(m.material.name))continue;
+      const v=m.geometry.attributes.position;
+      for(let i=0;i<v.count;i++){
+        p.fromBufferAttribute(v,i).applyMatrix4(m.matrixWorld);
+        const axle=p.x>=0?0:1;
+        bounds[axle].expandByPoint(p);
+      }
+    }
+    bounds.forEach((b,i)=>{
+      if(b.isEmpty())return;
+      if(b.max.x-b.min.x>1.3 || b.max.y-b.min.y>1.2 || b.max.y-b.min.y<0.2)return;
+      const center=b.getCenter(new THREE.Vector3());
+      hubs[i].position.set(center.x,center.y,0);
+      hubs[i].userData.radius=(b.max.y-b.min.y)/2;
+    });
+  }
   for(const m of meshes){
+    if(wheelMaterials && (!wheelMaterials.test(m.material.name) || /support|calip/i.test(m.material.name)))continue;
     const g=m.geometry.clone().applyMatrix4(m.matrixWorld),v=g.attributes.position;
     const groups=[[],[],[]],p=new THREE.Vector3(),q=new THREE.Vector3();
     for(let i=0;i<(g.index?.count??v.count);i+=3){
@@ -34,7 +57,8 @@ function axles(root,locations){
       let slot=0;
       if(Math.abs(p.z)>half*0.55)for(let k=0;k<2;k++){
         const h=hubs[k].position;
-        if((p.x-h.x)**2+(p.y-h.y)**2<(h.y*1.015)**2)slot=k+1;
+        const radius=hubs[k].userData.radius||h.y;
+        if((p.x-h.x)**2+(p.y-h.y)**2<(radius*1.10)**2)slot=k+1;
       }
       groups[slot].push(a,b,c);
     }
@@ -59,29 +83,45 @@ const definitions={
   e55:[Math.PI/2,4.72,2.05,[[0.31,0.071],[-0.27,0.071]]],
   diablo:[Math.PI/2,4.47,2.10,[[0.292,0.0693],[-0.306,0.0735]]]
 };
+const wheelMaterials={
+  mini:/misc_f_wheels_s|rim_|wheel_Carbon|MINI_GP_Lables2/i,
+  e55:/wheel_paint|brake_discs|Material #32|Material #48|blacklugnutds/i,
+  diablo:/Wheel1A|^Disk$|^material$/i,
+  armor:/tyre/i
+};
+const tires={
+  mini:/Wheel_tyre/i,
+  e55:/wheel_paint|Material #32|Material #48/i,
+  diablo:/Wheel1A/i,
+  armor:/tyre/i
+};
 const cache=new Map();
 function standalone(key){
   if(!cache.has(key)){
     const [yaw,l,w,hubs]=definitions[key];
-    cache.set(key,load('assets/fleet/'+key+'.glb').then(src=>axles(normalized(src,yaw,l,w),hubs)));
+    cache.set(key,load('assets/fleet/'+key+'.glb').then(src=>axles(normalized(src,yaw,l,w),hubs,wheelMaterials[key],tires[key])));
   }
   return cache.get(key);
 }
-export function spin(root,distance){
+export function spin(root,distance,absolute=false){
   if(!root.rolling){
     const hubs=[];
     root.traverse(m=>{if(m.name==='rolling')hubs.push(m);});
     // Keep Object3D references out of serializable userData.
     root.rolling=hubs;
   }
-  for(const h of root.rolling||[])h.rotation.z-=distance/(h.position.y||0.34);
+  for(const h of root.rolling||[]){
+    const radius=h.userData.radius||Math.max(0.16,h.position.y);
+    const rotation=distance/radius;
+    h.rotation.z=((absolute?0:h.rotation.z)-rotation)%(2*Math.PI);
+  }
 }
 export function personalCars(scene,batmobile){
   const mesh=new THREE.Group();mesh.position.set(8,0,22.65);scene.add(mesh);
   const joker={mesh,model:'Jokermobile',owner:'joker',halfW:2.97,halfD:1.5,height:2.65};
   for(const car of [batmobile,joker]){
     car.ready=standalone(car===joker?'haha':'armor').then(model=>{
-      car.mesh.clear();car.mesh.add(model);car.height=size(model).y;return true;
+      car.mesh.clear();car.mesh.add(model);delete car.mesh.rolling;car.height=size(model).y;return true;
     }).catch(e=>{console.error(e);return false;});
   }
   return joker;
@@ -103,9 +143,13 @@ async function trafficPack(){
     }
     const root=normalized(group,Math.PI/2,4.7,2.04);
     // Move pivots to vehicle space for a shared Z-axis spin.
+    root.updateMatrixWorld(true);
     for(const hub of [...group.children])if(hub.name==='rolling'){
       const pivot=new THREE.Group();pivot.name='rolling';hub.name='tyre';
-      pivot.position.copy(center(hub));root.add(pivot);pivot.attach(hub);
+      const wheelBounds=box(hub);
+      pivot.position.copy(wheelBounds.getCenter(new THREE.Vector3()));
+      pivot.userData.radius=(wheelBounds.max.y-wheelBounds.min.y)/2;
+      root.add(pivot);root.updateMatrixWorld(true);pivot.attach(hub);
     }
     return root;
   });
@@ -136,7 +180,7 @@ export function fleetViews(scene){
       const view=pool[slot];
       view.visible=true;view.position.copy(car.mesh.position);view.rotation.copy(car.mesh.rotation);
       const travel=car.travel??0;
-      spin(view,travel-(view.travel||0));view.travel=travel;
+      spin(view,travel,true);
       return true;
     },
     end(){pools.forEach((pool,i)=>{for(let j=used[i];j<pool.length;j++)pool[j].visible=false;});}

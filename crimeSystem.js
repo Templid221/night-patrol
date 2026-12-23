@@ -1,12 +1,12 @@
-import {interceptors} from './interceptors.js';
+import {interceptors} from './interceptors.js?v=34';
 import {createRecovery} from './recovery.js';
-import {createDispatch} from './dispatch.js?v=32';
+import {createDispatch} from './dispatch.js?v=34';
 
 export function createCrimeSystem(world) {
   const {scene,nearby,camera,driving,ranRed,stations,blockSpacing:step,civilians,hitCivilian,airPatrol}=world;
   const dispatch=createDispatch(world);
   const helis=interceptors(scene,nearby),gear=world.gear;
-  let speedingStop=0,vehicleStop=false;
+  let speedingTime=0,arrestGrace=0;
   let stolen=new WeakSet(),credits=2;
   const panel=document.getElementById('dispatch');
   const title=document.getElementById('assignment');
@@ -147,7 +147,7 @@ export function createCrimeSystem(world) {
   let wanted=0, pending=0, pendingQuota=0, pendingChaos=0, escape=0, caught=0, blind=0;
   let round=1,roundProgress=0,roundQuota=3,roundRemaining=360,failed=null;
   let wounds=0,hitGrace=0,violentHeat=0,airTracking=false,opportunisticCredited=false;
-  const detentionTime=3;
+  const detentionTime=5;
   let message='', notice=0, violation=0, cooldown=0, swing=0, shot=null, flash=0, fumes=0;
   let fireTime=0, spray=0, previousCar=null;
   const lastSeen=new THREE.Vector3();
@@ -438,7 +438,7 @@ export function createCrimeSystem(world) {
     }
   }
   function reset(newRole) {
-    credits=2;stolen=new WeakSet();gear.reset();speedingStop=0;vehicleStop=false;driving.detain(false);
+    credits=2;stolen=new WeakSet();gear.reset();speedingTime=arrestGrace=0;
     helis.update(0,player,0);
     role=newRole;
     joker=role==='joker';
@@ -554,7 +554,7 @@ export function createCrimeSystem(world) {
     return false;
   }
   function shoot(a,index,dt){
-    if(vehicleStop || speedingStop>0 || !joker || !wanted || blind>0 || a.down || a.stagger>0 || hitGrace>0 || time<a.nextShot)return;
+    if(!joker || !wanted || blind>0 || arrestGrace>0 || a.down || a.stagger>0 || hitGrace>0 || time<a.nextShot)return;
     const start=a.root.position.clone().add(new THREE.Vector3(0,1.3,0));
     const end=player.clone().add(new THREE.Vector3(0,1.15,0));
     const distance=start.distanceTo(end);
@@ -654,8 +654,10 @@ export function createCrimeSystem(world) {
   function pursuit(dt) {
     const car=driving.car;
     violation-=dt;
+    arrestGrace=Math.max(0,arrestGrace-dt);
     if(joker && car && car!==previousCar && !car.owner && !stolen.has(car)){
-      stolen.add(car);pending++;pendingQuota++;raise('Grand theft auto · evade police',2);
+      stolen.add(car);pending++;pendingQuota++;arrestGrace=8;
+      raise('Grand theft auto · evade police',2);
     }
     if(joker)for(const person of driving.victims.values()){
       hurtCivilian(person,true);
@@ -663,40 +665,43 @@ export function createCrimeSystem(world) {
     driving.victims.clear();
     if(joker && car && car===previousCar) {
       const red=ranRed(previous,player);
-      const speeding=Math.abs(driving.speed)*3.6>world.speedLimit(player);
-      if(red || (speeding && violation<=0)) {
-        raise(red?'Red light violation':'Speeding · pull over');
-        if(speeding && !speedingStop)speedingStop=6;
-        violation=8;
+      const speeding=Math.abs(driving.speed)*3.6>world.speedLimit(player)+5;
+      speedingTime=speeding?speedingTime+dt:0;
+      if(violation<=0 && (red || speedingTime>=2)) {
+        raise(red?'Red light violation · evade patrols':'Speeding · pull over or evade');
+        violation=15;
+        speedingTime=0;
       }
-    }
-    if(!car)speedingStop=0;
+    }else speedingTime=0;
     previousCar=car;
     previous.copy(player);
     airTracking=false;
     if(!wanted) return;
     const distance=Math.min(...dispatch.cops.filter(c=>c.mesh.visible&&!c.claimed&&!c.disabled)
       .map(c=>c.mesh.position.distanceTo(player)));
-    if(speedingStop>0 && car){
-      speedingStop=Math.max(0,speedingStop-dt);
-      if(distance<22 || !speedingStop){
-        vehicleStop=true;speedingStop=0;driving.detain(true);
-        say('GCPD override · vehicle detained');
-      }
-    }
-    const close=officers.some(a=>a.root.visible&&!a.down&&a.root.position.distanceTo(player)<3);
+    // A ticket only initiates a pursuit. Officers must physically reach
+    // the suspect and maintain contact with a stationary vehicle to arrest.
+    const adjacent=officers.some(a=>{
+      if(!a.root.visible || a.down || a.stagger>0)return false;
+      const unit=dispatch.cops[officers.indexOf(a)];
+      if(!unit.siren || unit.stop || unit.disabled)return false;
+      const p=a.root.position;
+      const reach=car?4.5:2.8;
+      if(Math.abs(p.y-player.y)>1.5 || p.distanceToSquared(player)>reach**2)return false;
+      return clear(p.clone().add(new THREE.Vector3(0,1,0)),player.clone().add(new THREE.Vector3(0,1,0)));
+    });
     const radius=90+wanted*18+(violentHeat>0?35:0);
     const aerial=blind<=0 && (airPatrol.detects(player,wanted) ||
       helis.units.some(u=>u.mesh.visible && u.mesh.position.distanceToSquared(player)<10000 &&
         clear(u.mesh.position,player.clone().add(new THREE.Vector3(0,1,0)))));
     airTracking=aerial;
-    const seen=vehicleStop || blind<=0 && (distance<radius || close || aerial);
+    const seen=blind<=0 && (distance<radius || adjacent || aerial);
     if(seen && (player.y<12||aerial))lastSeen.copy(player);
     const outside=Math.hypot(player.x-lastSeen.x,player.z-lastSeen.z)>radius;
     const hidden=!seen && outside;
     escape=hidden && !speedingNow()?escape+dt:0;
-    const detained=vehicleStop && Math.abs(driving.speed)<1 || seen && player.y<12 && (car?distance<9&&Math.abs(driving.speed)<1:close || distance<5);
-    caught=detained?caught+dt:Math.max(0,caught-dt*1.6);
+    const detained=arrestGrace<=0 && blind<=0 && adjacent && (!car || Math.abs(driving.speed)<1);
+    caught=detained?caught+dt:0;
     if(escape>=(violentHeat>0?12:8) || caught>=detentionTime) {
       const escaped=escape>=(violentHeat>0?12:8);
       if(escaped && joker) {
@@ -802,7 +807,7 @@ export function createCrimeSystem(world) {
       blaze.visible?blaze.position:null,wanted,blind>0);
     updateActors(dt);
     if(failed)return;
-    helis.update(dt,player,joker?wanted:0,blind>0 || vehicleStop || speedingStop>0,clear,(start,end)=>{
+    helis.update(dt,player,joker?wanted:0,blind>0 || arrestGrace>0,clear,(start,end)=>{
       trace(tracers[officers.length],start,end);
       if(damagePlayer('Helicopter hit')){
         burst.position.copy(end);flash=0.3;

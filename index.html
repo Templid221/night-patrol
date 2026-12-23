@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800;900&family=Cinzel:wght@800;900&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=recovery-30" />
+  <link rel="stylesheet" href="styles.css?v=34" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 </head>
@@ -19,7 +19,7 @@
     </div>
     <div id="stateReadout" class="state">LOADOUT STANDBY</div>
     <div id="gadgetReadout" class="sub">No primary gadget active</div>
-    <div class="controls-bar" id="controlHints">WASD Move · Shift Sprint · Space Jump/Glide · E Grapple · R / 1–4 Zipline · G Enter/Exit car · F Shock · Q Smoke · B Favorite · M Map · Tab Gear · V Model</div>
+    <div class="controls-bar" id="controlHints">WASD Move · Shift Sprint · Space Jump/Glide · E Grapple · R / 1–4 Zipline · G Enter/Exit car · F Shock · Q Smoke · B Favorite · M Map · Tab Gear · V Model · Esc Settings</div>
   </div>
 
   <aside id="dispatch" hidden>
@@ -124,6 +124,25 @@
     </div>
   </div>
 
+  <section id="pauseMenu" hidden role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+    <div class="pause-card">
+      <h2 id="pauseTitle">Paused</h2>
+      <label for="masterVolume">Master volume <output id="volumeValue">65%</output></label>
+      <input id="masterVolume" type="range" min="0" max="100" value="65" />
+      <label for="lookSensitivity">Mouse sensitivity <output id="sensitivityValue">100%</output></label>
+      <input id="lookSensitivity" type="range" min="50" max="200" value="100" />
+      <label for="graphicsQuality">Graphics quality</label>
+      <select id="graphicsQuality">
+        <option value="auto">Auto · target 60 FPS</option>
+        <option value="high">High · native detail</option>
+        <option value="performance">Performance</option>
+      </select>
+      <label class="pause-check"><input id="cameraShake" type="checkbox" checked /> Camera shake</label>
+      <button id="resumeGame" type="button">Resume game</button>
+      <button id="pauseGear" type="button">Change loadout</button>
+    </div>
+  </section>
+
   <section id="gameOver" hidden role="dialog" aria-modal="true" aria-labelledby="failureTitle">
     <div class="failure-panel">
       <span class="failure-kicker">NIGHT PATROL</span>
@@ -172,6 +191,6 @@
     </div>
   </div>
 
-  <script type="module" src="main.js?v=fleet33"></script>
+  <script type="module" src="main.js?v=34"></script>
 </body>
 </html>

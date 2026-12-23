@@ -1,4 +1,4 @@
-import {normalized} from './fleetModels.js';
+import {normalized} from './fleetModels.js?v=34';
 
 export function equipment(world){
   const {scene,camera,hand,blockSpacing:step}=world;

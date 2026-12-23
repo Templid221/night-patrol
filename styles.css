@@ -574,3 +574,20 @@ canvas {
   0%,58% {opacity:0;transform:translateY(20px);}
   100% {opacity:1;transform:none;}
 }
+
+#pauseMenu {position:fixed;inset:0;z-index:35;display:grid;place-items:center;
+  background:rgba(3,6,13,.58);backdrop-filter:blur(3px);padding:16px;}
+#pauseMenu[hidden] {display:none;}
+.pause-card {width:min(390px,100%);padding:26px 30px;background:linear-gradient(145deg,#151d2b,#080c16);
+  border:1px solid #857149;border-top:3px solid var(--gold);box-shadow:0 22px 80px #000c;
+  display:grid;gap:12px;color:var(--text-main);}
+.pause-card h2 {font:800 28px Cinzel,Georgia,serif;letter-spacing:.08em;color:#f0d58b;margin:0 0 8px;}
+.pause-card label {font-size:13px;font-weight:600;display:flex;justify-content:space-between;align-items:center;}
+.pause-card output {color:var(--gold);font-variant-numeric:tabular-nums;}
+.pause-card input[type=range] {width:100%;accent-color:var(--gold);cursor:pointer;}
+.pause-card select,.pause-card button {font:600 14px Inter,sans-serif;padding:10px 12px;background:#182231;color:#eef3f8;border:1px solid #526078;}
+.pause-card .pause-check {justify-content:flex-start;gap:9px;margin:4px 0 8px;}
+.pause-card input[type=checkbox] {accent-color:var(--gold);}
+#resumeGame {background:#e1ba63;color:#131a24;border-color:#e1ba63;cursor:pointer;}
+#pauseGear {cursor:pointer;}
+.pause-card button:hover {filter:brightness(1.2);}
