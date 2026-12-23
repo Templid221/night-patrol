@@ -1,12 +1,12 @@
-import {interceptors} from './interceptors.js?v=34';
+import {interceptors} from './interceptors.js?v=35';
 import {createRecovery} from './recovery.js';
-import {createDispatch} from './dispatch.js?v=34';
+import {createDispatch} from './dispatch.js?v=35';
 
 export function createCrimeSystem(world) {
   const {scene,nearby,camera,driving,ranRed,stations,blockSpacing:step,civilians,hitCivilian,airPatrol}=world;
   const dispatch=createDispatch(world);
   const helis=interceptors(scene,nearby),gear=world.gear;
-  let speedingTime=0,arrestGrace=0;
+  let speedingTime=0,arrestGrace=0,policeShotAt=0;
   let stolen=new WeakSet(),credits=2;
   const panel=document.getElementById('dispatch');
   const title=document.getElementById('assignment');
@@ -154,7 +154,10 @@ export function createCrimeSystem(world) {
   const previous=new THREE.Vector3(), player=new THREE.Vector3();
   function say(text) { message=text;notice=2.8; }
   function raise(reason,minimum=0) {
-    if(!wanted) lastSeen.copy(player);
+    if(!wanted){
+      lastSeen.copy(player);
+      if(joker)arrestGrace=Math.max(arrestGrace,10);
+    }
     wanted=Math.min(5,Math.max(minimum,wanted+1));
     escape=0;
     say(reason);
@@ -208,26 +211,47 @@ export function createCrimeSystem(world) {
     {type:'Bridge blockade',prop:'barrier',hp:3},
     {type:'Supply depot arson',prop:'cargo',hp:3,fire:true}
   ];
-  function siteFor(index,bridgeMission){
-    if(index===0){
-      const station=stations[0];
-      return {pos:new THREE.Vector3(station.x+10,0.45,station.z+17),region:'Old Gotham'};
-    }
-    if(bridgeMission){
-      const b=world.bridgeRoutes[(Math.floor(index/9)+(index%9===2?6:4))%world.bridgeRoutes.length];
-      const along=b.start+0.5*(b.end-b.start);
+  function siteFor(index,bridgeMission) {
+    if(bridgeMission && index>0){
+      const b=world.bridgeRoutes[Math.floor(Math.random()*world.bridgeRoutes.length)];
+      const along=b.start+(b.end-b.start)*(0.35+Math.random()*0.3);
       const longitudinal=b.sign*(b.islandHalf+along);
       const lateral=b.offset+(b.roadWidth/2+1.25);
-      return {pos:new THREE.Vector3(b.axis==='x'?longitudinal:lateral,b.roadHeight(along)+b.sidewalkHeight,b.axis==='z'?longitudinal:lateral),region:b.name,bridge:b};
+      return {pos:new THREE.Vector3(b.axis==='x'?longitudinal:lateral,b.roadHeight(along)+b.sidewalkHeight,
+        b.axis==='z'?longitudinal:lateral),region:b.name,bridge:b};
     }
-    const district=Math.floor((index-1)/2)%areaSites.length;
-    const anchor=areaSites[district];
-    const offset=index%2===0?step:0;
-    return {pos:new THREE.Vector3(anchor.x+9+offset,0.45,anchor.z+20),region:areaNames[district]};
+    // The first incident is within a few blocks of downtown. Later missions
+    // are drawn from all five districts. Prefer streets well away from HQ
+    // and currently visible patrols, and check the target footprint.
+    const district=index===0?4:Math.floor(Math.random()*5);
+    const anchor=district===4?{x:0,z:0}:areaSites[district];
+    const region=district===4?'Old Gotham':areaNames[district];
+    const candidates=[];
+    for(let dx=-5;dx<=5;dx++)for(let dz=-5;dz<=5;dz++){
+      if(index===0 && Math.hypot(dx,dz)<3)continue;
+      if(district===4 && dx>=3 && dx<=4 && dz>=3 && dz<=4)continue;
+      const cx=anchor.x+dx*step,cz=anchor.z+dz*step;
+      const gridRadius=Math.max(Math.abs(cx),Math.abs(cz))/step;
+      if(gridRadius>world.coast || (gridRadius>world.outerGridRadius && gridRadius<world.inland))continue;
+      for(const side of [-1,1]){
+        const pos=new THREE.Vector3(cx+9,0.12,cz+side*21.2);
+        if(stations.some(station=>Math.hypot(pos.x-station.x,pos.z-station.z)<(joker?200:105)))continue;
+        const blocked=nearby(pos,5).some(b=>b.max.y>0.7 && b.min.y<2.4 &&
+          pos.x+3.7>b.min.x && pos.x-3.7<b.max.x && pos.z+0.75>b.min.z && pos.z-0.75<b.max.z);
+        if(blocked)continue;
+        const policeDistance=Math.min(...dispatch.cops.map(c=>
+          Math.hypot(pos.x-c.mesh.position.x,pos.z-c.mesh.position.z)));
+        candidates.push({pos,region,policeDistance});
+      }
+    }
+    const safe=candidates.filter(c=>c.policeDistance>145);
+    const pool=joker && safe.length?safe:candidates;
+    if(pool.length)return pool[Math.floor(Math.random()*pool.length)];
+    return {pos:new THREE.Vector3(anchor.x+9,0.12,anchor.z+21.2),region};
   }
   function start() {
     const table=joker?jokerTypes:batTypes;
-    const definition=table[sequence%table.length];
+    const definition=table[sequence===0?Math.floor(Math.random()*2):Math.floor(Math.random()*table.length)];
     const bridgeMission=definition.type.includes('Bridge');
     const {pos,region,bridge}=siteFor(sequence,bridgeMission);
     sequence++;
@@ -260,6 +284,7 @@ export function createCrimeSystem(world) {
     if(joker) {
       pending++;
       pendingQuota++;
+      arrestGrace=Math.max(arrestGrace,8);
       raise('Crime committed · evade police');
     } else {
       scores.stopped++;
@@ -289,6 +314,7 @@ export function createCrimeSystem(world) {
       blind=2;
     }
     if(joker && mission && pos.distanceTo(mission.pos)<=radius && clear(pos,mission.pos)) {
+      if(mission.health===mission.maxHealth && wanted<4)arrestGrace=Math.max(arrestGrace,9);
       if(!wanted)raise('Alarm triggered · police dispatched');
       mission.health--;
       target.scale.setScalar(0.9+0.035*mission.health);
@@ -438,8 +464,8 @@ export function createCrimeSystem(world) {
     }
   }
   function reset(newRole) {
-    credits=2;stolen=new WeakSet();gear.reset();speedingTime=arrestGrace=0;
-    helis.update(0,player,0);
+    credits=2;stolen=new WeakSet();gear.reset();speedingTime=arrestGrace=policeShotAt=0;
+    helis.reset();
     role=newRole;
     joker=role==='joker';
     wanted=pending=pendingQuota=pendingChaos=escape=caught=sequence=next=blind=cooldown=swing=fumes=flash=notice=0;
@@ -522,7 +548,7 @@ export function createCrimeSystem(world) {
   function damagePlayer(source){
     if(failed || hitGrace>0)return false;
     wounds=Math.min(5,wounds+1);
-    hitGrace=0.75;
+    hitGrace=joker?2.8:1.6;
     if(wounds>=5){
       fail(joker?'Joker was eliminated after five police hits.':'Batman was overwhelmed by the criminals.','eliminated');
     }else say(source+' · '+(5-wounds)+'/5 health');
@@ -554,12 +580,12 @@ export function createCrimeSystem(world) {
     return false;
   }
   function shoot(a,index,dt){
-    if(!joker || !wanted || blind>0 || arrestGrace>0 || a.down || a.stagger>0 || hitGrace>0 || time<a.nextShot)return;
+    if(!joker || !wanted || blind>0 || arrestGrace>0 || world.protectedTraversal() || time<policeShotAt || a.down || a.stagger>0 || hitGrace>0 || time<a.nextShot)return;
     const start=a.root.position.clone().add(new THREE.Vector3(0,1.3,0));
     const end=player.clone().add(new THREE.Vector3(0,1.15,0));
     const distance=start.distanceTo(end);
-    if(distance>33 || distance<2 || !clear(start,end))return;
-    a.nextShot=time+1.55+index%3*0.24;
+    if(distance>26 || distance<2 || !clear(start,end))return;
+    a.nextShot=time+4+index%3*0.5;policeShotAt=time+4.5;
     const tracer=tracers[index];
     tracer.line.geometry.attributes.position.array.set([start.x,start.y,start.z,end.x,end.y,end.z]);
     tracer.line.geometry.attributes.position.needsUpdate=true;tracer.line.visible=true;tracer.life=0.11;
@@ -677,8 +703,12 @@ export function createCrimeSystem(world) {
     previous.copy(player);
     airTracking=false;
     if(!wanted) return;
-    const distance=Math.min(...dispatch.cops.filter(c=>c.mesh.visible&&!c.claimed&&!c.disabled)
-      .map(c=>c.mesh.position.distanceTo(player)));
+    const groundSight=dispatch.cops.some(c=>{
+      if(!c.mesh.visible || c.claimed || c.disabled)return false;
+      const p=c.mesh.position;
+      if(Math.abs(p.y-player.y)>10 || p.distanceToSquared(player)>(55+wanted*10)**2)return false;
+      return clear(p.clone().add(new THREE.Vector3(0,1.5,0)),player.clone().add(new THREE.Vector3(0,1,0)));
+    });
     // A ticket only initiates a pursuit. Officers must physically reach
     // the suspect and maintain contact with a stationary vehicle to arrest.
     const adjacent=officers.some(a=>{
@@ -691,11 +721,11 @@ export function createCrimeSystem(world) {
       return clear(p.clone().add(new THREE.Vector3(0,1,0)),player.clone().add(new THREE.Vector3(0,1,0)));
     });
     const radius=90+wanted*18+(violentHeat>0?35:0);
-    const aerial=blind<=0 && (airPatrol.detects(player,wanted) ||
-      helis.units.some(u=>u.mesh.visible && u.mesh.position.distanceToSquared(player)<10000 &&
-        clear(u.mesh.position,player.clone().add(new THREE.Vector3(0,1,0)))));
+    const aerial=blind<=0 && !world.protectedTraversal() && helis.units.some(u=>
+      u.mesh.visible && u.mesh.position.distanceToSquared(player)<10000 &&
+        clear(u.mesh.position,player.clone().add(new THREE.Vector3(0,1,0))));
     airTracking=aerial;
-    const seen=blind<=0 && (distance<radius || adjacent || aerial);
+    const seen=blind<=0 && (groundSight || adjacent || aerial);
     if(seen && (player.y<12||aerial))lastSeen.copy(player);
     const outside=Math.hypot(player.x-lastSeen.x,player.z-lastSeen.z)>radius;
     const hidden=!seen && outside;
@@ -807,13 +837,15 @@ export function createCrimeSystem(world) {
       blaze.visible?blaze.position:null,wanted,blind>0);
     updateActors(dt);
     if(failed)return;
-    helis.update(dt,player,joker?wanted:0,blind>0 || arrestGrace>0,clear,(start,end)=>{
+    const criminalAirThreat=!joker && mission && player.distanceTo(mission.pos)<150;
+    helis.update(dt,player,{active:true,joker,threat:joker?wanted:criminalAirThreat?1:0,
+      protected:blind>0 || arrestGrace>0 || world.protectedTraversal() || hitGrace>0},clear,(start,end,source)=>{
       trace(tracers[officers.length],start,end);
-      if(damagePlayer('Helicopter hit')){
+      if(damagePlayer(source)){
         burst.position.copy(end);flash=0.3;
         world.hit();
       }
-    });
+    },say);
     if(failed)return;
     if(driving.car?.damage && atBay() && Math.abs(driving.speed)<2){
       driving.service();say('Gotham Auto · repaired');

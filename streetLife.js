@@ -1,4 +1,4 @@
-import {fleetViews} from './fleetModels.js?v=34';
+import {fleetViews} from './fleetModels.js?v=35';
 import { junctions, trafficGrid } from './junctions.js?v=26';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
@@ -354,20 +354,21 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   const claimed = new Set();
   const freeCars = [];
   const views=fleetViews(scene);
-  function vehicle(){
+  function vehicle(parkedOnly=false){
     const car={mesh:new THREE.Object3D(),halfW:2.4,halfD:1.05,height:1.55,travel:0};
-    views.assign(car);
+    views.assign(car,parkedOnly);
     return car;
   }
   for (const { cx, cz } of grid) {
     for (const [ry, sx, sz] of [[0, 0, 1], [0, 0, -1], [Math.PI / 2, 1, 0], [Math.PI / 2, -1, 0]]) {
       for (let u = -15; u <= 15; u += 6) {
         if (rand() > 0.22) continue;
-        const flip = rand() < 0.5 ? 0 : Math.PI;
+        rand(); // Preserve the seeded distribution of parked cars.
         if (sz===1 && ((cx===-116 && cz===58) || (cx===116 && cz===-116))) continue;
         const x = cx + (sx ? sx * 22.4 : u), z = cz + (sz ? sz * 22.4 : u);
-        const rot = ry === 0 ? flip : (flip ? Math.PI / 2 : -Math.PI / 2);
-        const car = vehicle();
+        // Local +X is the nose. Face along the adjacent right-hand lane.
+        const rot = sx ? -sx*Math.PI/2 : sz>0?Math.PI:0;
+        const car = vehicle(true);
         car.mesh.position.set(x, 0, z);
         car.mesh.rotation.y = rot;
         car.paint = pick(PAINTS);
@@ -382,9 +383,10 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     const r = Math.max(Math.abs(x), Math.abs(z));
     if (r <= 5 || (r > outerGridRadius && r < inland)) continue;
     if (parkingRandom() < 0.4) continue;
-    const car = vehicle();
+    const car = vehicle(true);
     car.mesh.position.set(x * blockSpacing + (parkingRandom() - 0.5) * 20, 0, z * blockSpacing + 22.4);
-    car.mesh.rotation.y = parkingRandom() < 0.5 ? 0 : Math.PI;
+    parkingRandom();
+    car.mesh.rotation.y = Math.PI;
     car.paint = PAINTS[Math.floor(parkingRandom() * PAINTS.length)];
     parked.push(car);
   }
@@ -456,22 +458,26 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     car.mesh.rotation.copy(source.mesh.rotation);
     car.paint = source.paint;
     car.replace=()=>views.replace(car);
-    car.model=source.model;car.variant=source.variant;car.travel=source.travel;
+    views.setVariant(car,source.variant);car.travel=source.travel;
     freeCars.push(car);
     controlled = car;
     return car;
   }
   function leaveCar() { if(controlled?.emergency) controlled.siren=false; controlled = null; }
 
+  const carMatrix=new THREE.Matrix4(),carScale=new THREE.Vector3();
   function drawCar(car, observer) {
+    views.updateBounds(car);
     if(views.draw(car,observer,controlled)){cars.push(car);return;}
     const slot=lights.count++;
     const shell = car.mesh.position.distanceToSquared(observer) < 155**2 ? body : distantCars;
     car.mesh.updateMatrix();
-    shell.setMatrixAt(shell.count, car.mesh.matrix);
+    carScale.set(car.halfW/2.4,car.height/1.55,car.halfD/1.05);
+    carMatrix.copy(car.mesh.matrix).scale(carScale);
+    shell.setMatrixAt(shell.count, carMatrix);
     shell.setColorAt(shell.count++, _c.set(car.paint));
-    if (shell === body) wheels.setMatrixAt(wheels.count++, car.mesh.matrix);
-    lights.setMatrixAt(slot, car.mesh.matrix);
+    if (shell === body) wheels.setMatrixAt(wheels.count++, carMatrix);
+    lights.setMatrixAt(slot, carMatrix);
     cars.push(car);
   }
 
@@ -548,11 +554,14 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
           probe.routeTime=time+(i+route.phase)*route.cycle/route.count;
           updateBridgeCar(probe,0);
           const approach=signals.approach(probe);
+          const variant=(index*31+i)%11;
+          views.setVariant(probe,variant);
           const distance=probe.mesh.position.distanceToSquared(observer);
           if (distance>390**2 || (!relocated && distance<310**2) ||
             traffic.occupied(probe.mesh.position.x,probe.mesh.position.z,probe.mesh.position.y,7,probe) || traffic.blocked(probe) ||
             (approach && Math.abs(approach.distance)<18)) continue;
           const car=vehicle();
+          views.setVariant(car,variant);
           car.id=id;
           car.bridgeRoute=route;
           car.speed=route.speed;

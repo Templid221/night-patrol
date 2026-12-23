@@ -1,14 +1,14 @@
 import {createEngineAudio,unlockAudio,setVolume,pauseAudio} from './gameAudio.js';
-import {equipment} from './equipment.js?v=34';
+import {equipment} from './equipment.js?v=35';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
-import {createIntro} from './intro.js?v=34';
-import {createCrimeSystem} from './crimeSystem.js?v=34';
-import { createDriving } from './driving.js?v=34';
-import { createMinimap } from './minimap.js?v=fleet32';
+import {createIntro} from './intro.js?v=35';
+import {createCrimeSystem} from './crimeSystem.js?v=35';
+import { createDriving } from './driving.js?v=35';
+import { createMinimap } from './minimap.js?v=35';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
-import { buildGothamCity, landmarks } from './city.js?v=34';
+import { buildGothamCity, landmarks } from './city.js?v=35';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=streets-26';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=28';
@@ -51,7 +51,8 @@ function speedLimit(pos) {
   return radius>islandHalf && radius<mainlandEdge ? 80 : 50;
 }
 const crime=createCrimeSystem({scene,camera,nearby,driving,fleet,cars,ranRed,speedLimit,gear,hit:()=>impactShake=0.45,
-  bridgeRoutes,blockSpacing,outerGridRadius,inland,coast,stations:landmarks,civilians,hitCivilian,airPatrol,heading:()=>facing,
+  bridgeRoutes,blockSpacing,outerGridRadius,inland,coast,stations:landmarks,civilians,hitCivilian,airPatrol,
+  protectedTraversal:()=>grappleActive || zipline.riding || (!grounded && !driving.car && playerVel.y<-5),heading:()=>facing,
   hand:handPosition});
 function handPosition(){
     if(selectedCharacter==='joker' && jokerRig) return jokerRig.bones.rightHand.getWorldPosition(jokerRig.muzzle);

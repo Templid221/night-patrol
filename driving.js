@@ -1,5 +1,5 @@
 import {vehicleProfile,drivePerformance} from './vehicleProfiles.js';
-import {spin} from './fleetModels.js?v=34';
+import {spin} from './fleetModels.js?v=35';
 // Cars face local +X, like the existing traffic models. The same road profile
 // used by AI traffic supports the player across the suspension bridge ramps.
 export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, blockSpacing, islandHalf, mainlandEdge, mainlandOuter,civilians=[] }) {
@@ -123,6 +123,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
 
   function update(dt, keys, pos,ability=1) {
     const mesh = current.mesh;
+    length=current.halfW;width=current.halfD;
     impact=0;
     if(repair>0 && (repair-=dt)<=0)current.damage=0;
     const locked=current.damage>=100 || repair>0;
@@ -165,9 +166,9 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
       if(current.owner)spin(mesh,speed*step);
       candidate.y = height;
       mesh.position.copy(candidate);
-      const front = surface(candidate.x+Math.cos(angle)*1.6,candidate.z-Math.sin(angle)*1.6);
-      const rear = surface(candidate.x-Math.cos(angle)*1.6,candidate.z+Math.sin(angle)*1.6);
-      mesh.rotation.set(0,angle,flying ? 0 : front !== null && rear !== null ? Math.atan2(front-rear,3.2) : 0,'YXZ');
+      const front = surface(candidate.x+Math.cos(angle)*length*0.67,candidate.z-Math.sin(angle)*length*0.67);
+      const rear = surface(candidate.x-Math.cos(angle)*length*0.67,candidate.z+Math.sin(angle)*length*0.67);
+      mesh.rotation.set(0,angle,flying ? 0 : front !== null && rear !== null ? Math.atan2(front-rear,length*1.34) : 0,'YXZ');
     }
     pos.copy(mesh.position);
   }
@@ -175,6 +176,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
   function leave(pos) {
     if (!current || flying || repair>0 || Math.abs(speed) > 3) return false;
     const mesh = current.mesh, yaw = mesh.rotation.y;
+    length=current.halfW;width=current.halfD;
     for (const side of [1,-1,2,-2]) {
       const lateral = Math.abs(side) === 1;
       const distance = lateral ? width+1.1 : length+1.25;

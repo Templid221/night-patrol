@@ -231,7 +231,7 @@ export function createDispatch(world) {
       tone.frequency.setTargetAtTime(780+310*Math.sin(time*(driven?.emergency==='fire'?3:6)),audio.currentTime,0.02);
     }
     for(const unit of cops)if(unit.claimed && unit.stop)release(unit);
-    const desired=pursuit?Math.min(cops.length,2+level):backup?2:1;
+    const desired=pursuit?Math.min(cops.length,5,1+level):backup?2:1;
     const objective=pursuit?player:backup;
     const available=cops.filter(unit=>!unit.claimed && unit!==driven);
     const response=objective?new Set(available.slice().sort((a,b)=>

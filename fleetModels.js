@@ -129,19 +129,33 @@ export function personalCars(scene,batmobile){
 
 const names=['Cubara','Liga','Sedan','Terra','Post Van','Road Service','City Bus','Garbage Truck','Mini JCW F56','Mercedes-Benz W211 E55','Lamborghini Diablo SV'];
 const bodies=['BodyCubara','BodyLiga','SedanBody','Terra','BodyPost_Van_Low','BodyRdServTruck','BodyCityBus','BodyGarbageTruck'];
+// Length, width and overall height in city metres. Preserve the proportions
+// of each source mesh, including commercial vehicles.
+const dimensions=[
+  [4.35,1.85,1.35],[4.65,2.05,1.4],[4.55,1.95,1.5],[4.95,2.18,1.9],
+  [5.35,2.2,2.2],[5.65,2.25,2.55],[10.5,2.65,3.05],[8.1,2.6,3.2],
+  [4.44,2.08,1.48],[4.72,2.05,1.42],[4.47,2.1,1.12]
+];
+function applyDimensions(car){
+  const bounds=dimensions[car.variant];
+  if(car.dimensions===bounds)return;
+  car.dimensions=bounds;
+  car.halfW=bounds[0]/2;car.halfD=bounds[1]/2;car.height=bounds[2];
+}
 async function trafficPack(){
   const src=await load('traffic_ai_vehicles_lowpoly.glb');
   src.updateMatrixWorld(true);
   const wheels=[];
   src.traverse(o=>{if(!o.isMesh && /^Graphic/.test(o.name))wheels.push([o,center(o)]);});
-  return bodies.map(name=>{
+  return bodies.map((name,index)=>{
     const body=src.getObjectByName(name),bounds=box(body),group=new THREE.Group();
     group.attach(body);
     for(const [wheel,p] of wheels){
       if(p.x<bounds.min.x||p.x>bounds.max.x||p.z<bounds.min.z||p.z>bounds.max.z)continue;
       const hub=new THREE.Group();hub.position.copy(p);group.add(hub);hub.attach(wheel);hub.name='rolling';
     }
-    const root=normalized(group,Math.PI/2,4.7,2.04);
+    const [length,width]=dimensions[index];
+    const root=normalized(group,Math.PI/2,length,width);
     // Move pivots to vehicle space for a shared Z-axis spin.
     root.updateMatrixWorld(true);
     for(const hub of [...group.children])if(hub.name==='rolling'){
@@ -158,17 +172,31 @@ async function trafficPack(){
 // Pool close-up cars. Distant traffic stays in the instanced batches.
 export function fleetViews(scene){
   const templates=[],pools=names.map(()=>[]),used=new Uint8Array(names.length);
-  trafficPack().then(models=>models.forEach((model,i)=>templates[i]=model)).catch(console.error);
-  for(const [i,key] of [[8,'mini'],[9,'e55'],[10,'diablo']])standalone(key).then(m=>templates[i]=m).catch(console.error);
+  function register(model,i){
+    const bounds=size(model);
+    dimensions[i]=[bounds.x,bounds.z,bounds.y];
+    templates[i]=model;
+  }
+  trafficPack().then(models=>models.forEach(register)).catch(console.error);
+  for(const [i,key] of [[8,'mini'],[9,'e55'],[10,'diablo']])standalone(key).then(m=>register(m,i)).catch(console.error);
   let serial=0;
   return {
+    setVariant(car,index){
+      car.variant=index;
+      car.model=names[index];applyDimensions(car);
+    },
     replace(car){
-      car.variant=(car.variant+1)%names.length;
-      car.model=names[car.variant];car.damage=0;car.travel=0;
+      this.setVariant(car,(car.variant+1)%names.length);
+      car.damage=0;car.travel=0;
     },
-    assign(car){
-      car.variant=serial++%names.length;car.model=names[car.variant];
+    assign(car,parkedOnly=false){
+      let index=serial++%names.length;
+      // The two largest vehicles use the travel lanes. Kerb spaces are
+      // six metres long and cannot safely fit a bus or refuse truck.
+      while(parkedOnly && dimensions[index][0]>5.9)index=serial++%names.length;
+      this.setVariant(car,index);
     },
+    updateBounds:applyDimensions,
     begin(){used.fill(0);},
     draw(car,observer,controlled){
       const i=car.variant,prototype=templates[i],d=car.mesh.position.distanceToSquared(observer);
