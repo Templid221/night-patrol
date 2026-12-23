@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800;900&family=Cinzel:wght@800;900&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=45" />
+  <link rel="stylesheet" href="styles.css?v=46" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 </head>
@@ -30,15 +30,25 @@
     <div id="missionTask" hidden>
       <strong id="missionStep"></strong><p id="missionInstruction"></p>
       <div id="missionProgress" hidden><span></span></div>
-      <div id="puzzleBoard" hidden>
-        <div id="puzzleGoal"><b>GOAL</b><i></i><i></i><i></i><i></i></div>
-        <div id="puzzleCurrent"><b>LIVE</b><i>7</i><i>8</i><i>9</i><i>0</i></div>
-      </div>
     </div>
     <div id="threatRating"></div>
     <div id="pursuit"></div>
     <div id="crimeStats"></div>
     <small>Left click · Strike &nbsp; Right click · Throw</small>
+  </aside>
+  <aside id="hackTerminal" hidden aria-label="Live hacking terminal">
+    <div class="hack-header">
+      <div class="hack-brand"><span class="hack-connection"></span><span id="hackBrand">BATCOM // TERMINAL LINK</span></div>
+      <span id="hackRound" class="hack-round"></span>
+    </div>
+    <div class="hack-heading"><div><div id="hackMode" class="hack-mode"></div><h2 id="hackTitle"></h2></div><div class="hack-timer"><small>TIME LEFT</small><strong id="hackTime"></strong></div></div>
+    <div id="hackInstruction" class="hack-instruction"></div>
+    <div id="hackBoard" class="hack-board"></div>
+    <div id="hackTiming" hidden><div class="hack-timing-track"><div id="hackTimingZone"></div><div id="hackTimingCursor"></div></div><div class="hack-timing-labels"><span>WAIT</span><span>GREEN = PRESS X</span><span>WAIT</span></div></div>
+    <div class="hack-progress"><span id="hackProgressLabel"></span><div><i id="hackProgressFill"></i></div></div>
+    <div id="hackFeedback" class="hack-feedback" role="status"></div>
+    <div class="hack-footer"><span id="hackHint"></span><span id="hackThreat"></span></div>
+    <p class="hack-exit">WASD · Move away to disconnect &nbsp; / &nbsp; Q · Smoke</p>
   </aside>
   <div id="waypoint" hidden></div>
   <div id="repairMarker" hidden></div>
@@ -180,8 +190,8 @@
         <dt><kbd>Y</kbd></dt><dd>Refill Joker's sniper ammunition at an AUTO depot</dd>
       </dl></section>
       <section><h3>Crime objectives</h3><dl>
-        <dt><kbd>X</kbd></dt><dd>Interact, hold to perform a task, or time an override</dd>
-        <dt><kbd>7 8 9 0</kbd></dt><dd>Enter codes and operate puzzle terminals</dd>
+        <dt><kbd>X</kbd></dt><dd>Interact, hold to perform a task, or time an override in the hacking terminal</dd>
+        <dt><kbd>7 8 9 0</kbd></dt><dd>Enter codes and operate the hacking terminal; it connects automatically nearby</dd>
         <dt><kbd>Y</kbd></dt><dd>Analyze the objective or reveal a puzzle hint at the cost of time</dd>
       </dl></section>
       <section><h3>Driving &amp; flight</h3><dl>
@@ -255,6 +265,6 @@
     </div>
   </div>
 
-  <script type="module" src="main.js?v=45"></script>
+  <script type="module" src="main.js?v=46"></script>
 </body>
 </html>

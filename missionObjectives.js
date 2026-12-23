@@ -155,4 +155,5 @@ export const taskProgress=plan=>{
 export function nextTask(plan){
   plan.index++;plan.progress=plan.phase=plan.input=plan.successes=0;plan.hint=2.7-(plan.round-1)*.5;
 }
-export function inTimingWindow(plan){const p=plan.phase%2.2;const inset=(plan.round-1)*.09;return p>=.82+inset && p<=1.42-inset;}
+export function timingWindow(plan){const inset=(plan.round-1)*.09;return [.82+inset,1.42-inset];}
+export function inTimingWindow(plan){const p=plan.phase%2.2,[start,end]=timingWindow(plan);return p>=start && p<=end;}
