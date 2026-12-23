@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800;900&family=Cinzel:wght@800;900&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=44" />
+  <link rel="stylesheet" href="styles.css?v=45" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 </head>
@@ -19,7 +19,7 @@
     </div>
     <div id="stateReadout" class="state">LOADOUT STANDBY</div>
     <div id="gadgetReadout" class="sub">No primary gadget active</div>
-    <div class="controls-bar" id="controlHints">WASD Move · Shift Sprint · Space Jump/Glide · E Grapple · R / 1–4 Zipline · G Enter/Exit car · F Shock · Q Smoke · B Favorite · M Map · Tab Gear · V Model · Esc Settings</div>
+    <div class="controls-bar" id="controlHints">WASD Move · Shift Sprint · Space Jump/Glide · E Grapple · R / 1–4 Zipline · G Enter/Exit car · F Shock · Q Smoke · B Favorite · M Map · Tab Gear · V Model · K Controls · Esc Settings</div>
   </div>
 
   <aside id="dispatch" hidden>
@@ -65,7 +65,7 @@
       <header class="loadout-header">
         <div class="game-wordmark">NIGHT<span> PATROL</span></div>
 
-        <button type="button" id="creditsBtn">Credits</button>
+        <div class="loadout-header-actions"><button type="button" id="loadoutControls">Controls</button><button type="button" id="creditsBtn">Credits</button></div>
       </header>
 
       <main class="loadout-content">
@@ -151,9 +151,61 @@
       </select>
       <label class="pause-check"><input id="cameraShake" type="checkbox" checked /> Camera shake</label>
       <button id="resumeGame" type="button">Resume game</button>
+      <button id="pauseControls" type="button">Controls <kbd>K</kbd></button>
       <button id="pauseGear" type="button">Change loadout</button>
     </div>
   </section>
+
+  <dialog id="controlsMenu" aria-labelledby="controlsTitle">
+    <header class="controls-heading">
+      <div><span>NIGHT PATROL · FIELD GUIDE</span><h2 id="controlsTitle">Controls</h2></div>
+      <button type="button" id="closeControls" aria-label="Close controls">Close <kbd>Esc</kbd></button>
+    </header>
+    <div class="controls-grid">
+      <section><h3>Movement &amp; traversal</h3><dl>
+        <dt><kbd>W A S D</kbd></dt><dd>Move</dd>
+        <dt><kbd>Mouse</kbd></dt><dd>Look and aim</dd>
+        <dt><kbd>Shift</kbd></dt><dd>Sprint</dd>
+        <dt><kbd>Space</kbd></dt><dd>Jump; press and hold again while falling to glide.</dd>
+        <dt><kbd>E</kbd></dt><dd>Grapple to a rooftop</dd>
+        <dt><kbd>R</kbd> / <kbd>1–4</kbd></dt><dd>Board a zipline: 1 East End, 2 Bristol Heights, 3 West Coventry, 4 South Docks. R selects East End.</dd>
+        <dt><kbd>Space</kbd></dt><dd>Disembark the zipline while riding</dd>
+      </dl></section>
+      <section><h3>Combat &amp; equipment</h3><dl>
+        <dt><kbd>Left click</kbd></dt><dd>Melee attack or fire equipped weapon</dd>
+        <dt><kbd>Right click</kbd></dt><dd>Throw Batarang or Joker canister</dd>
+        <dt><kbd>J</kbd></dt><dd>Cycle melee, revolver and Joker's sniper</dd>
+        <dt><kbd>F</kbd></dt><dd>Shockwave</dd>
+        <dt><kbd>Q</kbd></dt><dd>Smoke pellet</dd>
+        <dt><kbd>Y</kbd></dt><dd>Refill Joker's sniper ammunition at an AUTO depot</dd>
+      </dl></section>
+      <section><h3>Crime objectives</h3><dl>
+        <dt><kbd>X</kbd></dt><dd>Interact, hold to perform a task, or time an override</dd>
+        <dt><kbd>7 8 9 0</kbd></dt><dd>Enter codes and operate puzzle terminals</dd>
+        <dt><kbd>Y</kbd></dt><dd>Analyze the objective or reveal a puzzle hint at the cost of time</dd>
+      </dl></section>
+      <section><h3>Driving &amp; flight</h3><dl>
+        <dt><kbd>G</kbd></dt><dd>Enter or exit a vehicle</dd>
+        <dt><kbd>W S</kbd></dt><dd>Accelerate, brake or reverse</dd>
+        <dt><kbd>A D</kbd></dt><dd>Steer</dd>
+        <dt><kbd>Space</kbd></dt><dd>Handbrake</dd>
+        <dt><kbd>Shift</kbd></dt><dd>Boost</dd>
+        <dt><kbd>C</kbd></dt><dd>Call for vehicle repair</dd>
+        <dt><kbd>N</kbd></dt><dd>Trade in a civilian vehicle at AUTO</dd>
+        <dt><kbd>H</kbd></dt><dd>Toggle siren in eligible emergency vehicles as Batman</dd>
+        <dt><kbd>T</kbd></dt><dd>Toggle flight in the Batmobile; land on a road</dd>
+        <dt><kbd>Z</kbd> / <kbd>X</kbd></dt><dd>Rise / descend while flying</dd>
+      </dl></section>
+      <section><h3>City &amp; menus</h3><dl>
+        <dt><kbd>M</kbd></dt><dd>Switch between city and street map</dd>
+        <dt><kbd>B</kbd></dt><dd>Favorite current location</dd>
+        <dt><kbd>Tab</kbd></dt><dd>Change loadout / resume from loadout</dd>
+        <dt><kbd>V</kbd></dt><dd>Swap Batman character model</dd>
+        <dt><kbd>K</kbd></dt><dd>Open or close this guide</dd>
+        <dt><kbd>Esc</kbd></dt><dd>Pause, settings, close menu, or skip intro</dd>
+      </dl></section>
+    </div>
+  </dialog>
 
   <section id="gameOver" hidden role="dialog" aria-modal="true" aria-labelledby="failureTitle">
     <div class="failure-panel">
@@ -203,6 +255,6 @@
     </div>
   </div>
 
-  <script type="module" src="main.js?v=44"></script>
+  <script type="module" src="main.js?v=45"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 import {createImpactEffects} from './aircraftEffects.js';
 import {normalized} from './fleetModels.js?v=41';
 
-// Two aircraft per district. A bounded response group takes turns firing.
+// One helicopter per district. The same five models are themed for the active role.
 const patrolCenters=[
   [0,0], [1450,0], [0,1450], [-1450,0], [0,-1450]
 ];
@@ -38,7 +38,7 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
     const blueNav=new THREE.MeshBasicMaterial({color:0x5faaff});
     const pinkNav=new THREE.MeshBasicMaterial({color:0xff49af});
     const redNav=new THREE.MeshBasicMaterial({color:0xff454e});
-    for(let i=0;i<patrolCenters.length*2;i++){
+    for(let i=0;i<patrolCenters.length;i++){
       const mesh=prototype.clone(),rotor=mesh.getObjectByName('rotor');
       const hub=new THREE.Group();mesh.add(hub);
       mesh.updateMatrixWorld(true);
@@ -67,7 +67,7 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
       nav[0].position.set(1.35,1.1,0);nav[1].position.set(-1.35,1.1,0);mesh.add(...nav);
       const light=new THREE.Mesh(beaconGeo,warningMat);
       light.position.set(0,3.1,0);mesh.add(light);light.visible=false;
-      const [x,z]=patrolCenters[Math.floor(i/2)],slot=i%2;
+      const [x,z]=patrolCenters[i],slot=i%2;
       mesh.position.set(avenue(x)+116,125+slot*25,avenue(z)+slot*116);scene.add(mesh);
       units.push({mesh,hub,materials,signs,light,beam,nav,policeBeam,jokerBeam,blueNav,pinkNav,x,z,slot,id:i,phase:i*1.7,warning:0,themed:null,
         engaged:false,shotAt:0,

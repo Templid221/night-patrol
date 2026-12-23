@@ -5,7 +5,7 @@ import {equipment} from './equipment.js?v=38';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=38';
-import {createCrimeSystem} from './crimeSystem.js?v=44';
+import {createCrimeSystem} from './crimeSystem.js?v=45';
 import { createDriving } from './driving.js?v=41';
 import { createMinimap } from './minimap.js?v=43';
 import { indexBounds } from './spatial.js';
@@ -77,7 +77,7 @@ const cityAudio=createCityAudio();
 document.addEventListener('pointerdown',unlockAudio,{once:true});
 document.addEventListener('click',unlockAudio,{once:true});
 document.addEventListener('keydown',unlockAudio,{once:true});
-const drivingControls = 'B Favorite · WASD Drive · Space Brake · Shift Boost · G Exit · C Police repair · N Trade at AUTO · M Map · Esc Settings';
+const drivingControls = 'B Favorite · WASD Drive · Space Brake · Shift Boost · G Exit · C Police repair · N Trade at AUTO · M Map · K Controls · Esc Settings';
 const minimap = createMinimap({islandHalf,mainlandEdge,mainlandOuter,blockSpacing,outerGridRadius,inland,coast,bridgeRoutes,ziplineRoutes:zipline.routes,batmobile,jokermobile,depots:gear.depots});
 
 // ---- Batman GLB model: one static mesh (no skeleton), so the whole body is animated as a single piece ----
@@ -358,6 +358,8 @@ try{
   if(typeof saved.shake==='boolean')settings.shake=saved.shake;
 }catch{}
 const pauseMenu=document.getElementById('pauseMenu');
+const controlsMenu=document.getElementById('controlsMenu');
+let controlsSource=null;
 const nativeRatio=Math.min(window.devicePixelRatio,1.5);
 let renderRatio=nativeRatio,frameMean=1/60,qualityTime=0;
 function setQuality(){
@@ -401,6 +403,24 @@ function resumePause(){
   paused=false;pauseMenu.hidden=true;keys.clear();pauseAudio(false);setMenuMusic(false);unlockAudio();
   renderer.domElement.requestPointerLock?.();
 }
+function openControls(source){
+  if(controlsMenu.open)return;
+  controlsSource=source;
+  if(source==='game')openPause();
+  controlsMenu.showModal();
+  document.getElementById('closeControls').focus();
+}
+function closeControls(){
+  if(!controlsMenu.open)return;
+  controlsMenu.close();
+  if(controlsSource==='game')resumePause();
+  else document.getElementById(controlsSource==='pause'?'pauseControls':'loadoutControls').focus();
+  controlsSource=null;
+}
+document.getElementById('loadoutControls').addEventListener('click',()=>openControls('loadout'));
+document.getElementById('pauseControls').addEventListener('click',()=>openControls('pause'));
+document.getElementById('closeControls').addEventListener('click',closeControls);
+controlsMenu.addEventListener('cancel',e=>{e.preventDefault();closeControls();});
 document.getElementById('resumeGame').addEventListener('click',resumePause);
 document.getElementById('pauseGear').addEventListener('click',()=>{
   paused=false;pauseMenu.hidden=true;pauseAudio(false);openMenu();
@@ -612,6 +632,13 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if(!gameOver.hidden)return;
+  if(controlsMenu.open){
+    if(e.code==='KeyK'||e.code==='Escape'){e.preventDefault();if(!e.repeat)closeControls();}
+    return;
+  }
+  if(e.code==='KeyK'&&!e.repeat){
+    e.preventDefault();openControls(paused?'pause':deployed?'game':'loadout');return;
+  }
   if(e.code==='Escape'){
     if(!creditsModal.classList.contains('hidden'))creditsModal.classList.add('hidden');
     else if(paused){if(performance.now()-lastPause>300)resumePause();}

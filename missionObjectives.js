@@ -1,3 +1,5 @@
+import {createPuzzle,puzzleProgress,PUZZLE_KEYS} from './missionPuzzles.js?v=45';
+
 // Each incident has a different sequence of tasks. Combat is one option
 // in a plan alongside timed access, rescue, transport and evacuation.
 export const batTypes=[
@@ -39,18 +41,34 @@ const point=(mission,offset,nearby)=>{
   }
   return candidate(offset)||candidate(-offset)||candidate(offset*.65)||candidate(-offset*.65)||p;
 };
-function codeSequence(){
-  return Array.from({length:3},()=>7+Math.floor(Math.random()*3));
+function codeSequence(round){
+  return Array.from({length:round+2},()=>PUZZLE_KEYS[Math.floor(Math.random()*PUZZLE_KEYS.length)]);
 }
 
-export function createMissionPlan(mission,definition,nearby){
+const terminals={
+  'Store robbery':['order','Decode the stolen safe manifest'],
+  'Smuggler interception':['balance','Match the shipment scanner load'],
+  'Hostage rescue':['dial','Calibrate the hostage lock'],
+  'Building fire rescue':['circuit','Isolate the emergency power circuit'],
+  'Gang blockade':['dial','Release the barrier locks'],
+  'Bridge ambush':['order','Decode the evacuation gate order'],
+  'Electrical fire':['balance','Balance the emergency power load'],
+  'Cargo theft':['order','Decode the cargo manifest'],
+  'Bridge sabotage':['balance','Synchronize the fictional device load'],
+  'Evidence swap':['order','Reorder the evidence scanner'],
+  'Traffic control takeover':['circuit','Reroute the signal circuit'],
+  'Bridge blockade':['dial','Set the barrier controller locks'],
+  'Supply depot sabotage':['circuit','Reroute the depot control circuit']
+};
+
+export function createMissionPlan(mission,definition,nearby,round=1){
   const at=n=>point(mission,n,nearby);
   const step=(kind,title,offset=0,options={})=>({kind,title,point:at(offset),...options});
   const hold=(title,offset,seconds,prop,options={})=>step('hold',title,offset,{seconds,prop,...options});
   const fight=()=>step('fight','Neutralize the suspects',0,{prop:definition.prop});
   const clue=(title,offset)=>hold(title,offset,1.6,'grid',{clue:true});
   const code=(title,offset,prop='grid')=>step('code',title,offset,{prop,seconds:1});
-  const timing=(title,offset,prop='grid')=>step('timing',title,offset,{prop,cycles:2});
+  const timing=(title,offset,prop='grid')=>step('timing',title,offset,{prop,cycles:round+1});
   const carry=(title,offset,prop='cargo')=>hold(title,offset,1.4,prop,{carry:true});
   const drop=(title,offset,vehicle=false)=>step(vehicle?'driveDrop':'deliver',title,offset,{prop:null});
   const safe=(title,offset)=>step('evacuate',title,offset,{prop:null});
@@ -102,18 +120,26 @@ export function createMissionPlan(mission,definition,nearby){
         timing('Set the second barrier',20,'barrier'),safe('Leave the bridge approach',46)];break;
     default:steps=[fight(),hold('Secure the scene',0,2,'evidence')];
   }
-  // Every mission must contain a genuine keyboard challenge. For missions
-  // without a vault code, insert a solvable circuit before the handoff.
+  // Each non-code mission gets a terminal suited to the incident.
+  let puzzle=null;
   if(!steps.some(task=>task.kind==='code')){
     let index=steps.findIndex(task=>task.carry||task.rescue||task.kind==='evacuate'||task.kind==='deliver'||task.kind==='driveDrop');
     if(index<0)index=Math.max(1,steps.length-1);
     const next=steps[index];
-    steps.splice(index,0,{kind:'puzzle',title:'Match the security circuit',point:next.point.clone(),
+    const [kind,title]=terminals[definition.type]||['circuit','Route the security circuit'];
+    puzzle=createPuzzle(kind,round);
+    steps.splice(index,0,{kind:'puzzle',title,point:next.point.clone(),
       prop:'grid',guardSafe:Boolean(next.guardSafe),stealth:Boolean(next.stealth)});
   }
-  const circuitGoal=makeCircuitGoal();
-  return {steps,index:0,progress:0,phase:0,input:0,successes:0,code:codeSequence(),hint:0,carrying:false,
-    puzzleSolved:false,circuit:0,circuitGoal,circuitHint:null,
+  const codeClue=codeSequence(round);
+  const securityCode=codeClue.slice();
+  let codeRule='Enter the sequence as shown';
+  if(definition.plan==='defuse'){securityCode.reverse();codeRule='Enter the sequence in reverse';}
+  if(definition.plan==='evidence'){securityCode.sort((a,b)=>a-b);codeRule='Enter the digits from lowest to highest';}
+  if(definition.plan==='grid'){securityCode.push(securityCode.shift());codeRule='Move the first digit to the end';}
+  if(definition.plan==='armored'){securityCode.unshift(securityCode.pop());codeRule='Move the last digit to the front';}
+  return {steps,index:0,progress:0,phase:0,input:0,successes:0,code:securityCode,codeClue,codeRule,round,puzzle,hint:0,carrying:false,
+    puzzleSolved:false,
     rescued:false,penalty:0,activated:false};
 }
 
@@ -123,32 +149,10 @@ export const taskProgress=plan=>{
   if(task.kind==='hold')return Math.min(1,plan.progress/task.seconds);
   if(task.kind==='code')return plan.input/plan.code.length;
   if(task.kind==='timing')return plan.successes/task.cycles;
-  if(task.kind==='puzzle')return 1-[0,1,2,3].filter(i=>((plan.circuit^plan.circuitGoal)&(1<<i))!==0).length/4;
+  if(task.kind==='puzzle')return puzzleProgress(plan.puzzle);
   return 0;
 };
 export function nextTask(plan){
-  plan.index++;plan.progress=plan.phase=plan.input=plan.successes=0;plan.hint=2.7;plan.circuitHint=null;
+  plan.index++;plan.progress=plan.phase=plan.input=plan.successes=0;plan.hint=2.7-(plan.round-1)*.5;
 }
-export function inTimingWindow(plan){const p=plan.phase%2.2;return p>=.82 && p<=1.42;}
-
-// Four lamps. A switch toggles itself and its immediate neighbors. The
-// matrix is invertible; a goal constructed from two or three distinct
-// switches always has a valid, nontrivial solution.
-export const CIRCUIT_KEYS=[7,8,9,0];
-export function toggleCircuit(mask,index){
-  const flip=(1<<index)|(1<<((index+1)%4))|(1<<((index+3)%4));
-  return mask^flip;
-}
-function makeCircuitGoal(){
-  const order=[0,1,2,3];
-  for(let i=3;i>0;i--){const j=Math.floor(Math.random()*(i+1));[order[i],order[j]]=[order[j],order[i]];}
-  return order.slice(0,Math.random()<.5?2:3).reduce(toggleCircuit,0);
-}
-export function circuitHint(plan){
-  for(let mask=1;mask<16;mask++){
-    let value=plan.circuit;
-    for(let i=0;i<4;i++)if(mask&(1<<i))value=toggleCircuit(value,i);
-    if(value===plan.circuitGoal)return CIRCUIT_KEYS.find((_,i)=>mask&(1<<i));
-  }
-  return null;
-}
+export function inTimingWindow(plan){const p=plan.phase%2.2;const inset=(plan.round-1)*.09;return p>=.82+inset && p<=1.42-inset;}

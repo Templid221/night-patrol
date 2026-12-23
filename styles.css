@@ -614,3 +614,32 @@ canvas {
 #puzzleBoard i {height:24px;display:grid;place-items:center;border:1px solid #4c6170;border-radius:3px;background:#17202a;color:#9aaeba;font:700 12px Inter,sans-serif;font-style:normal;}
 #puzzleBoard i.lit {background:#256852;border-color:#71e9b7;color:#e9fff6;box-shadow:inset 0 0 7px #6be8b344;}
 #puzzleBoard i.hinted {outline:2px solid #ffd366;outline-offset:1px;}
+
+.loadout-header-actions {margin-left:auto;display:flex;gap:10px;}
+#loadoutControls {background:#142030cc;color:#dce8f6;border:1px solid #536e84;padding:9px 17px;font:700 13px Inter,sans-serif;cursor:pointer;}
+#loadoutControls:hover {border-color:#38e8ff;color:#38e8ff;}
+#controlsMenu {width:min(1160px,calc(100% - 28px));max-height:calc(100dvh - 28px);overflow:auto;padding:0;color:#eef3f8;
+  background:linear-gradient(145deg,#151d2b,#080c16 80%);border:1px solid #857149;border-top:3px solid var(--gold);box-shadow:0 24px 90px #000d;}
+#controlsMenu::backdrop {background:rgba(3,6,13,.76);backdrop-filter:blur(4px);}
+.controls-heading {display:flex;align-items:center;justify-content:space-between;gap:16px;padding:24px 28px 18px;border-bottom:1px solid #39475a;}
+.controls-heading span {font:700 10px Inter,sans-serif;letter-spacing:.17em;color:#9daec4;}
+.controls-heading h2 {margin:5px 0 0;font:800 30px Cinzel,Georgia,serif;color:#f0d58b;}
+.controls-heading button {padding:9px 14px;background:#182231;border:1px solid #53647b;color:#f0f5fa;font:600 13px Inter,sans-serif;cursor:pointer;}
+.controls-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;padding:22px 28px 28px;align-items:start;}
+.controls-grid section {padding:14px 16px;background:#101927;border:1px solid #344257;border-left:2px solid #b99652;}
+.controls-grid h3 {margin:0 0 9px;color:#f0d58b;font:700 12px Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;}
+.controls-grid dl {display:grid;grid-template-columns:minmax(92px,auto) 1fr;gap:0 12px;align-items:baseline;margin:0;}
+.controls-grid dt,.controls-grid dd {margin:0;border-top:1px solid #263547;padding:7px 0;font:500 12px/1.4 Inter,sans-serif;}
+#controlsMenu kbd,#pauseControls kbd {display:inline-block;padding:2px 5px;background:#243348;border:1px solid #53667e;color:#e5edf7;font:700 11px/1.3 'JetBrains Mono',monospace;border-radius:3px;}
+#pauseControls {cursor:pointer;}
+#pauseControls kbd {margin-left:7px;}
+@media(max-width:680px){.controls-grid {grid-template-columns:1fr;padding:14px;gap:12px;}.controls-heading {padding:16px;}.controls-heading h2 {font-size:24px;}}
+
+@media(min-width:1050px){
+  .controls-grid {grid-template-columns:repeat(3,minmax(0,1fr));grid-template-areas:'movement combat driving' 'crime city driving';}
+  .controls-grid section:nth-child(1) {grid-area:movement;}
+  .controls-grid section:nth-child(2) {grid-area:combat;}
+  .controls-grid section:nth-child(3) {grid-area:crime;}
+  .controls-grid section:nth-child(4) {grid-area:driving;}
+  .controls-grid section:nth-child(5) {grid-area:city;}
+}

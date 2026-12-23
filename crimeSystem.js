@@ -1,6 +1,7 @@
-import {batTypes,jokerTypes,createMissionPlan,currentTask,taskProgress,nextTask,inTimingWindow,toggleCircuit,circuitHint,CIRCUIT_KEYS} from './missionObjectives.js?v=44';
+import {enterPuzzle,puzzleHint,puzzleView,PUZZLE_KEYS} from './missionPuzzles.js?v=45';
+import {batTypes,jokerTypes,createMissionPlan,currentTask,taskProgress,nextTask,inTimingWindow} from './missionObjectives.js?v=45';
 import {playAircraftCrash} from './gameAudio.js';
-import {interceptors} from './interceptors.js?v=44';
+import {interceptors} from './interceptors.js?v=45';
 import {createRecovery} from './recovery.js';
 import {createDispatch} from './dispatch.js?v=44';
 
@@ -284,7 +285,7 @@ export function createCrimeSystem(world) {
     sequence++;
     const {type,prop,count=0,hp=2,fire=false}=definition;
     mission={type,kind:definition.plan,pos,region,remaining:bridge||player.distanceTo(pos)>700?175:125,health:hp,maxHealth:hp,fire,bridge,prop};
-    mission.plan=createMissionPlan(mission,definition,nearby);
+    mission.plan=createMissionPlan(mission,definition,nearby,round);
     beacon.visible=true;beacon.position.copy(pos);
     target.position.copy(pos);
     for(const [name,obj] of objectives)obj.visible=name===prop;
@@ -351,7 +352,7 @@ export function createCrimeSystem(world) {
       say('Civilian freed · stay close during the escort');
     }
     if(task.extinguish){blaze.visible=false;spray=0;}
-    if(joker && (task.kind==='code'||task.kind==='timing'))objectiveAlarm('Security alarm · finish the plan and escape');
+    if(joker && (task.kind==='code'||task.kind==='timing'||task.kind==='puzzle'))objectiveAlarm('Security alarm · finish the plan and escape');
     nextTask(plan);
     if(!currentTask(plan)){
       if(joker && mission.fire)ignite(mission.pos);
@@ -392,8 +393,7 @@ export function createCrimeSystem(world) {
     if(!mission)return;
     const plan=mission.plan,task=currentTask(plan);
     if(!nearbyTask(task))return;
-    if(task.kind==='code'){plan.hint=3;return;}
-    if(task.kind==='puzzle'){say('Use 7, 8, 9 and 0 to change the lamps. Y gives a hint.');return;}
+    if(task.kind==='code'||task.kind==='puzzle'){say('Use the number keys to solve this terminal. Y gives a hint.');return;}
     if(task.kind==='timing'){
       if(inTimingWindow(plan)){
         plan.successes++;plan.phase=0;
@@ -412,9 +412,13 @@ export function createCrimeSystem(world) {
     if(!nearbyTask(task))return;
     if(task.kind==='puzzle'){
       if((task.guardSafe&&guardDanger())||(task.stealth&&policeDanger())){say('Use smoke or clear the guards first');return;}
-      const index=CIRCUIT_KEYS.indexOf(number);if(index<0)return;
-      plan.circuit=toggleCircuit(plan.circuit,index);plan.circuitHint=null;
-      if(plan.circuit===plan.circuitGoal)advanceTask();
+      const result=enterPuzzle(plan.puzzle,number);
+      if(result==='solved')advanceTask();
+      else if(result==='wrong'){
+        mission.remaining=Math.max(1,mission.remaining-(3+round));
+        say('Incorrect input · terminal reset');
+        if(joker)objectiveAlarm('Security alert · incorrect terminal input');
+      }
       return;
     }
     if(task.kind!=='code')return;
@@ -423,7 +427,7 @@ export function createCrimeSystem(world) {
       if(plan.input===plan.code.length)advanceTask();
     }else{
       plan.input=0;plan.hint=2.5;
-      mission.remaining=Math.max(1,mission.remaining-4);
+      mission.remaining=Math.max(1,mission.remaining-(3+round));
       if(joker)objectiveAlarm('Wrong code · security alert');
       say('Incorrect sequence · try again');
     }
@@ -431,12 +435,13 @@ export function createCrimeSystem(world) {
   function assist(){
     const plan=mission?.plan,task=currentTask(plan);
     if(task && nearbyTask(task)){
+      const penalty=2+round;
       if(task.kind==='puzzle'){
-        plan.circuitHint=circuitHint(plan);plan.hint=4;
-        mission.remaining=Math.max(1,mission.remaining-3);
-        say('Circuit hint · time penalty 3s');return;
+        plan.puzzle.hint=puzzleHint(plan.puzzle);plan.hint=4;
+        mission.remaining=Math.max(1,mission.remaining-penalty);
+        say('Terminal hint · time penalty '+penalty+'s');return;
       }
-      if(task.kind==='code'){plan.hint=4;say('Security sequence reviewed');return;}
+      if(task.kind==='code'){plan.hint=4;mission.remaining=Math.max(1,mission.remaining-penalty);say('Security clue reviewed · time penalty '+penalty+'s');return;}
     }
     if(joker && atBay()){gear.refill();say('Sniper ammunition replenished');return;}
     if(task)say('Next objective · '+task.title+' · '+Math.round(task.point.distanceTo(player))+' m');
@@ -1009,18 +1014,23 @@ export function createCrimeSystem(world) {
         instruction='Hold X near the objective · '+Math.ceil(Math.max(0,task.seconds-plan.progress))+'s';
         if(task.guardSafe&&guardDanger())instruction='Guards watching · use smoke or neutralize them';
         if(task.stealth&&policeDanger())instruction='Police watching · use smoke or break sight';
-        if(task.clue)instruction+=' · Memorize '+plan.code.join(' – ');
+        if(task.clue)instruction+=' · '+plan.codeClue.join(' – ')+' · '+plan.codeRule;
       }
-      if(task.kind==='code')instruction='Enter 7 / 8 / 9 · '+plan.input+'/3 · '+(plan.hint>0?plan.code.join(' – '):'Y to review code');
+      if(task.kind==='code')instruction=plan.codeRule+' · '+plan.input+'/'+plan.code.length+' · '+(plan.hint>0?plan.codeClue.join(' – '):'Y to review clue (−'+(2+round)+'s)');
       if(task.kind==='puzzle'){
+        const view=puzzleView(plan.puzzle);
+        label(goalLamps[0].parentElement.firstElementChild,view.labels[0]);
+        label(currentLamps[0].parentElement.firstElementChild,view.labels[1]);
         for(let i=0;i<4;i++){
-          goalLamps[i].classList.toggle('lit',Boolean(plan.circuitGoal&(1<<i)));
-          currentLamps[i].classList.toggle('lit',Boolean(plan.circuit&(1<<i)));
-          currentLamps[i].classList.toggle('hinted',plan.hint>0&&plan.circuitHint===CIRCUIT_KEYS[i]);
+          label(goalLamps[i],view.goal[i].text);label(currentLamps[i],view.live[i].text);
+          goalLamps[i].classList.toggle('lit',Boolean(view.goal[i].lit));
+          currentLamps[i].classList.toggle('lit',Boolean(view.live[i].lit));
+          currentLamps[i].classList.toggle('hinted',plan.hint>0&&plan.puzzle.hint===PUZZLE_KEYS[i]&&['circuit','dial'].includes(plan.puzzle.kind));
+          goalLamps[i].classList.toggle('hinted',plan.hint>0&&plan.puzzle.hint===PUZZLE_KEYS[i]&&['order','balance'].includes(plan.puzzle.kind));
         }
-        instruction=nearbyTask(task)?'7 / 8 / 9 / 0 flips a lamp and its two neighbors · match the goal':'Approach the circuit terminal';
-        if(plan.hint>0&&plan.circuitHint!==null)instruction+=' · Try '+plan.circuitHint;
-        else instruction+=' · Y hint (−3s)';
+        instruction=nearbyTask(task)?view.instruction:'Approach the terminal';
+        if(plan.hint>0&&plan.puzzle.hint!==null)instruction+=' · Try '+plan.puzzle.hint;
+        else instruction+=' · Y hint (−'+(2+round)+'s)';
       }
       if(task.kind==='timing')instruction=(inTimingWindow(plan)?'GREEN · PRESS X NOW':'Wait for the green window')+' · '+plan.successes+'/'+task.cycles;
       if(task.kind==='escort')instruction='Stay within 18 m of the civilian · walk to the safe marker';
