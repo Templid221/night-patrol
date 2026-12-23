@@ -1,10 +1,10 @@
 import {recordDamage,clearDamage} from './vehicleDamage.js';
 import {vehicleProfile,drivePerformance} from './vehicleProfiles.js';
-import {spin} from './fleetModels.js?v=38';
+import {spin} from './fleetModels.js?v=39';
 // Cars face local +X, like the existing traffic models. The same road profile
 // used by AI traffic supports the player across the suspension bridge ramps.
 export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, blockSpacing, islandHalf, mainlandEdge, mainlandOuter,civilians=[],onCrash,onSkid }) {
-  let current = null;
+  let current = null, hitCar=null;
   let speed=0,flying=false,role,repair=0,impact=0,crashRecovery=0,crashAge=1,crashStrength=0,crashDirection=1,crashRoll=1,pitch=0,roll=0,skidClock=0;
   const victims=new Map();
   function toggleFlight(){
@@ -27,7 +27,18 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
       p.x+=Math.cos(current.mesh.rotation.y)*current.halfW*direction;
       p.z-=Math.sin(current.mesh.rotation.y)*current.halfW*direction;
       p.y+=.45;
-      onCrash?.(current,p,impact,velocity);
+      if(hitCar){
+        const other=hitCar,q=other.mesh.position,yaw=other.mesh.rotation.y;
+        const alignment=Math.cos(current.mesh.rotation.y-yaw)*direction;
+        const relative=Math.abs(velocity-(other.actualSpeed||0)*alignment);
+        const secondary=Math.max(4,Math.round((relative*relative)*.09+damage*.25));
+        const dx=current.mesh.position.x-q.x,dz=current.mesh.position.z-q.z;
+        const end=dx*Math.cos(yaw)-dz*Math.sin(yaw)>=0?1:-1;
+        other.damage=Math.min(100,(other.damage||0)+secondary);
+        recordDamage(other,end,secondary,dx*Math.sin(yaw)+dz*Math.cos(yaw)>=0?1:-1);
+        other.accidentHold=45;
+      }
+      onCrash?.(current,p,impact,velocity,hitCar);
     }
     speed=0;
   }
@@ -83,7 +94,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
   function enter(pos, selected) {
     role=selected;impact=0;
     const source = closest(pos);
-    if (!source || (source.emergency && role!=='batman') || (source.owner && source.owner!==role)) return false;
+    if (!source || source.emergency==='medical' || (source.emergency && role!=='batman') || (source.owner && source.owner!==role)) return false;
     length=source.halfW;
     width=source.halfD;
     current = takeCar(source);
@@ -124,7 +135,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
       const hx = other.halfW*oc + other.halfD*os, hz = other.halfW*os + other.halfD*oc;
       if (overlaps(x,z,yaw,p.x,p.z,hx,hz)) {
         // If traffic bumps into a stationary car, allow the player to move away.
-        if (Math.hypot(p.x-x,p.z-z) <= Math.hypot(p.x-current.mesh.position.x,p.z-current.mesh.position.z)+0.0001) return false;
+        if (Math.hypot(p.x-x,p.z-z) <= Math.hypot(p.x-current.mesh.position.x,p.z-current.mesh.position.z)+0.0001){hitCar=other;return false;}
       }
     }
     for(const person of localPeople){
@@ -144,7 +155,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
   function update(dt, keys, pos,ability=1) {
     const mesh = current.mesh;
     length=current.halfW;width=current.halfD;
-    impact=0;
+    impact=0;hitCar=null;
     if(repair>0 && (repair-=dt)<=0)clearDamage(current);
     crashRecovery=Math.max(0,crashRecovery-dt);
     crashAge+=dt;

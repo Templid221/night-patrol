@@ -1,7 +1,7 @@
 import {playAircraftCrash} from './gameAudio.js';
 import {interceptors} from './interceptors.js?v=38';
 import {createRecovery} from './recovery.js';
-import {createDispatch} from './dispatch.js?v=37';
+import {createDispatch} from './dispatch.js?v=39';
 
 export function createCrimeSystem(world) {
   const {scene,nearby,camera,driving,ranRed,stations,blockSpacing:step,civilians,hitCivilian,airPatrol}=world;
@@ -627,6 +627,7 @@ export function createCrimeSystem(world) {
     driver.root.visible=false;
     for(const [i,a] of officers.entries()) {
       const cop=dispatch.cops[i],p=cop.mesh.position;
+      if(cop.accident){a.root.visible=false;continue;}
       if(cop.stop){
         a.root.visible=Boolean(cop.stop.arrest);
         if(a.root.visible){
@@ -930,7 +931,8 @@ export function createCrimeSystem(world) {
     }
     display();
   }
-  return {update,attack,reset,
+  return {update,attack,reset,reportAccident(pos,other){dispatch.reportAccident(pos,other);say("Accident reported · police and EMS responding");},
+    get accident(){return dispatch.accident?.pos;},
     buy(){
       if(!driving.car?.replace || !atBay() || Math.abs(driving.speed)>1 || wanted || driving.repair>0){
         say('Stop a civilian car at AUTO outside pursuit');return;
@@ -957,7 +959,7 @@ export function createCrimeSystem(world) {
       b.noGrapple=true;return b;
     },
     get airUnits(){return airPatrol.units.concat(helis.units);},
-    get responders(){return dispatch.cops;},
+    get responders(){return [...dispatch.cops,dispatch.ambulance];},
     get searchCenter(){return lastSeen;},
     get hidden(){return hiddenNow;},
     get searchRadius(){

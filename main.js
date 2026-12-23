@@ -5,12 +5,12 @@ import {equipment} from './equipment.js?v=38';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=38';
-import {createCrimeSystem} from './crimeSystem.js?v=38';
-import { createDriving } from './driving.js?v=38';
-import { createMinimap } from './minimap.js?v=38';
+import {createCrimeSystem} from './crimeSystem.js?v=39';
+import { createDriving } from './driving.js?v=39';
+import { createMinimap } from './minimap.js?v=39';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
-import { buildGothamCity, landmarks } from './city.js?v=38';
+import { buildGothamCity, landmarks } from './city.js?v=39';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=streets-26';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=28';
@@ -49,7 +49,7 @@ const grappleBounds=indexBounds(colliders.filter(b=>!b.noGrapple));
 const airPatrol=createAirPatrol(scene,batmobile,nearby);
 const roadEffects=createImpactEffects(scene);
 const driving = createDriving({cars,takeCar,leaveCar,nearby,bridgeRoutes,blockSpacing,islandHalf,mainlandEdge,mainlandOuter,civilians,
-  onCrash:(car,pos,strength)=>{roadEffects.roadImpact(pos,strength);playVehicleCrash(strength);impactShake=Math.max(impactShake,strength);},
+  onCrash:(car,pos,strength,velocity,other)=>{roadEffects.roadImpact(pos,strength);playVehicleCrash(strength);impactShake=Math.max(impactShake,strength);if(other)crime.reportAccident(pos,other);},
   onSkid:(car,strength)=>{
     const yaw=car.mesh.rotation.y,p=car.mesh.position.clone();
     p.x-=Math.cos(yaw)*car.halfW*.6;p.z+=Math.sin(yaw)*car.halfW*.6;p.y+=.12;
@@ -1260,7 +1260,7 @@ function updateSimulation(dt) {
     status = 'AIRBORNE';
   } else if (driving.closest(playerPos)) {
     const car=driving.closest(playerPos);
-    status=car.owner && car.owner!==selectedCharacter?'RESTRICTED · '+car.owner.toUpperCase()+' ONLY':car.emergency && selectedCharacter==='joker'
+    status=car.emergency==='medical'?'MERCY AMBULANCE · EMS RESPONDING':car.owner && car.owner!==selectedCharacter?'RESTRICTED · '+car.owner.toUpperCase()+' ONLY':car.emergency && selectedCharacter==='joker'
       ? 'RESTRICTED VEHICLE · BATMAN ONLY' : 'G · ENTER '+driving.closest(playerPos).model.toUpperCase();
   } else {
     status = 'PATROL ACTIVE';

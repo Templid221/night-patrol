@@ -376,6 +376,17 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
       ctx.fillStyle='#ffd34f';ctx.fillRect(x-2,y-12,4,13);
     }
     const pulse=(Math.sin(performance.now()*0.006)+1)/2;
+    if(crime.accident){
+      const [ax,ay]=point(crime.accident.x,crime.accident.z);
+      const x=Math.max(20,Math.min(size-20,ax)),y=Math.max(20,Math.min(size-20,ay));
+      ctx.save();ctx.translate(x,y);
+      ctx.fillStyle='#40291b';ctx.strokeStyle='#ffb454';ctx.lineWidth=2;
+      ctx.beginPath();ctx.moveTo(0,-12);ctx.lineTo(12,10);ctx.lineTo(-12,10);ctx.closePath();ctx.fill();ctx.stroke();
+      ctx.fillStyle='#ffdfae';ctx.font='900 15px Inter,sans-serif';ctx.textAlign='center';ctx.fillText('!',0,7);
+      ctx.font='bold 10px Inter,sans-serif';ctx.strokeStyle='#161a25';ctx.lineWidth=3;
+      ctx.strokeText('ACCIDENT',0,y>size-35?-17:24);ctx.fillText('ACCIDENT',0,y>size-35?-17:24);
+      ctx.restore();
+    }
     for(const car of responders) {
       if(!car.mesh.visible || !car.siren || car.claimed) continue;
       const [px,py]=point(car.mesh.position.x,car.mesh.position.z);
@@ -386,10 +397,11 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
       ctx.rotate(Math.PI/2-car.mesh.rotation.y-rotation);
       ctx.fillStyle='#061729';
       ctx.fillRect(-9,-13,18,26);
-      ctx.fillStyle=pulse>0.5?'#ff3859':'#539eff';
+      ctx.fillStyle=car.emergency==='medical'?(pulse>0.5?'#ff536d':'#f5f4de'):(pulse>0.5?'#ff3859':'#539eff');
       ctx.fillRect(-7,-11,14,22);
       ctx.fillStyle='#fff';
       ctx.fillRect(-6,-5,12,4);
+      if(car.emergency==='medical'){ctx.fillStyle='#cf273d';ctx.fillRect(-2,-9,4,12);ctx.fillRect(-6,-5,12,4);}
       ctx.restore();
     }
     // Nearby supplies appear as green medical crosses. On the city map

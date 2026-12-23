@@ -148,14 +148,14 @@ async function trafficPack(){
   src.updateMatrixWorld(true);
   const wheels=[];
   src.traverse(o=>{if(!o.isMesh && /^Graphic/.test(o.name))wheels.push([o,center(o)]);});
-  return bodies.map((name,index)=>{
+  return [...bodies,"BodyAmbulance"].map((name,index)=>{
     const body=src.getObjectByName(name),bounds=box(body),group=new THREE.Group();
     group.attach(body);
     for(const [wheel,p] of wheels){
       if(p.x<bounds.min.x||p.x>bounds.max.x||p.z<bounds.min.z||p.z>bounds.max.z)continue;
       const hub=new THREE.Group();hub.position.copy(p);group.add(hub);hub.attach(wheel);hub.name='rolling';
     }
-    const [length,width]=dimensions[index];
+    const [length,width]=index===bodies.length?[6.7,2.55]:dimensions[index];
     const root=normalized(group,Math.PI/2,length,width);
     // Move pivots to vehicle space for a shared Z-axis spin.
     root.updateMatrixWorld(true);
@@ -169,6 +169,10 @@ async function trafficPack(){
     return root;
   });
 }
+
+let packPromise;
+function sharedTrafficPack(){return packPromise||(packPromise=trafficPack());}
+export async function ambulanceModel(){return (await sharedTrafficPack())[bodies.length].clone();}
 
 // Pool close-up cars. Distant traffic stays in the instanced batches.
 export function fleetViews(scene){
@@ -186,7 +190,7 @@ export function fleetViews(scene){
     dimensions[i]=[bounds.x,bounds.z,bounds.y];
     templates[i]=model;
   }
-  trafficPack().then(models=>models.forEach(register)).catch(console.error);
+  sharedTrafficPack().then(models=>models.slice(0,bodies.length).forEach(register)).catch(console.error);
   for(const [i,key] of [[8,'mini'],[9,'e55'],[10,'diablo']])standalone(key).then(m=>register(m,i)).catch(console.error);
   let serial=0;
   return {
