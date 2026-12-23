@@ -5,12 +5,12 @@ import {equipment} from './equipment.js?v=38';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=38';
-import {createCrimeSystem} from './crimeSystem.js?v=40';
-import { createDriving } from './driving.js?v=39';
-import { createMinimap } from './minimap.js?v=39';
+import {createCrimeSystem} from './crimeSystem.js?v=41';
+import { createDriving } from './driving.js?v=41';
+import { createMinimap } from './minimap.js?v=41';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
-import { buildGothamCity, landmarks } from './city.js?v=40';
+import { buildGothamCity, landmarks } from './city.js?v=41';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=streets-26';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=28';
@@ -32,7 +32,7 @@ renderer.shadowMap.autoUpdate = false;
 document.body.appendChild(renderer.domElement);
 
 const {
-  fleet, batmobile, jokermobile, ranRed, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, terminalX, terminalY, colliders, roofPerches, cars,
+  fleet, batmobile, jokermobile, ranRed, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, preserveCar, terminalX, terminalY, colliders, roofPerches, cars,
   updateTraffic, updatePedestrians, civilians,hitCivilian,resetCivilians,updateHarbor, updateLighting,boatBounds, islandHalf,
   mainlandEdge, mainlandOuter, waterLevel, spawnY
 } = buildGothamCity(scene);
@@ -49,7 +49,7 @@ const grappleBounds=indexBounds(colliders.filter(b=>!b.noGrapple));
 const airPatrol=createAirPatrol(scene,batmobile,nearby);
 const roadEffects=createImpactEffects(scene);
 const driving = createDriving({cars,takeCar,leaveCar,nearby,bridgeRoutes,blockSpacing,islandHalf,mainlandEdge,mainlandOuter,civilians,
-  onCrash:(car,pos,strength,velocity,other)=>{roadEffects.roadImpact(pos,strength);playVehicleCrash(strength);impactShake=Math.max(impactShake,strength);if(other)crime.reportAccident(pos,other);},
+  onCrash:(car,pos,strength,velocity,other)=>{roadEffects.roadImpact(pos,strength);playVehicleCrash(strength);impactShake=Math.max(impactShake,strength);if(other || car.damage>=48)crime.reportAccident(pos,other,car);},
   onSkid:(car,strength)=>{
     const yaw=car.mesh.rotation.y,p=car.mesh.position.clone();
     p.x-=Math.cos(yaw)*car.halfW*.6;p.z+=Math.sin(yaw)*car.halfW*.6;p.y+=.12;
@@ -61,7 +61,7 @@ function speedLimit(pos) {
   return radius>islandHalf && radius<mainlandEdge ? 80 : 50;
 }
 const crime=createCrimeSystem({scene,camera,nearby,driving,fleet,cars,ranRed,speedLimit,gear,hit:()=>impactShake=0.45,
-  bridgeRoutes,blockSpacing,outerGridRadius,inland,coast,stations:landmarks,civilians,hitCivilian,airPatrol,waterLevel,
+  bridgeRoutes,blockSpacing,outerGridRadius,inland,coast,stations:landmarks,civilians,hitCivilian,airPatrol,waterLevel,islandHalf,preserveCar,
   protectedTraversal:()=>grappleActive || zipline.riding || (!grounded && !driving.car && playerVel.y<-5),heading:()=>facing,
   hand:handPosition});
 function handPosition(){
@@ -1246,6 +1246,7 @@ function updateSimulation(dt) {
     if(driving.impact)impactShake=driving.impact;
     status = driving.car.model + '  ·  ' + speed + ' KM/H  ·  LIMIT ' + limit + ' KM/H · '+(100-(driving.car.damage||0))+'%';
     if(driving.repair>0)status+=' · GCPD SERVICE '+Math.ceil(driving.repair)+'s';
+    else if(driving.car.onFire)status+=' · FIRE · G EXIT';
     else if(driving.car.damage)status+=' · Repair shop marked';
     stateReadout.classList.toggle('speeding', speed > limit);
   } else if (zipline.riding) {
@@ -1430,7 +1431,8 @@ function animate() {
     const rear=car.model==='Lamborghini Diablo SV' || (car.damageZones?.rear||0)>(car.damageZones?.front||0);
     const offset=car.halfW*.65*(rear?-1:1);
     p.x+=Math.cos(yaw)*offset;p.z-=Math.sin(yaw)*offset;p.y+=car.height*.6;
-    roadEffects.engineSmoke(p,strength);car.smokeTimer=.7-.59*strength;
+    if(car.onFire){roadEffects.vehicleFire(p,car.fireIntensity||1);car.smokeTimer=.075;}
+    else{roadEffects.engineSmoke(p,strength);car.smokeTimer=.7-.59*strength;}
   }
   roadEffects.update(dt);
   const repairTarget=updateRepairMarker();

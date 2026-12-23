@@ -1,6 +1,6 @@
 import {recordDamage,clearDamage} from './vehicleDamage.js';
 import {vehicleProfile,drivePerformance} from './vehicleProfiles.js';
-import {spin} from './fleetModels.js?v=39';
+import {spin} from './fleetModels.js?v=41';
 // Cars face local +X, like the existing traffic models. The same road profile
 // used by AI traffic supports the player across the suspension bridge ramps.
 export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, blockSpacing, islandHalf, mainlandEdge, mainlandOuter,civilians=[],onCrash,onSkid }) {
@@ -23,6 +23,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
       const damage=Math.round(3+(velocity-4)**2*.12);
       current.damage=Math.min(100,(current.damage||0)+damage);
       recordDamage(current,direction,damage,crashRoll);
+      if(current.damage>=80 && velocity>=20){current.onFire=true;current.fireIntensity=1;}
       const p=current.mesh.position.clone();
       p.x+=Math.cos(current.mesh.rotation.y)*current.halfW*direction;
       p.z-=Math.sin(current.mesh.rotation.y)*current.halfW*direction;
@@ -37,6 +38,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
         other.damage=Math.min(100,(other.damage||0)+secondary);
         recordDamage(other,end,secondary,dx*Math.sin(yaw)+dz*Math.cos(yaw)>=0?1:-1);
         other.accidentHold=180;
+        if(other.damage>=80 && relative>=20){other.onFire=true;other.fireIntensity=1;}
       }
       onCrash?.(current,p,impact,velocity,hitCar);
     }
@@ -94,7 +96,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
   function enter(pos, selected) {
     role=selected;impact=0;
     const source = closest(pos);
-    if (!source || source.emergency==='medical' || (source.emergency && role!=='batman') || (source.owner && source.owner!==role)) return false;
+    if (!source || source.emergency==='medical' || source.serviceOnly || source.towedBy || (source.emergency && role!=='batman') || (source.owner && source.owner!==role)) return false;
     length=source.halfW;
     width=source.halfD;
     current = takeCar(source);
@@ -159,7 +161,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     if(repair>0 && (repair-=dt)<=0)clearDamage(current);
     crashRecovery=Math.max(0,crashRecovery-dt);
     crashAge+=dt;
-    const locked=repair>0 || crashRecovery>0;
+    const locked=repair>0 || crashRecovery>0 || current.onFire;
     const lift=flying?(Number(keys.has('KeyZ'))-Number(keys.has('KeyX')))*23:0;
     const forward = keys.has('KeyW'), reverse = keys.has('KeyS');
     const throttle = Number(forward) - Number(reverse);

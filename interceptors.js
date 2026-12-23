@@ -1,5 +1,5 @@
 import {createImpactEffects} from './aircraftEffects.js';
-import {normalized} from './fleetModels.js?v=39';
+import {normalized} from './fleetModels.js?v=41';
 
 // Five aircraft, each assigned to a district. Only the nearest district's
 // pilot may engage. The rest continue their normal patrols.

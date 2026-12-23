@@ -172,6 +172,7 @@ async function trafficPack(){
 
 let packPromise;
 function sharedTrafficPack(){return packPromise||(packPromise=trafficPack());}
+export async function roadServiceModel(){return (await sharedTrafficPack())[5].clone();}
 export async function ambulanceModel(){return (await sharedTrafficPack())[bodies.length].clone();}
 
 // Pool close-up cars. Distant traffic stays in the instanced batches.

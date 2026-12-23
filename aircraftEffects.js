@@ -84,6 +84,11 @@ export function createImpactEffects(scene){
       (heavy?heavySmoke:smoke).emit(pos,heavy?3:1,heavy?4.2:2.6,
         .55+strength*1.7,heavy?1.6:.9,heavy?2.2:1.1);
     },
+    vehicleFire(pos,intensity){
+      fire.emit(pos,Math.max(2,Math.round(6*intensity)),.78,.65+intensity*1.15,1.6,3.2*intensity);
+      heavySmoke.emit(pos,2,4.1,1.4+intensity,1.3,2.1);
+      sparks.emit(pos,1,.8,.2,3,2);
+    },
     trail(pos){smoke.emit(pos,2,3.6,2.3,1.6,1);fire.emit(pos,2,.65,.9,2,.2);},
     explode(pos,water){
       if(water){smoke.emit(pos,24,1.9,2.3,7,5);return;}

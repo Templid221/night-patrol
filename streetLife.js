@@ -1,4 +1,4 @@
-import {fleetViews} from './fleetModels.js?v=39';
+import {fleetViews} from './fleetModels.js?v=41';
 import { junctions, trafficGrid } from './junctions.js?v=40';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
@@ -464,6 +464,12 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     controlled = car;
     return car;
   }
+  function preserveCar(car){
+    if(car.owner || car.emergency || parked.includes(car) || freeCars.includes(car))return;
+    if(car.id!==undefined){claimed.add(car.id);active.delete(car.id);}
+    car.bridgeRoute=null;car.moving=false;car.actualSpeed=0;
+    car.replace=()=>views.replace(car);freeCars.push(car);
+  }
   function leaveCar() { if(controlled?.emergency) controlled.siren=false; controlled = null; }
 
   const carMatrix=new THREE.Matrix4(),carScale=new THREE.Vector3();
@@ -787,5 +793,5 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     for (const mesh of [torsos,heads,limbs,hair,hands,shoes,shoulders,collars]) upload(mesh);
   }
   const ranRed=(from,to)=>signals.crossedRed(from,to,time);
-  return {ranRed,cars,takeCar,leaveCar,updateTraffic,updatePedestrians,civilians,hitCivilian,resetCivilians};
+  return {ranRed,cars,takeCar,leaveCar,preserveCar,updateTraffic,updatePedestrians,civilians,hitCivilian,resetCivilians};
 }

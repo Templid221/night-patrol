@@ -7,7 +7,7 @@ export function recordDamage(car,direction,amount,corner){
   zones.corner=corner;zones[zone+'Corner']=corner;
 }
 export function clearDamage(car){
-  car.damage=0;car.damageZones=null;car.smokeTimer=0;
+  car.damage=0;car.damageZones=null;car.smokeTimer=0;car.onFire=false;car.fireIntensity=0;
 }
 
 const states=new WeakMap();

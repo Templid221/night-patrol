@@ -397,11 +397,12 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
       ctx.rotate(Math.PI/2-car.mesh.rotation.y-rotation);
       ctx.fillStyle='#061729';
       ctx.fillRect(-9,-13,18,26);
-      ctx.fillStyle=car.emergency==='medical'?(pulse>0.5?'#ff536d':'#f5f4de'):(pulse>0.5?'#ff3859':'#539eff');
+      ctx.fillStyle=car.emergency==='tow'?'#efb750':car.emergency==='fire'?'#ef4b42':car.emergency==='medical'?(pulse>0.5?'#ff536d':'#f5f4de'):(pulse>0.5?'#ff3859':'#539eff');
       ctx.fillRect(-7,-11,14,22);
       ctx.fillStyle='#fff';
       ctx.fillRect(-6,-5,12,4);
       if(car.emergency==='medical'){ctx.fillStyle='#cf273d';ctx.fillRect(-2,-9,4,12);ctx.fillRect(-6,-5,12,4);}
+      if(car.emergency==='tow'||car.emergency==='fire'){ctx.fillStyle='#18202a';ctx.font='900 10px Inter,sans-serif';ctx.textAlign='center';ctx.fillText(car.emergency==='tow'?'T':'F',0,6);}
       ctx.restore();
     }
     // Nearby supplies appear as green medical crosses. On the city map
