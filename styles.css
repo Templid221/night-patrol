@@ -563,3 +563,14 @@ canvas {
 #playerHealth.urgent {color:#ff705b;}
 
 #recoveryHint { color:#9ddec0;font:600 12px/1.4 Inter,sans-serif;margin:4px 0 6px; }
+
+.credits-card {max-height:88vh;overflow-y:auto;}
+#gameOver.lost {animation:fadeLoss 1.5s both;}
+#gameOver.lost .failure-panel {animation:revealLoss 1.55s both;}
+@keyframes fadeLoss {
+  0%,55% {background:transparent;backdrop-filter:none;}
+}
+@keyframes revealLoss {
+  0%,58% {opacity:0;transform:translateY(20px);}
+  100% {opacity:1;transform:none;}
+}

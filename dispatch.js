@@ -163,6 +163,37 @@ export function createDispatch(world) {
     p.copy(point);
   }
 
+  // Idle patrols select a nearby moving speeder outside junctions.
+  // Crime response preempts a traffic stop.
+  let scan=0;
+  function release(unit,arrested=false){
+    if(!unit.stop)return;
+    const car=unit.stop;
+    car.pulledOver=false;car.arrest=0;
+    if(arrested)car.impounded=true;
+    unit.stop=null;unit.stopTime=0;
+  }
+  function trafficStop(unit,dt){
+    if(!unit.stop && scan<=0){
+      const p=unit.mesh.position;
+      const speeder=cars.find(c=>c.bridgeRoute && !c.pulledOver && c.moving &&
+        c.speed*3.6>world.speedLimit(c.mesh.position) && c.mesh.position.distanceToSquared(p)<48**2 &&
+        Math.abs(c.mesh.position[c.bridgeRoute.axis]-Math.round(c.mesh.position[c.bridgeRoute.axis]/step)*step)<12);
+      if(speeder){
+        scan=6;unit.stop=speeder;unit.stopTime=0;speeder.pulledOver=true;
+      }
+    }
+    if(!unit.stop)return false;
+    if(!cars.includes(unit.stop) || (unit.stopTime+=dt)>13){release(unit);return false;}
+    unit.siren=true;
+    const target=unit.stop.mesh.position;
+    if(unit.mesh.position.distanceTo(target)>10)drive(unit,target,dt,20);
+    else {
+      unit.stop.arrest=(unit.stop.arrest||0)+dt;
+      if(unit.stop.arrest>4)release(unit,true);
+    }
+    return true;
+  }
   let audio, tone, gain, time=0;
   function toggle(car) {
     if(!car?.emergency) return;
@@ -178,11 +209,12 @@ export function createDispatch(world) {
     car.siren=!car.siren;
   }
   function update(dt,player,driven,pursuit,backup,fire,level,blind) {
-    time+=dt;
+    time+=dt;scan-=dt;
     if(gain) {
       gain.gain.setTargetAtTime(driven?.siren?0.047:0,audio.currentTime,0.025);
       tone.frequency.setTargetAtTime(780+310*Math.sin(time*(driven?.emergency==='fire'?3:6)),audio.currentTime,0.02);
     }
+    for(const unit of cops)if(unit.claimed && unit.stop)release(unit);
     const desired=pursuit?Math.min(cops.length,2+level):backup?2:1;
     const objective=pursuit?player:backup;
     const available=cops.filter(unit=>!unit.claimed && unit!==driven);
@@ -196,6 +228,8 @@ export function createDispatch(world) {
       if(!unit.mesh.visible || unit===driven || unit.claimed)continue;
       const responding=response.has(unit);
       unit.siren=responding;
+      if(responding)release(unit);
+      else if(trafficStop(unit,dt))continue;
       if(pursuit&&blind&&responding)continue;
       let target=responding?objective:unit.district?unit.route[unit.routeIndex]:circuit[(index+i)%circuit.length];
       if(!responding && Math.hypot(target.x-unit.mesh.position.x,target.z-unit.mesh.position.z)<3){
@@ -222,7 +256,7 @@ export function createDispatch(world) {
   function reset(){
     index=0;
     for(const unit of [...cops,engine]){
-      unit.siren=false;unit.disabled=0;unit.goal=unit.curb=unit.avoid=null;
+      release(unit);unit.siren=false;unit.disabled=0;unit.goal=unit.curb=unit.avoid=null;
       if(unit.claimed)continue;
       unit.mesh.position.copy(unit.home);
       unit.mesh.rotation.set(0,-Math.PI/2,0,'YXZ');

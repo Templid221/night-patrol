@@ -1,6 +1,10 @@
 // All crossings follow the city's half-block avenue coordinates.
 export const BRIDGE_DECK_WIDTH=22;
 export const BRIDGE_LAYOUT = [
+  { axis:'x',sign:1,offset:-377,name:'Eastgate Bridge' },
+  { axis:'x',sign:-1,offset:377,name:'Gargoyle Bridge' },
+  { axis:'z',sign:1,offset:-435,name:'Mariner Bridge' },
+  { axis:'z',sign:-1,offset:435,name:'Bristol Viaduct' },
   { axis: 'z', sign: -1, offset: -145, name: 'Raven Gate Bridge' },
   { axis: 'z', sign: -1, offset: -609, name: 'Candlewick Bridge' },
   { axis: 'z', sign: 1, offset: 145, name: 'Blackwater Bridge' },
@@ -439,21 +443,35 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
       root.add(wake, hull);
       root.position.y = waterLevel;
       scene.add(root);
-      boats.push({ root, hull, lane, total, length,width, distance: (i + 0.35) * total / boatCount, phase: rand() * Math.PI * 2 });
+      boats.push({ root, hull, type, lane, total, length,width, distance: (i + 0.35) * total / boatCount, phase: rand() * Math.PI * 2 });
     }
   }
 
   let time = 0;
   const point = { x: 0, z: 0, dx: 0, dz: 0 };
-  function updateVessels(dt) {
+  const local=new THREE.Vector3();
+  function updateVessels(dt,rider) {
     time += dt;
     for (const boat of boats) {
       const { lane, root, hull, phase } = boat;
+      const aboard=rider && Math.abs(rider.x-root.position.x)<26 && Math.abs(rider.z-root.position.z)<26 &&
+        boatBounds(rider).some(b=>b.vessel===root && Math.abs(b.max.y-rider.y)<0.08 &&
+          rider.x>=b.min.x && rider.x<=b.max.x && rider.z>=b.min.z && rider.z<=b.max.z);
+      if(aboard){
+        root.updateMatrixWorld(true);
+        root.worldToLocal(local.copy(rider));local.y-=hull.position.y;
+      }
       boat.distance = (boat.distance + lane.direction * lane.speed * dt + boat.total) % boat.total;
       routePosition(lane.radius, corner, boat.distance, point);
       root.position.set(point.x, waterLevel, point.z);
       root.rotation.y = Math.atan2(point.dx * lane.direction, point.dz * lane.direction);
+
       hull.position.y = Math.sin(time * 1.35 + phase) * 0.13;
+      if(aboard){
+        root.updateMatrixWorld(true);
+        local.y+=hull.position.y;
+        root.localToWorld(rider.copy(local));
+      }
       hull.rotation.z = Math.sin(time * 0.88 + phase) * 0.022;
       hull.rotation.x = Math.cos(time * 1.1 + phase) * 0.014;
     }
@@ -464,10 +482,17 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
       const {root,length,width}=boat,p=root.position;
       if(Math.abs(p.x-pos.x)>28||Math.abs(p.z-pos.z)>28||Math.abs(p.y-pos.y)>10)continue;
       const c=Math.abs(Math.cos(root.rotation.y)),s=Math.abs(Math.sin(root.rotation.y));
-      for(const [w,l,bottom,top] of [[width,length,-0.48,1.05],[width*0.68,length*0.38,1.05,3.1]]){
+      const decks=[[width,length,-0.48,1.07,0]];
+      if(boat.type===0)decks.push([width*0.82,length*0.67,1.07,3.175,-0.65]);
+      else if(boat.type===1)decks.push([width*0.74,length*0.23,1.07,3.65,-length*0.29],
+        [width*0.7,length*0.465,1.07,2.275,length*0.11]);
+      else decks.push([width*0.71,length*0.33,1.07,2.475,-length*0.06]);
+      for(const [w,l,bottom,top,offset] of decks){
         const hx=(w*c+l*s)/2,hz=(w*s+l*c)/2;
-        const box=new THREE.Box3(new THREE.Vector3(p.x-hx,p.y+bottom,p.z-hz),new THREE.Vector3(p.x+hx,p.y+top,p.z+hz));
-        box.noGrapple=true;boxes.push(box);
+        const x=p.x+Math.sin(root.rotation.y)*offset,z=p.z+Math.cos(root.rotation.y)*offset;
+        const y=p.y+boat.hull.position.y;
+        const box=new THREE.Box3(new THREE.Vector3(x-hx,y+bottom,z-hz),new THREE.Vector3(x+hx,y+top,z+hz));
+        box.noGrapple=true;box.vessel=root;boxes.push(box);
       }
     }
     return boxes;

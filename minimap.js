@@ -1,5 +1,5 @@
 import {landmarks,districtSites} from './civic.js?v=29';
-export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSpacing, outerGridRadius, inland, coast, bridgeRoutes, ziplineRoutes, batmobile }) {
+export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSpacing, outerGridRadius, inland, coast, bridgeRoutes, ziplineRoutes, batmobile,jokermobile,depots }) {
   const panel = document.getElementById('minimap');
   const canvas = document.getElementById('mapCanvas');
   const location = document.getElementById('mapLocation');
@@ -409,7 +409,14 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
       ctx.fillStyle='#baffd6';ctx.fillRect(-r*0.58,-r*0.19,r*1.16,r*0.38);ctx.fillRect(-r*0.19,-r*0.58,r*0.38,r*1.16);
       ctx.restore();
     }
+    for(const p of depots){
+      const [x,y]=point(p.x,p.z);
+      if(x<20||x>size-20||y<10||y>size-10)continue;
+      ctx.fillStyle='#0c2933';ctx.fillRect(x-18,y-8,36,16);
+      ctx.fillStyle='#81fcdf';ctx.textAlign='center';ctx.font='bold 11px sans-serif';ctx.fillText('AUTO',x,y+3);
+    }
     for(const unit of crime.airUnits||[]){
+      if(!unit.mesh.visible)continue;
       const [x,y]=point(unit.mesh.position.x,unit.mesh.position.z);
       if(x<10||x>size-10||y<10||y>size-10)continue;
       ctx.save();ctx.translate(x,y);ctx.rotate(-unit.mesh.rotation.y-rotation);
@@ -437,7 +444,8 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
     }
     // The unique car is recorded directly from its live world position, even
     // after it is parked on the far side of the city.
-    const carPos=batmobile.mesh.position;
+    const personal=crime.joker?jokermobile:batmobile;
+    const carPos=personal.mesh.position;
     const [carX,carY]=point(carPos.x,carPos.z);
     const edge=Math.max(Math.abs(carX-size/2),Math.abs(carY-size/2));
     const outside=edge>size/2-24;
@@ -469,7 +477,7 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
     const labelX=pinX>size-95?10:pinX<95?-10:0;
     const labelY=pinY>size-42?-22:25;
     const distance=Math.round(Math.hypot(carPos.x-pos.x,carPos.z-pos.z));
-    const label=outside&&local?'BATMOBILE · '+distance+' M':'BATMOBILE';
+    const label=personal.model.toUpperCase()+(outside&&local?' · '+distance+' M':'');
     ctx.lineWidth=4;ctx.strokeStyle='#171923';ctx.fillStyle='#ffdd7b';
     ctx.strokeText(label,labelX,labelY);ctx.fillText(label,labelX,labelY);
     ctx.restore();

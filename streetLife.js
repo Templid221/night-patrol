@@ -1,3 +1,4 @@
+import {fleetViews} from './fleetModels.js';
 import { junctions, trafficGrid } from './junctions.js?v=26';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
@@ -82,7 +83,7 @@ function signTexture(text, color) {
   return t;
 }
 
-export function buildStreetLife(scene, { fleet, batmobile, districts, blocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes = [], outerGridRadius, inland, coast,benchSeats=[] }) {
+export function buildStreetLife(scene, { fleet, batmobile, jokermobile, districts, blocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes = [], outerGridRadius, inland, coast,benchSeats=[] }) {
   const rand = seeded(2024);
   const pick = (arr) => arr[Math.floor(rand() * arr.length)];
   const box = new THREE.BoxGeometry(1, 1, 1), plane = new THREE.PlaneGeometry(1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
@@ -352,7 +353,12 @@ export function buildStreetLife(scene, { fleet, batmobile, districts, blocks, bi
   const parked = [];
   const claimed = new Set();
   const freeCars = [];
-  const vehicle = () => ({ mesh: new THREE.Object3D(), halfW: 2.4, halfD: 1.05, height: 1.55 });
+  const views=fleetViews(scene);
+  function vehicle(){
+    const car={mesh:new THREE.Object3D(),halfW:2.4,halfD:1.05,height:1.55,travel:0};
+    views.assign(car);
+    return car;
+  }
   for (const { cx, cz } of grid) {
     for (const [ry, sx, sz] of [[0, 0, 1], [0, 0, -1], [Math.PI / 2, 1, 0], [Math.PI / 2, -1, 0]]) {
       for (let u = -15; u <= 15; u += 6) {
@@ -440,7 +446,7 @@ export function buildStreetLife(scene, { fleet, batmobile, districts, blocks, bi
   });
   function takeCar(source) {
     if (source.emergency) { controlled=source; source.claimed=true; source.siren=false; return source; }
-    if(source===batmobile){controlled=source;return source;}
+    if(source.owner){controlled=source;return source;}
     const existing = freeCars.includes(source);
     if (existing) { controlled = source; return source; }
     if (source.id !== undefined) claimed.add(source.id);
@@ -449,7 +455,8 @@ export function buildStreetLife(scene, { fleet, batmobile, districts, blocks, bi
     car.mesh.position.copy(source.mesh.position);
     car.mesh.rotation.copy(source.mesh.rotation);
     car.paint = source.paint;
-    car.model = source.model;
+    car.replace=()=>views.replace(car);
+    car.model=source.model;car.variant=source.variant;car.travel=source.travel;
     freeCars.push(car);
     controlled = car;
     return car;
@@ -457,8 +464,8 @@ export function buildStreetLife(scene, { fleet, batmobile, districts, blocks, bi
   function leaveCar() { if(controlled?.emergency) controlled.siren=false; controlled = null; }
 
   function drawCar(car, observer) {
-    car.model ??= ['Vesper GT','Monarch S','Raven LX','Sterling V8','Northstar SE','Orion EX','Vesper GT','Monarch Taxi'][PAINTS.indexOf(car.paint)];
-    const slot = cars.length;
+    if(views.draw(car,observer,controlled)){cars.push(car);return;}
+    const slot=lights.count++;
     const shell = car.mesh.position.distanceToSquared(observer) < 155**2 ? body : distantCars;
     car.mesh.updateMatrix();
     shell.setMatrixAt(shell.count, car.mesh.matrix);
@@ -471,7 +478,8 @@ export function buildStreetLife(scene, { fleet, batmobile, districts, blocks, bi
   function updateTraffic(dt, observer) {
     time += dt;
     refreshBlocks(Math.round(observer.x/blockSpacing), Math.round(observer.z/blockSpacing));
-    cars.length = body.count = wheels.count = distantCars.count = 0;
+    views.begin();
+    lights.count = cars.length = body.count = wheels.count = distantCars.count = 0;
     signals.refresh(observer,time);
     traffic.clear();
     for (const list of [parked,freeCars]) for (const car of list) {
@@ -479,22 +487,30 @@ export function buildStreetLife(scene, { fleet, batmobile, districts, blocks, bi
       traffic.reserve(car);
       drawCar(car,observer);
     }
+    traffic.reserve(batmobile);traffic.reserve(jokermobile);
     for (const car of fleet) if(car.mesh.visible!==false) traffic.reserve(car);
-    traffic.reserve(batmobile);
     for (const [id,car] of active) {
+      if(car.impounded)claimed.add(id);
       if (claimed.has(id) || car.mesh.position.distanceToSquared(observer)>400**2) active.delete(id);
       else traffic.reserve(car);
     }
     for (const car of active.values()) {
       const oldTime=car.routeTime;
       traffic.remove(car);
-      if (!signals.mustStop(car,time,traffic,dt)) {
+      if(car.pulledOver){
+        const axis=car.bridgeRoute.axis==='x'?'z':'x',p=car.mesh.position;
+        const old=p[axis],offset=car.bridgeRoute.offset;
+        p[axis]=THREE.MathUtils.damp(old,offset+Math.sign(old-offset)*5.15,3,dt);
+        if(traffic.blocked(car))p[axis]=old;
+      }else if ( !signals.mustStop(car,time,traffic,dt)) {
         updateBridgeCar(car,dt);
         if (traffic.blocked(car)) {
           car.routeTime=oldTime;
           updateBridgeCar(car,0);
         }
       }
+      car.moving=oldTime!==car.routeTime;
+      if(car.moving)car.travel+=car.speed*dt;
       traffic.reserve(car);
       drawCar(car,observer);
     }
@@ -542,17 +558,23 @@ export function buildStreetLife(scene, { fleet, batmobile, districts, blocks, bi
         drawCar(car,observer);
       }
     });
-    lights.count = cars.length;
-    cars.push(...fleet.filter(car=>car.mesh.visible!==false),batmobile);
+    views.end();
+    cars.push(...fleet.filter(car=>car.mesh.visible!==false),batmobile,jokermobile);
     for (const batch of [body,wheels,lights,distantCars]) upload(batch);
   }
 
   // Dedicated sidewalk circuits keep people clear of moving vehicles.
   // Their spacing is fixed on each circuit, so no pairwise collision scan.
   const coats = [0x714934,0x324767,0x834141,0x356057,0x514456,0x38383c];
-  const torsos = pool(new THREE.CylinderGeometry(0.17,0.23,0.65,8),std(0xffffff),1500,true);
-  const heads = pool(new THREE.SphereGeometry(0.15,7,5),std(0xffffff),1500,true);
+  const torsos = pool(new THREE.CylinderGeometry(0.225,0.17,0.65,10).scale(1,1,0.77),std(0xffffff),1500,true);
+  const heads = pool(new THREE.SphereGeometry(0.15,9,7).scale(0.92,1.13,1),std(0xffffff),1500,true);
   const limbs = pool(new THREE.CylinderGeometry(0.062,0.075,0.63,6),std(0xffffff),9000,true);
+  const hair=pool(new THREE.SphereGeometry(0.157,8,5,0,Math.PI*2,0,1.55),std(0xffffff),1600,true);
+  const shoes=pool(new THREE.BoxGeometry(0.145,0.115,0.285),std(0x181a21),3200);
+  const shoulders=pool(new THREE.SphereGeometry(1,8,5).scale(0.296,0.12,0.157),std(0xffffff),1500,true);
+  const collars=pool(new THREE.CylinderGeometry(0.115,0.14,0.12,8),std(0xffffff),1500,true);
+  const hands=pool(new THREE.SphereGeometry(0.078,6,4),std(0xffffff),3200,true);
+  const tones=[0x915940,0xe4b796,0xc48661,0x764634,0xefc2aa];
   const civilians=[],civilianState=new Map();
   const fallen=new Map();
   const samplePool=[];
@@ -589,9 +611,13 @@ export function buildStreetLife(scene, { fleet, batmobile, districts, blocks, bi
     recordCivilian(key,x,y,z,yaw,id);
     if(state)phase*=0.55;
     const c=Math.cos(yaw),s=Math.sin(yaw),coat=coats[id%coats.length];
+    const skin=tones[id%tones.length],hy=seated?0.86:1.48;
+    stamp(shoulders,x,y+hy-0.235,z,yaw,coat);
+    stamp(collars,x,y+hy-0.16,z,yaw,id%3===0?0xcac3b7:0x272633);
+    stamp(hair,x-s*0.023,y+hy+0.043,z-c*0.023,yaw,[0x211821,0x694032,0xc29565,0x37353c][id%4]);
     if(seated){
       stamp(torsos,x,y+0.38,z,yaw,coat);
-      stamp(heads,x,y+0.86,z,yaw,id%2?0xd7a885:0x966353);
+      stamp(heads,x,y+0.86,z,yaw,skin);
       for(const side of [-1,1]){
         stamp(limbs,x+c*side*0.13+s*0.26,y+0.03,z-s*side*0.13+c*0.26,yaw,0x222633,Math.PI/2);
         stamp(limbs,x+c*side*0.13+s*0.5,y-0.23,z-s*side*0.13+c*0.5,yaw,0x222633,0);
@@ -601,9 +627,11 @@ export function buildStreetLife(scene, { fleet, batmobile, districts, blocks, bi
       return;
     }
     stamp(torsos,x,y+1,z,yaw,coat);
-    stamp(heads,x,y+1.48,z,yaw,id%2 ? 0xd7a885 : 0x966353);
+    stamp(heads,x,y+1.48,z,yaw,skin);
     for (const side of [-1,1]) {
       const tilt=side*Math.sin(phase)*0.44,swing=Math.sin(tilt)*0.31;
+      stamp(shoes,x+c*side*0.11+s*(0.055-swing*2),y+0.065+0.07*Math.max(0,side*Math.cos(phase)),z-s*side*0.11+c*(0.055-swing*2),yaw);
+      stamp(hands,x+c*side*0.24+s*swing*2,y+0.66,z-s*side*0.24+c*swing*2,yaw,skin);
       stamp(limbs,x+c*side*0.11-s*swing,y+0.35,z-s*side*0.11-c*swing,yaw,0x222633,tilt);
       stamp(limbs,x+c*side*0.24+s*swing,y+0.99,z-s*side*0.24+c*swing,yaw,coat,-tilt);
     }
@@ -650,7 +678,7 @@ export function buildStreetLife(scene, { fleet, batmobile, districts, blocks, bi
   }
   const crossingStates=new Map();
   function updatePedestrians(dt, observer) {
-    torsos.count=heads.count=limbs.count=0;
+    shoulders.count=collars.count=hair.count=hands.count=shoes.count=torsos.count=heads.count=limbs.count=0;
     civilians.length=0;
     for(const [key,state] of civilianState)if(state.until<=time)civilianState.delete(key);
     for(const [key,state] of fallen){
@@ -706,23 +734,15 @@ export function buildStreetLife(scene, { fleet, batmobile, districts, blocks, bi
       for(const [key,state] of crossingStates)if(state.cycle<cycle-1)crossingStates.delete(key);
     }
     if (Math.hypot(observer.x-park,observer.z-park)<300) {
-      for (let i=0;i<16;i++) {
-        const a = i*Math.PI/8+time*0.095;
-        walk(park+11.5*Math.sin(a),0.425,park+11.5*Math.cos(a),a+Math.PI/2,time*5+i,i,'park:circle:'+i);
-      }
-      for (let i=0;i<4;i++) for (let j=0;j<6;j++) {
-        const a=i*Math.PI/2, u=(time+j*12)%72, d=13+Math.min(u,72-u), lane=u<36?1.3:-1.3;
-        walk(park+d*Math.sin(a)+lane*Math.cos(a),0.26,park+d*Math.cos(a)-lane*Math.sin(a),
-          a+(u<36?0:Math.PI),time*5+j,i+j,'park:cross:'+i+':'+j);
-      }
-    }
-    if(Math.hypot(observer.x-park,observer.z-park)<300){
-      for(const radius of [25,42])for(let i=0;i<24;i++){
-        const length=radius*2,route=length*4;
-        const t=(i*route/24+time*(radius===25?1.35:1.55))%route;
-        const side=Math.floor(t/length),u=t%length-radius;
-        const x=[u,radius,-u,-radius][side],z=[-radius,u,radius,-u][side];
-        walk(park+x,0.27,park+z,(1-side)*Math.PI/2,time*6+i,i,'park:ring:'+radius+':'+i);
+      // Switch between inner and outer paths via the four radial walks.
+      for(let i=0;i<72;i++){
+        const u=(time*(1.05+(i%7)*0.094)+i*53.21)%168;
+        const segment=u<42?0:u<84?1:u<101?2:u<126?3:u<151?4:5;
+        const d=u-[0,42,84,101,126,151][segment];
+        const angle=i%4*Math.PI/2,c=Math.cos(angle),s=Math.sin(angle);
+        const px=[42,42-d,0,d,25,25+d][segment],pz=[d,42,42-d,25,25-d,0][segment];
+        const a=[0,-Math.PI/2,Math.PI,Math.PI/2,Math.PI,Math.PI/2][segment];
+        walk(park+c*px+s*pz,0.27,park+c*pz-s*px,angle+a,time*5+i,i,'park:path:'+i);
       }
     }
     for(const [i,seat] of benchSeats.entries()){
@@ -730,7 +750,7 @@ export function buildStreetLife(scene, { fleet, batmobile, districts, blocks, bi
       walk(seat.x,seat.y,seat.z,seat.yaw,0,i,'bench:'+i,true);
     }
     bridgePedestrians(observer);
-    for (const mesh of [torsos,heads,limbs]) upload(mesh);
+    for (const mesh of [torsos,heads,limbs,hair,hands,shoes,shoulders,collars]) upload(mesh);
   }
   const ranRed=(from,to)=>signals.crossedRed(from,to,time);
   return {ranRed,cars,takeCar,leaveCar,updateTraffic,updatePedestrians,civilians,hitCivilian,resetCivilians};

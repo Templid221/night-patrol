@@ -1,6 +1,10 @@
 // A short, in-engine opening sequence. It borrows the selected hero model
 // and returns it to the regular loadout when the director finishes.
-export function createIntro(scene,camera,role,poseHero,onFinish){
+import {spin} from './fleetModels.js';
+export function createIntro(scene,camera,role,ride,poseHero,onFinish){
+  let arrived=false;
+  ride.ready.then(()=>arrived=true);
+  const start=ride.mesh.position.clone();
   const overlay=document.getElementById('opening');
   const subtitle=document.getElementById('openingCaption');
   const title=document.getElementById('openingTitle');
@@ -86,7 +90,7 @@ export function createIntro(scene,camera,role,poseHero,onFinish){
   subtitle.textContent='Gotham City · After midnight';
   function finish(){
     if(!active)return;
-    active=false;
+    active=false;ride.mesh.position.copy(start);
     scene.remove(stage);
     const geometry=new Set(),mats=new Set();
     stage.traverse(o=>{if(o.isMesh){geometry.add(o.geometry);mats.add(o.material);}});
@@ -96,9 +100,24 @@ export function createIntro(scene,camera,role,poseHero,onFinish){
   skip.addEventListener('click',finish);
   function update(dt,ready){
     if(!active)return false;
-    if(!ready && waiting<8){waiting+=dt;return true;}
+    if((!ready || !arrived) && waiting<8){waiting+=dt;return true;}
     elapsed+=dt;
-    const t=elapsed;
+    const t=elapsed-3.4;
+    const stop=role==='joker'?-15:-24;
+    if(t<0){
+      overlay.classList.add('playing');
+      const roll=ease(elapsed,-0.4,2.4),exit=ease(elapsed,2.18,3.4);
+      const p=ride.mesh.position,x=origin.x+stop-28*(1-roll);
+      if(elapsed>dt)spin(ride.mesh,x-p.x);
+      p.set(x,0,origin.z+3.7);
+      heroPos.set(x,0.42-3.5*(1-ease(exit,0,0.55)),p.z-3.25*exit);
+      poseHero(heroPos,Math.PI/2,exit*3,null,elapsed,dt);
+      target.copy(p);target.y+=1.2;
+      camera.position.copy(target).add(new THREE.Vector3(7-roll*3,1.1+exit,6.5));
+      camera.lookAt(target);camera.fov=59;camera.updateProjectionMatrix();
+      subtitle.textContent=ride.model.toUpperCase()+' · OLD GOTHAM';
+      return true;
+    }
     const isJoker=role==='joker';
     if(t>=13){finish();return false;}
     overlay.classList.add('playing');

@@ -1,0 +1,143 @@
+// Normalize the different authoring axes once. All driving uses local +X.
+const loader=new THREE.GLTFLoader();
+const load=url=>loader.loadAsync(url).then(g=>g.scene);
+const box=o=>new THREE.Box3().setFromObject(o);
+const center=o=>box(o).getCenter(new THREE.Vector3());
+const size=o=>box(o).getSize(new THREE.Vector3());
+export function normalized(source,yaw,length,width=Infinity){
+  const root=new THREE.Group(),pivot=new THREE.Group();
+  root.add(pivot);pivot.add(source);pivot.rotation.y=yaw;
+  const dims=size(root);
+  pivot.scale.setScalar(Math.min(length/dims.x,width/dims.z));
+  const bounds=box(root);
+  bounds.getCenter(pivot.position).negate();pivot.position.y=-bounds.min.y;
+  return root;
+}
+
+// The four standalone exports bake the tyres into the chassis. Separate
+// triangles around each axle in vehicle coordinates, sharing vertex buffers.
+function axles(root,locations){
+  const L=size(root).x,half=size(root).z/2;
+  const hubs=locations.map(([x,r])=>{
+    const hub=new THREE.Group();hub.name='rolling';
+    hub.position.set(x*L,r*L,0);return hub;
+  });
+  const meshes=[];
+  root.updateMatrixWorld(true);
+  root.traverse(m=>{if(m.isMesh)meshes.push(m);});
+  for(const m of meshes){
+    const g=m.geometry.clone().applyMatrix4(m.matrixWorld),v=g.attributes.position;
+    const groups=[[],[],[]],p=new THREE.Vector3(),q=new THREE.Vector3();
+    for(let i=0;i<(g.index?.count??v.count);i+=3){
+      const a=g.index?g.index.getX(i):i,b=g.index?g.index.getX(i+1):i+1,c=g.index?g.index.getX(i+2):i+2;
+      p.fromBufferAttribute(v,a).add(q.fromBufferAttribute(v,b)).add(q.fromBufferAttribute(v,c)).multiplyScalar(1/3);
+      let slot=0;
+      if(Math.abs(p.z)>half*0.55)for(let k=0;k<2;k++){
+        const h=hubs[k].position;
+        if((p.x-h.x)**2+(p.y-h.y)**2<(h.y*1.015)**2)slot=k+1;
+      }
+      groups[slot].push(a,b,c);
+    }
+    m.parent.remove(m);
+    groups.forEach((indices,i)=>{
+      if(!indices.length)return;
+      const part=new THREE.BufferGeometry();
+      for(const [name,attr] of Object.entries(g.attributes))part.setAttribute(name,attr);
+      part.setIndex(indices);
+      const mesh=new THREE.Mesh(part,m.material);
+      if(i){mesh.position.copy(hubs[i-1].position).negate();hubs[i-1].add(mesh);}
+      else root.add(mesh);
+    });
+  }
+  root.add(...hubs);
+  return root;
+}
+const definitions={
+  armor:[-Math.PI/2,5.8,2.92,[[0.24,0.082],[-0.33,0.082]]],
+  haha:[Math.PI,5.85,2.97,[[0.297,0.058],[-0.18,0.058]]],
+  mini:[Math.PI/2,4.44,2.08,[[0.30,0.085],[-0.34,0.085]]],
+  e55:[Math.PI/2,4.72,2.05,[[0.31,0.071],[-0.27,0.071]]]
+};
+const cache=new Map();
+function standalone(key){
+  if(!cache.has(key)){
+    const [yaw,l,w,hubs]=definitions[key];
+    cache.set(key,load('assets/fleet/'+key+'.glb').then(src=>axles(normalized(src,yaw,l,w),hubs)));
+  }
+  return cache.get(key);
+}
+export function spin(root,distance){
+  if(!root.rolling){
+    const hubs=[];
+    root.traverse(m=>{if(m.name==='rolling')hubs.push(m);});
+    // Keep Object3D references out of serializable userData.
+    root.rolling=hubs;
+  }
+  for(const h of root.rolling||[])h.rotation.z-=distance/(h.position.y||0.34);
+}
+export function personalCars(scene,batmobile){
+  const mesh=new THREE.Group();mesh.position.set(8,0,22.65);scene.add(mesh);
+  const joker={mesh,model:'Jokermobile',owner:'joker',halfW:2.97,halfD:1.5,height:2.65};
+  for(const car of [batmobile,joker]){
+    car.ready=standalone(car===joker?'haha':'armor').then(model=>{
+      car.mesh.clear();car.mesh.add(model);car.height=size(model).y;return true;
+    }).catch(e=>{console.error(e);return false;});
+  }
+  return joker;
+}
+
+const names=['Cubara','Liga','Sedan','Terra','Post Van','Road Service','City Bus','Garbage Truck','Mini JCW F56','Mercedes-Benz W211 E55'];
+const bodies=['BodyCubara','BodyLiga','SedanBody','Terra','BodyPost_Van_Low','BodyRdServTruck','BodyCityBus','BodyGarbageTruck'];
+async function trafficPack(){
+  const src=await load('traffic_ai_vehicles_lowpoly.glb');
+  src.updateMatrixWorld(true);
+  const wheels=[];
+  src.traverse(o=>{if(!o.isMesh && /^Graphic/.test(o.name))wheels.push([o,center(o)]);});
+  return bodies.map(name=>{
+    const body=src.getObjectByName(name),bounds=box(body),group=new THREE.Group();
+    group.attach(body);
+    for(const [wheel,p] of wheels){
+      if(p.x<bounds.min.x||p.x>bounds.max.x||p.z<bounds.min.z||p.z>bounds.max.z)continue;
+      const hub=new THREE.Group();hub.position.copy(p);group.add(hub);hub.attach(wheel);hub.name='rolling';
+    }
+    const root=normalized(group,Math.PI/2,4.7,2.04);
+    // Move pivots to vehicle space for a shared Z-axis spin.
+    for(const hub of [...group.children])if(hub.name==='rolling'){
+      const pivot=new THREE.Group();pivot.name='rolling';hub.name='tyre';
+      pivot.position.copy(center(hub));root.add(pivot);pivot.attach(hub);
+    }
+    return root;
+  });
+}
+
+// Pool close-up cars. Distant traffic stays in the instanced batches.
+export function fleetViews(scene){
+  const templates=[],pools=names.map(()=>[]),used=new Uint8Array(names.length);
+  trafficPack().then(models=>models.forEach((model,i)=>templates[i]=model)).catch(console.error);
+  for(const [i,key] of [[8,'mini'],[9,'e55']])standalone(key).then(m=>templates[i]=m).catch(console.error);
+  let serial=0;
+  return {
+    replace(car){
+      car.variant=(car.variant+1)%names.length;
+      car.model=names[car.variant];car.damage=0;car.travel=0;
+    },
+    assign(car){
+      car.variant=serial++%names.length;car.model=names[car.variant];
+    },
+    begin(){used.fill(0);},
+    draw(car,observer,controlled){
+      const i=car.variant,prototype=templates[i],d=car.mesh.position.distanceToSquared(observer);
+      if(!prototype || (car!==controlled && d>(i>=8?34:75)**2))return false;
+      const pool=pools[i],slot=used[i]++;
+      if(!pool[slot]){
+        const view=prototype.clone();pool.push(view);scene.add(view);
+      }
+      const view=pool[slot];
+      view.visible=true;view.position.copy(car.mesh.position);view.rotation.copy(car.mesh.rotation);
+      const travel=car.travel??0;
+      spin(view,travel-(view.travel||0));view.travel=travel;
+      return true;
+    },
+    end(){pools.forEach((pool,i)=>{for(let j=used[i];j<pool.length;j++)pool[j].visible=false;});}
+  };
+}

@@ -1,11 +1,12 @@
 import {createBenches} from './benches.js';
+import {personalCars} from './fleetModels.js';
 import {createBatmobile} from './batmobile.js';
 import {brickPaving} from './paving.js';
 export { landmarks };
 import {buildCivic, landmarks, districtSites} from './civic.js?v=29';
 import { createDistricts } from './spatial.js';
-import { buildStreetLife } from './streetLife.js?v=patrol-29';
-import { buildHarborTraffic, BRIDGE_LAYOUT, BRIDGE_DECK_WIDTH, shoreSegments } from './harborTraffic.js?v=patrol-29';
+import { buildStreetLife } from './streetLife.js?v=fleet32';
+import { buildHarborTraffic, BRIDGE_LAYOUT, BRIDGE_DECK_WIDTH, shoreSegments } from './harborTraffic.js?v=fleet32';
 
 function createSeededRandom(seed) {
   let state = seed >>> 0;
@@ -580,10 +581,10 @@ export function buildGothamCity(scene) {
   const updateWater = buildGothamHarbor(scene, islandHalf, waterLevel, sidewalkMat);
   const { updateVessels, boatBounds, bridgeRoutes, mainlandEdge, mainlandOuter } = buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, envMap, paving:sidewalkMat });
   const {update:updateCivic,fleet} = buildCivic(scene, colliders, bridgeRoutes, [islandHalf, mainlandEdge, mainlandOuter],benches);
-  const updateHarbor = dt => {
+  const updateHarbor = (dt,rider) => {
     updateCivic(dt);
     updateWater(dt);
-    updateVessels(dt);
+    updateVessels(dt,rider);
     beaconTime += dt;
     beaconMaterials.forEach((mat, i) => {
       const pulse = (beaconTime + i * 0.75) % 1.5 < 0.16 ? 2.2 : 0.18;
@@ -672,7 +673,7 @@ export function buildGothamCity(scene) {
   // One set of shared meshes for the entire regular skyline. Even the outer
   // districts have real setbacks, stone pilasters, roof decks and parapets.
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
-  const unitSpire = new THREE.ConeGeometry(0.5, 1, 6);
+  const unitSpire = new THREE.CylinderGeometry(0.025,0.5,1,8,1,false,Math.PI/8);
   const architecture = new Map();
   const archPosition = new THREE.Vector3(), archScale = new THREE.Vector3();
   const archRotation = new THREE.Quaternion();
@@ -716,7 +717,7 @@ export function buildGothamCity(scene) {
   archBatch('portal', unitBox, darkPortalMat, false);
   archBatch('lobby', unitBox, lobbyGlassMat, false);
   archBatch('crownGlow', unitBox, crownGlowMat, false);
-  archBatch('spire', unitSpire, copperMat, true);
+  archBatch('spire', unitSpire, new THREE.MeshStandardMaterial({color:0x87919f,metalness:0.63,roughness:0.35,envMap}), true);
 
   function archBox(kind, x, y, z, w, h, d) {
     architecture.get(kind).matrices.push(new THREE.Matrix4().compose(
@@ -877,6 +878,10 @@ export function buildGothamCity(scene) {
       archBox('crownGlow', cx, y + 0.25, cz, crownW + 0.22, 0.5, crownD + 0.22);
       archBox('cornice', cx, y + 0.65, cz, crownW + 0.32, 0.3, crownD + 0.32);
       const spireH = 15 + random() * 20, diameter = Math.min(crownW, crownD) * 0.52;
+      for(let i=0;i<3;i++){
+        const w=diameter*(1.32-i*0.17);
+        archBox('spire',cx,y+0.8+spireH*(0.045+i*0.08),cz,w,spireH*0.09,w);
+      }
       archBox('spire', cx, y + 0.8 + spireH / 2, cz, diameter, spireH, diameter);
       solidBounds(cx, cz, diameter * 0.65, diameter * 0.65, y + 0.8, y + 0.8 + spireH);
       inst(random() > 0.5 ? 'beacon' : 'beaconAlt', cx, y + spireH + 1.01, cz, 0.52, 0.52, 0.52);
@@ -1478,45 +1483,15 @@ export function buildGothamCity(scene) {
   streetMesh.receiveShadow = true;
 
   const batmobile=createBatmobile(scene,envMap);
-  const street = buildStreetLife(scene, { fleet, batmobile, districts, blocks: shopBlocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes, outerGridRadius, inland, coast,benchSeats:benches.seats });
+  const jokermobile=personalCars(scene,batmobile);
+  const street = buildStreetLife(scene, { fleet, batmobile, jokermobile, districts, blocks: shopBlocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes, outerGridRadius, inland, coast,benchSeats:benches.seats });
   buildRoofProps();
-
-  // Street patrol guards across expanded avenues
-  const patrols = [];
-  const guardBodyMat = new THREE.MeshStandardMaterial({ color: 0x394359, roughness: 0.6 });
-  const guardVisorMat = new THREE.MeshBasicMaterial({ color: 0xff5a5f });
-
-  for (let i = -4; i <= 4; i++) {
-    const group = new THREE.Group();
-    const startX = i * blockSpacing + 12;
-    const startZ = (i % 2 === 0 ? 1 : -1) * 25;
-    group.position.set(startX, 0.42, startZ);
-
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.75, 0.42), guardBodyMat);
-    body.position.y = 0.875;
-    group.add(body);
-
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, 0.46), guardVisorMat);
-    visor.position.set(0, 1.52, 0.02);
-    group.add(visor);
-
-    scene.add(group);
-    patrols.push({
-      mesh: group,
-      minX: startX - 12,
-      maxX: startX + 12,
-      dir: i % 2 === 0 ? 1 : -1,
-      speed: 2.9,
-      stunTimer: 0,
-      blindTimer: 0
-    });
-  }
 
   // Traffic (moving cars on every street) comes from streetLife.js
   const cars = street.cars;
 
   return {
-    fleet, batmobile, ranRed: street.ranRed, updateDistricts: districts.update, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar: street.takeCar, leaveCar: street.leaveCar, terminalX, terminalY, colliders, roofPerches, patrols, cars,
+    fleet, batmobile, jokermobile, ranRed: street.ranRed, updateDistricts: districts.update, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar: street.takeCar, leaveCar: street.leaveCar, terminalX, terminalY, colliders, roofPerches, cars,
     updatePedestrians: street.updatePedestrians, updateTraffic: street.updateTraffic, civilians:street.civilians, hitCivilian:street.hitCivilian, resetCivilians:street.resetCivilians,
     updateHarbor, updateLighting, boatBounds, islandHalf, mainlandEdge, mainlandOuter, waterLevel, spawnY: ctY + 2
   };
