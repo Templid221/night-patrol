@@ -1,15 +1,16 @@
+import {applyVehicleDamage} from './vehicleDamage.js';
 import {createEngineAudio,createCityAudio,unlockAudio,setVolume,pauseAudio,setMenuMusic,setMusicVolume,playVehicleCrash,playTireSkid} from './gameAudio.js';
 import {createImpactEffects} from './aircraftEffects.js';
-import {equipment} from './equipment.js?v=35';
+import {equipment} from './equipment.js?v=38';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
-import {createIntro} from './intro.js?v=35';
-import {createCrimeSystem} from './crimeSystem.js?v=37';
-import { createDriving } from './driving.js?v=37';
-import { createMinimap } from './minimap.js?v=37';
+import {createIntro} from './intro.js?v=38';
+import {createCrimeSystem} from './crimeSystem.js?v=38';
+import { createDriving } from './driving.js?v=38';
+import { createMinimap } from './minimap.js?v=38';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
-import { buildGothamCity, landmarks } from './city.js?v=35';
+import { buildGothamCity, landmarks } from './city.js?v=38';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=streets-26';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=28';
@@ -1335,7 +1336,7 @@ const intro=createIntro(scene,camera,introRole,introCar,poseIntroHero,()=>{
   updateLoadoutUI();
 });
 
-let lastDt = 0.016,carSmokeTime=0;
+let lastDt = 0.016;
 const repairMarker=document.getElementById('repairMarker');
 const repairProjection=new THREE.Vector3();
 function updateRepairMarker(){
@@ -1408,13 +1409,28 @@ function animate() {
   if(crime.failed && deployed)showFailure(crime.failed);
   engineAudio.update(dt,driving,cars,playerPos,keys,deployed);
   const radius=Math.max(Math.abs(playerPos.x),Math.abs(playerPos.z));
+  const shoreDistance=Math.min(Math.abs(radius-islandHalf),Math.abs(radius-mainlandEdge),Math.abs(radius-mainlandOuter));
+  const parkCenter=blockSpacing*3.5;
+  const fountainDistance=Math.hypot(playerPos.x-parkCenter,playerPos.z-parkCenter);
+  const waterProximity=Math.max(0,1-shoreDistance/38,.45*(1-fountainDistance/15));
   cityAudio.update(dt,playerPos,cars,civilians,deployed && grounded && !driving.car?Math.hypot(playerVel.x,playerVel.z):0,
-    deployed,Math.min(Math.abs(radius-islandHalf),Math.abs(radius-mainlandEdge),Math.abs(radius-mainlandOuter))<30);
-  carSmokeTime-=dt;
-  if(driving.car?.damage>=24 && carSmokeTime<=0){
-    const car=driving.car,p=car.mesh.position.clone(),yaw=car.mesh.rotation.y;
-    p.x+=Math.cos(yaw)*car.halfW*.65;p.z-=Math.sin(yaw)*car.halfW*.65;p.y+=car.height*.65;
-    roadEffects.engineSmoke(p,car.damage/100);carSmokeTime=.14;
+    deployed,waterProximity,minimap.region(playerPos));
+  // Personal and service vehicles render directly, while civilian traffic
+  // uses the same appearance system through its pooled detailed views.
+  for(const car of [batmobile,jokermobile,...fleet])applyVehicleDamage(car.mesh,car);
+  let smoking=0;
+  for(const car of cars){
+    if(car.damage<18 || !car.damage || smoking>=8 ||
+      car.mesh.position.distanceToSquared(playerPos)>105**2)continue;
+    smoking++;
+    car.smokeTimer=(car.smokeTimer||0)-dt;
+    if(car.smokeTimer>0)continue;
+    const strength=car.damage/100,yaw=car.mesh.rotation.y;
+    const p=car.mesh.position.clone();
+    const rear=car.model==='Lamborghini Diablo SV' || (car.damageZones?.rear||0)>(car.damageZones?.front||0);
+    const offset=car.halfW*.65*(rear?-1:1);
+    p.x+=Math.cos(yaw)*offset;p.z-=Math.sin(yaw)*offset;p.y+=car.height*.6;
+    roadEffects.engineSmoke(p,strength);car.smokeTimer=.7-.59*strength;
   }
   roadEffects.update(dt);
   const repairTarget=updateRepairMarker();

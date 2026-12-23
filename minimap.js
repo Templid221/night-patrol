@@ -506,5 +506,5 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
     ctx.restore();
     location.textContent=region(pos);
   }
-  return { update, toggle, favorite };
+  return { update, toggle, favorite, region };
 }

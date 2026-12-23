@@ -1,3 +1,4 @@
+import {applyVehicleDamage,restoreVehicleVisual,clearDamage} from './vehicleDamage.js';
 // Normalize the different authoring axes once. All driving uses local +X.
 const loader=new THREE.GLTFLoader();
 const load=url=>loader.loadAsync(url).then(g=>g.scene);
@@ -121,7 +122,7 @@ export function personalCars(scene,batmobile){
   const joker={mesh,model:'Jokermobile',owner:'joker',halfW:2.97,halfD:1.5,height:2.65};
   for(const car of [batmobile,joker]){
     car.ready=standalone(car===joker?'haha':'armor').then(model=>{
-      car.mesh.clear();car.mesh.add(model);delete car.mesh.rolling;car.height=size(model).y;return true;
+      restoreVehicleVisual(car.mesh);car.mesh.clear();car.mesh.add(model);delete car.mesh.rolling;car.height=size(model).y;return true;
     }).catch(e=>{console.error(e);return false;});
   }
   return joker;
@@ -172,6 +173,14 @@ async function trafficPack(){
 // Pool close-up cars. Distant traffic stays in the instanced batches.
 export function fleetViews(scene){
   const templates=[],pools=names.map(()=>[]),used=new Uint8Array(names.length);
+  // A damaged vehicle keeps its own detailed view while nearby. Passing
+  // traffic cannot reshuffle it into another pool slot and rebuild its dents.
+  const damagedViews=new Map(),usedDamaged=new Set();
+  function discardDamaged(car){
+    const entry=damagedViews.get(car);
+    if(!entry)return;
+    restoreVehicleVisual(entry.view);scene.remove(entry.view);damagedViews.delete(car);
+  }
   function register(model,i){
     const bounds=size(model);
     dimensions[i]=[bounds.x,bounds.z,bounds.y];
@@ -187,7 +196,7 @@ export function fleetViews(scene){
     },
     replace(car){
       this.setVariant(car,(car.variant+1)%names.length);
-      car.damage=0;car.travel=0;
+      clearDamage(car);car.travel=0;
     },
     assign(car,parkedOnly=false){
       let index=serial++%names.length;
@@ -197,20 +206,33 @@ export function fleetViews(scene){
       this.setVariant(car,index);
     },
     updateBounds:applyDimensions,
-    begin(){used.fill(0);},
+    begin(){used.fill(0);usedDamaged.clear();},
     draw(car,observer,controlled){
       const i=car.variant,prototype=templates[i],d=car.mesh.position.distanceToSquared(observer);
       if(!prototype || (car!==controlled && d>(i>=8?34:75)**2))return false;
-      const pool=pools[i],slot=used[i]++;
-      if(!pool[slot]){
-        const view=prototype.clone();pool.push(view);scene.add(view);
+      let view;
+      if(car.damage){
+        let entry=damagedViews.get(car);
+        if(entry?.variant!==i){discardDamaged(car);entry=null;}
+        if(!entry){
+          entry={variant:i,view:prototype.clone()};
+          damagedViews.set(car,entry);scene.add(entry.view);
+        }
+        view=entry.view;usedDamaged.add(car);
+      }else{
+        const pool=pools[i],slot=used[i]++;
+        if(!pool[slot]){pool[slot]=prototype.clone();scene.add(pool[slot]);}
+        view=pool[slot];
       }
-      const view=pool[slot];
       view.visible=true;view.position.copy(car.mesh.position);view.rotation.copy(car.mesh.rotation);
       const travel=car.travel??0;
       spin(view,travel,true);
+      applyVehicleDamage(view,car);
       return true;
     },
-    end(){pools.forEach((pool,i)=>{for(let j=used[i];j<pool.length;j++)pool[j].visible=false;});}
+    end(){
+      pools.forEach((pool,i)=>{for(let j=used[i];j<pool.length;j++)pool[j].visible=false;});
+      for(const car of damagedViews.keys())if(!usedDamaged.has(car))discardDamaged(car);
+    }
   };
 }

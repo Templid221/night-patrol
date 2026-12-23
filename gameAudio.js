@@ -138,10 +138,31 @@ function noiseBuffer(duration){
   for(let i=0;i<values.length;i++)values[i]=Math.random()*2-1;
   return buffer;
 }
+// Area gains crossfade as the player moves through Gotham. Bird density
+// and traffic events vary independently, so parks stay quiet at night.
+const ambienceProfiles={
+  'Clocktower District':{traffic:1,crowd:1,wind:.7,birds:.14,horns:1,industrial:0},
+  'Old Gotham':{traffic:.83,crowd:.78,wind:.75,birds:.3,horns:.7,industrial:0},
+  'Northpoint':{traffic:.72,crowd:.7,wind:.85,birds:.5,horns:.6,industrial:0},
+  'The Narrows':{traffic:.67,crowd:.6,wind:.75,birds:.42,horns:.55,industrial:0},
+  'Diamond District':{traffic:.9,crowd:.9,wind:.8,birds:.25,horns:.85,industrial:0},
+  'Robinson Park':{traffic:.18,crowd:.65,wind:.55,birds:1,horns:.1,industrial:0},
+  'East End':{traffic:1,crowd:.84,wind:.85,birds:.25,horns:1,industrial:.13},
+  'West Coventry':{traffic:.56,crowd:.6,wind:.7,birds:.68,horns:.45,industrial:0},
+  'Bristol Heights':{traffic:.37,crowd:.46,wind:.7,birds:.92,horns:.25,industrial:0},
+  'South Docks':{traffic:.58,crowd:.38,wind:.8,birds:.65,horns:.45,industrial:1,gulls:true},
+  'Tricorner River':{traffic:.33,crowd:.1,wind:.85,birds:.45,horns:.15,industrial:.1,gulls:true},
+  'Blackgate Ocean':{traffic:.05,crowd:.02,wind:.85,birds:.35,horns:0,industrial:0,gulls:true}
+};
+export function cityAmbienceProfile(area){
+  return ambienceProfiles[area]||(area?.includes('Bridge')||area?.includes('Viaduct')?
+    ambienceProfiles['Tricorner River']:ambienceProfiles['Old Gotham']);
+}
+
 // The city soundscape is synthesized locally from traffic wash, wind,
 // muffled crowd noise and occasional distant horns and sirens.
 export function createCityAudio(){
-  let layers,noise,elapsed=0,nextEvent=3,stepClock=0;
+  let layers,noise,elapsed=0,nextEvent=3,stepClock=0,birdClock=3,lastArea=null;
   function layer(type,frequency,q=.7){
     const source=context.createBufferSource(),filter=context.createBiquadFilter(),gain=context.createGain();
     source.buffer=noise;source.loop=true;filter.type=type;filter.frequency.value=frequency;filter.Q.value=q;
@@ -163,19 +184,44 @@ export function createCityAudio(){
     gain.gain.exponentialRampToValueAtTime(.001,t+duration);
     osc.connect(filter).connect(gain).connect(worldGain);osc.start(t);osc.stop(t+duration+.01);
   }
+  function bird(strength,gull){
+    // Short pitch sweeps with soft attacks and decay resemble sparrows
+    // inland and the lower, raspier calls of gulls by the water.
+    const t=context.currentTime,pan=typeof context.createStereoPanner==='function'?context.createStereoPanner():null;
+    if(pan){pan.pan.value=(Math.random()-.5)*1.45;pan.connect(worldGain);}
+    const count=gull?2:2+Math.floor(Math.random()*3);
+    for(let i=0;i<count;i++){
+      const start=t+i*(gull?.34:.14)+Math.random()*.035;
+      const duration=gull?.27:.095+Math.random()*.075;
+      const pitch=gull?740+Math.random()*260:2200+Math.random()*1150;
+      const voice=context.createOscillator(),gain=context.createGain();
+      voice.type='sine';
+      voice.frequency.setValueAtTime(pitch*.78,start);
+      voice.frequency.exponentialRampToValueAtTime(pitch*1.2,start+duration*.32);
+      voice.frequency.exponentialRampToValueAtTime(pitch*.87,start+duration);
+      gain.gain.setValueAtTime(.0001,start);
+      gain.gain.exponentialRampToValueAtTime(Math.max(.0002,strength*(.65+Math.random()*.35)),start+duration*.22);
+      gain.gain.exponentialRampToValueAtTime(.0001,start+duration);
+      voice.connect(gain).connect(pan||worldGain);voice.start(start);voice.stop(start+duration+.02);
+      if(pan && i===count-1)voice.onended=()=>pan.disconnect();
+    }
+  }
   function footstep(strength){
     const t=context.currentTime,source=context.createBufferSource(),filter=context.createBiquadFilter(),gain=context.createGain();
     source.buffer=noise;filter.type='lowpass';filter.frequency.value=800;
     gain.gain.setValueAtTime(.035*strength,t);gain.gain.exponentialRampToValueAtTime(.001,t+.11);
     source.connect(filter).connect(gain).connect(worldGain);source.start(t,Math.random()*2);source.stop(t+.12);
   }
-  return {update(dt,position,traffic,crowd,walking,active,nearWater){
+  return {update(dt,position,traffic,crowd,walking,active,waterProximity=0,area){
     if(!context)return;
     if(!layers){
       noise=noiseBuffer(3);
-      layers=[layer('lowpass',470),layer('bandpass',850,.6),layer('bandpass',320,.4),layer('lowpass',180)];
+      layers=[layer('lowpass',470),layer('bandpass',850,.6),layer('bandpass',320,.4),layer('lowpass',180),layer('lowpass',92,.5)];
     }
     elapsed+=dt;stepClock-=dt;nextEvent-=dt;
+    const profile=cityAmbienceProfile(area);
+    if(area!==lastArea){birdClock=Math.min(birdClock,2.5+Math.random()*2);lastArea=area;}
+    if(active)birdClock-=dt;
     if(elapsed>=.14){
       elapsed=0;
       let nearbyCars=0,people=0;
@@ -185,12 +231,25 @@ export function createCityAudio(){
       }
       const height=Math.max(0,position.y),street=Math.max(.1,1-height/65);
       const crowdLevel=Math.min(1,people/12),trafficLevel=Math.min(1,nearbyCars/12);
-      const levels=active?[.055*street*(.35+.65*trafficLevel),.029*street*crowdLevel,
-        .022+.035*Math.min(1,height/120),nearWater ? .045 : 0]:[0,0,0,0];
-      layers.forEach((gain,i)=>gain.setTargetAtTime(levels[i],context.currentTime,.25));
+      const nearWater=Math.max(0,Math.min(1,Number(waterProximity)||0));
+      const levels=active?[
+        .047*street*(.35+.65*trafficLevel)*profile.traffic,
+        .024*street*crowdLevel*profile.crowd,
+        (.008+.013*Math.min(1,height/120))*profile.wind,
+        .010*nearWater*Math.max(.08,1-height/45),
+        .019*street*profile.industrial
+      ]:[0,0,0,0,0];
+      layers.forEach((gain,i)=>gain.setTargetAtTime(levels[i],context.currentTime,.65));
       if(active && nextEvent<=0){
         nextEvent=5+Math.random()*10;
-        if(nearbyCars>2 && height<40)tone(Math.random()<.66?'horn':'siren',.012+trafficLevel*.008);
+        if(nearbyCars>2 && height<40 && Math.random()<profile.horns)tone(Math.random()<.66?'horn':'siren',(.009+trafficLevel*.006)*profile.horns);
+      }
+    }
+    if(active && birdClock<=0){
+      birdClock=(4+Math.random()*6)/Math.max(.12,profile.birds);
+      if(position.y<55 && profile.birds>0.1){
+        const distanceFactor=1-Math.min(1,Math.max(0,position.y)/70);
+        bird((.004+.007*profile.birds)*distanceFactor,Boolean(profile.gulls));
       }
     }
     if(active && walking>1 && stepClock<=0){

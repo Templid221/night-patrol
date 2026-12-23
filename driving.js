@@ -1,5 +1,6 @@
+import {recordDamage,clearDamage} from './vehicleDamage.js';
 import {vehicleProfile,drivePerformance} from './vehicleProfiles.js';
-import {spin} from './fleetModels.js?v=35';
+import {spin} from './fleetModels.js?v=38';
 // Cars face local +X, like the existing traffic models. The same road profile
 // used by AI traffic supports the player across the suspension bridge ramps.
 export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, blockSpacing, islandHalf, mainlandEdge, mainlandOuter,civilians=[],onCrash,onSkid }) {
@@ -19,7 +20,9 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
       crashStrength=impact;crashAge=0;crashDirection=direction;
       crashRoll=Math.random()<.5?-1:1;
       crashRecovery=.18+impact*.55;
-      current.damage=Math.min(100,(current.damage||0)+Math.round(3+(velocity-4)**2*.12));
+      const damage=Math.round(3+(velocity-4)**2*.12);
+      current.damage=Math.min(100,(current.damage||0)+damage);
+      recordDamage(current,direction,damage,crashRoll);
       const p=current.mesh.position.clone();
       p.x+=Math.cos(current.mesh.rotation.y)*current.halfW*direction;
       p.z-=Math.sin(current.mesh.rotation.y)*current.halfW*direction;
@@ -142,7 +145,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     const mesh = current.mesh;
     length=current.halfW;width=current.halfD;
     impact=0;
-    if(repair>0 && (repair-=dt)<=0)current.damage=0;
+    if(repair>0 && (repair-=dt)<=0)clearDamage(current);
     crashRecovery=Math.max(0,crashRecovery-dt);
     crashAge+=dt;
     const locked=repair>0 || crashRecovery>0;
@@ -253,6 +256,6 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
 
   return { closest, enter, update, leave, reset,toggleFlight,victims,
     get flying(){return flying;},get impact(){return impact;},get repair(){return repair;},
-    service(){if(current){current.damage=0;repair=0;}},
+    service(){if(current){clearDamage(current);repair=0;}},
     call(){if(current?.damage && !repair && Math.abs(speed)<1)repair=5;}, get car() { return current; }, get speed() { return speed; } };
 }

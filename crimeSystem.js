@@ -1,5 +1,5 @@
 import {playAircraftCrash} from './gameAudio.js';
-import {interceptors} from './interceptors.js?v=36';
+import {interceptors} from './interceptors.js?v=38';
 import {createRecovery} from './recovery.js';
 import {createDispatch} from './dispatch.js?v=37';
 

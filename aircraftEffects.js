@@ -71,7 +71,7 @@ export function createImpactEffects(scene){
       reset(){particles.forEach(p=>p.life=0);points.visible=false;}
     };
   }
-  const smoke=pool(150,0x53545b,false),fire=pool(96,0xff6322,true),sparks=pool(112,0xffd17a,true);
+  const smoke=pool(150,0x53545b,false),heavySmoke=pool(96,0x292a30,false),fire=pool(96,0xff6322,true),sparks=pool(112,0xffd17a,true);
   return {
     hit(pos){sparks.emit(pos,10,.4,.23,10,0);},
     roadImpact(pos,strength){
@@ -79,7 +79,11 @@ export function createImpactEffects(scene){
       sparks.emit(pos,12+Math.round(strength*42),.75,.24+strength*.1,8+strength*18,2);
     },
     skid(pos,strength){smoke.emit(pos,2,1.1,.8+strength*.5,2,.6);},
-    engineSmoke(pos,strength){smoke.emit(pos,2,2.9,.9+strength,1,1.3);},
+    engineSmoke(pos,strength){
+      const heavy=strength>=.63;
+      (heavy?heavySmoke:smoke).emit(pos,heavy?3:1,heavy?4.2:2.6,
+        .55+strength*1.7,heavy?1.6:.9,heavy?2.2:1.1);
+    },
     trail(pos){smoke.emit(pos,2,3.6,2.3,1.6,1);fire.emit(pos,2,.65,.9,2,.2);},
     explode(pos,water){
       if(water){smoke.emit(pos,24,1.9,2.3,7,5);return;}
@@ -89,9 +93,9 @@ export function createImpactEffects(scene){
       fire.emit(pos,8,.25,6,3,0);
     },
     update(dt){
-      smoke.update(dt);fire.update(dt);sparks.update(dt);
+      smoke.update(dt);heavySmoke.update(dt);fire.update(dt);sparks.update(dt);
 
     },
-    reset(){smoke.reset();fire.reset();sparks.reset();}
+    reset(){smoke.reset();heavySmoke.reset();fire.reset();sparks.reset();}
   };
 }

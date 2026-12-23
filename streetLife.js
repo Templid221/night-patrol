@@ -1,4 +1,4 @@
-import {fleetViews} from './fleetModels.js?v=35';
+import {fleetViews} from './fleetModels.js?v=38';
 import { junctions, trafficGrid } from './junctions.js?v=26';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
@@ -459,6 +459,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     car.paint = source.paint;
     car.replace=()=>views.replace(car);
     views.setVariant(car,source.variant);car.travel=source.travel;
+    car.damage=source.damage||0;car.damageZones=source.damageZones?{...source.damageZones}:null;
     freeCars.push(car);
     controlled = car;
     return car;
