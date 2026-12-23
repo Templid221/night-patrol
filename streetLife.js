@@ -1,5 +1,5 @@
 import {fleetViews} from './fleetModels.js?v=39';
-import { junctions, trafficGrid } from './junctions.js?v=26';
+import { junctions, trafficGrid } from './junctions.js?v=40';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
 // Almost everything is drawn as instanced batches (one draw call per kind of object).
@@ -504,7 +504,8 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     }
     for (const car of active.values()) {
       const oldTime=car.routeTime;
-      const oldX=car.mesh.position.x,oldZ=car.mesh.position.z;
+      const oldX=car.mesh.position.x,oldZ=car.mesh.position.z,oldYaw=car.mesh.rotation.y;
+      const oldBypass=car.bypassOffset||0;
       traffic.remove(car);
       if(car.accidentHold>0){car.accidentHold=Math.max(0,car.accidentHold-dt);}
       else if(car.pulledOver){
@@ -513,10 +514,24 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
         p[axis]=THREE.MathUtils.damp(old,offset+Math.sign(old-offset)*5.15,3,dt);
         if(traffic.blocked(car))p[axis]=old;
       }else if ( !signals.mustStop(car,time,traffic,dt)) {
-        updateBridgeCar(car,dt);
-        if (traffic.blocked(car)) {
-          car.routeTime=oldTime;
-          updateBridgeCar(car,0);
+        const route=car.bridgeRoute,axis=route.axis,across=axis==='x'?'z':'x';
+        const hazard=traffic.accidentAhead(car,axis,route.offset);
+        // Slow at an incident and merge into the clear opposite lane.
+        // The existing collision grid still checks oncoming traffic.
+        updateBridgeCar(car,hazard?dt*.48:dt);
+        const p=car.mesh.position,base=p[across],lane=base-route.offset;
+        const straight=axis==='x'?Math.abs(Math.cos(car.mesh.rotation.y))>.9:Math.abs(Math.sin(car.mesh.rotation.y))>.9;
+        const target=hazard&&straight?-Math.sign(lane||1)*Math.min(6.4,Math.abs(lane)*2):0;
+        const next=THREE.MathUtils.damp(oldBypass,target,3.1,dt);
+        car.bypassOffset=next;p[across]=base+next;
+        if(traffic.blocked(car)){
+          // If changing lanes is blocked, try the original lane before
+          // waiting. Never enter the occupied vehicle footprint.
+          p[across]=base;car.bypassOffset=0;
+          if(Math.abs(oldBypass)>.4 || traffic.blocked(car)){
+            car.routeTime=oldTime;updateBridgeCar(car,0);
+            p.x=oldX;p.z=oldZ;car.mesh.rotation.y=oldYaw;car.bypassOffset=oldBypass;
+          }
         }
       }
       car.moving=oldTime!==car.routeTime;

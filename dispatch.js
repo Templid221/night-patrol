@@ -1,3 +1,4 @@
+import {createAccidentScene} from './accidentScene.js';
 import {ambulanceModel,spin} from './fleetModels.js?v=39';
 import {audioOutput,unlockAudio} from './gameAudio.js';
 // The graph follows avenue centres. The suspension bridges link
@@ -123,24 +124,28 @@ export function createDispatch(world) {
     ambulance.ready=true;}).catch(console.warn);
   fleet.push(ambulance);
   const calls=[];let accident=null;
+  const team=createAccidentScene(world.scene);
+  const hospitalSite=world.stations.find(s=>s.name==='MERCY HOSPITAL');
+  const hospital=new THREE.Vector3(hospitalSite.x,.42,hospitalSite.z+14);
+  const hospitalRoad=new THREE.Vector3(hospitalSite.x,0,hospitalSite.z+29);
   function reportAccident(pos,other){
     if(accident && accident.pos.distanceToSquared(pos)<20**2)return;
     if(calls.some(c=>c.pos.distanceToSquared(pos)<20**2))return;
-    if(calls.length<3)calls.push({pos:pos.clone(),other,age:0,onScene:0});
+    if(calls.length<3)calls.push({pos:pos.clone(),other,age:0,onScene:0,phase:"respond",unloadTime:0});
   }
   function startAccident(){
     if(accident || !ambulance.ready || ambulance.claimed || !calls.length)return;
-    accident=calls.shift();
+    accident=calls.shift();team.begin(accident);
     const p=accident.pos;
     const staging=[{x:-203,z:-203},{x:1450,z:145},{x:-1450,z:-145},{x:145,z:1450},{x:-145,z:-1450}];
     staging.sort((a,b)=>(a.x-p.x)**2+(a.z-p.z)**2-(b.x-p.x)**2-(b.z-p.z)**2);
     const node=nearest(staging[0]);
     ambulance.home.set(node.x,0,node.z);ambulance.mesh.position.copy(ambulance.home);
-    ambulance.goal=node;ambulance.curb=null;ambulance.mesh.visible=true;ambulance.siren=true;
+    ambulance.goal=node;ambulance.curb=null;ambulance.mesh.visible=true;ambulance.siren=true;ambulance.incidentResponse=true;
   }
   function finishAccident(){
     if(accident?.other)accident.other.accidentHold=0;
-    accident=null;ambulance.siren=false;ambulance.mesh.visible=false;
+    accident=null;team.hide();ambulance.siren=false;ambulance.incidentResponse=false;ambulance.mesh.visible=false;
     ambulance.goal=ambulance.curb=null;
   }
   function deploy(unit) {
@@ -278,7 +283,7 @@ export function createDispatch(world) {
       (a.mesh.visible?a.mesh.position:a.home).distanceToSquared(objective)-
       (b.mesh.visible?b.mesh.position:b.home).distanceToSquared(objective)).slice(0,desired)):new Set();
     for(const unit of response)deploy(unit);
-    const accidentCop=accident && available.includes(accident.cop) && !response.has(accident.cop) && !accident.cop.disabled ? accident.cop : accident?available.filter(u=>!response.has(u)&&!u.disabled)
+    const accidentCop=accident && (accident.phase==='respond'||accident.phase==='treat') && available.includes(accident.cop) && !response.has(accident.cop) && !accident.cop.disabled ? accident.cop : accident && (accident.phase==='respond'||accident.phase==='treat')?available.filter(u=>!response.has(u)&&!u.disabled)
       .sort((a,b)=>(a.mesh.visible?a.mesh.position:a.home).distanceToSquared(accident.pos)-
         (b.mesh.visible?b.mesh.position:b.home).distanceToSquared(accident.pos))[0]:null;
     if(accidentCop){accident.cop=accidentCop;deploy(accidentCop);}
@@ -314,10 +319,25 @@ export function createDispatch(world) {
     if(accident){
       accident.age+=dt;
       const before=ambulance.mesh.position.clone();
-      if(ambulance.mesh.position.distanceTo(accident.pos)>17)drive(ambulance,accident.pos,dt,23);
-      else accident.onScene+=dt;
+      if(accident.phase==='respond'){
+        if(ambulance.mesh.position.distanceTo(accident.pos)>17)drive(ambulance,accident.pos,dt,23);
+        else{accident.phase='treat';accident.onScene=0;}
+      }else if(accident.phase==='treat'){
+        accident.onScene+=dt;
+        if(accident.onScene>=15){
+          accident.phase='transport';accident.age=0;
+          ambulance.goal=ambulance.curb=null;
+          if(accident.other)accident.other.accidentHold=0;
+        }
+      }else if(accident.phase==='transport'){
+        if(ambulance.mesh.position.distanceTo(hospitalRoad)>15)drive(ambulance,hospitalRoad,dt,25);
+        else{accident.phase='unload';accident.unloadTime=0;}
+      }else{
+        accident.unloadTime+=dt;ambulance.siren=false;
+      }
       if(ambulance.mesh.children[2])spin(ambulance.mesh.children[2],before.distanceTo(ambulance.mesh.position));
-      if(accident.onScene>14 || accident.age>110 || ambulance.claimed)finishAccident();
+      team.update(accident,ambulance,hospital,dt);
+      if(accident.unloadTime>7.2 || accident.age>(accident.phase==='transport'?300:180) || ambulance.claimed)finishAccident();
     }
     for(const car of fleet) {
       for(const [i,lamp] of car.lights.entries()) {

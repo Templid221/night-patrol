@@ -36,7 +36,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
         const end=dx*Math.cos(yaw)-dz*Math.sin(yaw)>=0?1:-1;
         other.damage=Math.min(100,(other.damage||0)+secondary);
         recordDamage(other,end,secondary,dx*Math.sin(yaw)+dz*Math.cos(yaw)>=0?1:-1);
-        other.accidentHold=45;
+        other.accidentHold=180;
       }
       onCrash?.(current,p,impact,velocity,hitCar);
     }

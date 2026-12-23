@@ -1,0 +1,109 @@
+// One reusable response team and stretcher, shared by all accident calls.
+export function createAccidentScene(scene){
+  const box=new THREE.BoxGeometry(),sphere=new THREE.SphereGeometry(1,9,7);
+  const mats=new Map();
+  function part(root,color,x,y,z,w,h,d,geo=box){
+    if(!mats.has(color))mats.set(color,new THREE.MeshStandardMaterial({color,roughness:.8}));
+    const m=new THREE.Mesh(geo,mats.get(color));m.position.set(x,y,z);m.scale.set(w,h,d);root.add(m);return m;
+  }
+  function person(color,medical=false){
+    const root=new THREE.Group(),arms=[],legs=[];
+    part(root,color,0,1.16,0,.46,.65,.32);
+    part(root,0x191e25,0,.8,0,.45,.12,.34);
+    part(root,0xbc8868,0,1.68,0,.16,.2,.15,sphere);
+    part(root,medical?0x203d42:0x142441,0,1.86,0,.32,.12,.34);
+    part(root,medical?0xeff9dd:0xebba55,.1,1.34,.17,.12,.12,.035);
+    for(const side of [-1,1]){
+      const arm=new THREE.Group();arm.position.set(side*.29,1.43,0);root.add(arm);
+      part(arm,color,0,-.26,0,.14,.53,.15);part(arm,0xbc8868,0,-.55,0,.12,.12,.13);
+      if(medical)part(arm,0xd8e8b6,0,-.3,0,.15,.065,.16);
+      arms.push(arm);
+      const leg=new THREE.Group();leg.position.set(side*.125,.8,0);root.add(leg);
+      part(leg,0x202832,0,-.32,0,.18,.64,.2);part(leg,0x13191f,0,-.68,.055,.2,.16,.28);
+      legs.push(leg);
+    }
+    if(medical){
+      part(root,0xffffff,0,1.19,-.17,.22,.22,.04);
+      part(root,0xc9343c,0,1.19,-.195,.065,.17,.02);
+      part(root,0xc9343c,0,1.19,-.195,.17,.065,.02);
+    }
+    scene.add(root);root.visible=false;
+    return {root,arms,legs};
+  }
+  const officer=person(0x193752),medics=[person(0x1e6062,true),person(0x1e6062,true)];
+  const patient=person(0x6d4340);
+  const stretcher=new THREE.Group();scene.add(stretcher);
+  part(stretcher,0xb4bac0,0,.46,0,.75,.10,2.05);
+  part(stretcher,0xd7ca9e,0,.54,0,.65,.12,1.84);
+  for(const s of [-1,1]){
+    part(stretcher,0x929ca3,s*.35,.3,0,.075,.35,1.9);
+    for(const z of [-.7,.7])part(stretcher,0x1e2529,s*.35,.1,z,.16,.16,.16,sphere);
+  }
+  // The actual patient model rides on the stretcher from scene to hospital.
+  const center=new THREE.Vector3(),casualty=new THREE.Vector3(),rear=new THREE.Vector3(),door=new THREE.Vector3();
+  function pose(actor,p,yaw,phase,walking=0,kneel=false,carry=false){
+    const {root,arms,legs}=actor;root.visible=true;root.position.copy(p);
+    root.rotation.set(0,yaw,0);if(kneel)root.position.y-=.36;
+    for(let i=0;i<2;i++){
+      const stride=Math.sin(phase*8+i*Math.PI)*walking*.55;
+      legs[i].rotation.x=kneel?-.85:stride;
+      arms[i].rotation.x=carry?-1.27:kneel?-1.03:-stride*.75;
+    }
+  }
+  function atVehicle(unit,side=1,behind=0){
+    const p=unit.mesh.position,yaw=unit.mesh.rotation.y;
+    return new THREE.Vector3(p.x+Math.sin(yaw)*side*(unit.halfD+.8)-Math.cos(yaw)*behind,
+      p.y,p.z+Math.cos(yaw)*side*(unit.halfD+.8)+Math.sin(yaw)*behind);
+  }
+  function patientAt(p,yaw,loaded){
+    patient.root.visible=true;patient.root.position.copy(p);
+    patient.root.position.y+=loaded ? .62 : .24;
+    patient.root.position.x-=Math.sin(yaw)*.9;patient.root.position.z-=Math.cos(yaw)*.9;
+    patient.root.rotation.set(Math.PI/2,yaw,0,'YXZ');
+    patient.arms.forEach(a=>a.rotation.x=0);patient.legs.forEach(a=>a.rotation.x=0);
+  }
+  function hide(){officer.root.visible=patient.root.visible=stretcher.visible=false;medics.forEach(m=>m.root.visible=false);}
+  function begin(call){
+    const vehicle=call.other;
+    casualty.copy(vehicle?atVehicle(vehicle,1,.3):call.pos);casualty.y=vehicle?.mesh.position.y??Math.max(0,call.pos.y-.45);
+    call.casualty=casualty.clone();
+  }
+  function update(call,ambulance,hospital,dt){
+    hide();if(!call)return;
+    const t=call.onScene||0,loc=call.casualty;
+    if(call.cop && call.cop.mesh.visible && call.cop.mesh.position.distanceTo(call.pos)<20 && call.phase!=='unload' && call.phase!=='transport'){
+      call.investigate=(call.investigate||0)+dt;
+      const start=atVehicle(call.cop,-1);
+      const a=call.phase==='treat'&&t>10?Math.max(0,1-(t-10)/5):Math.min(1,call.investigate/3);
+      const target=loc.clone().add(new THREE.Vector3(-1.7,0,1.3));
+      const p=start.clone().lerp(target,a);
+      if(a===1){p.x+=Math.sin(call.investigate*.7)*.8;p.z+=Math.cos(call.investigate*.7)*.65;}
+      pose(officer,p,Math.atan2(loc.x-p.x,loc.z-p.z),call.investigate,a<1?1:.32);
+      officer.arms[0].rotation.x=a===1?-.8:officer.arms[0].rotation.x;
+    }
+    if(call.phase==='transport')return;
+    rear.copy(atVehicle(ambulance,0,ambulance.halfW+.9));
+    if(call.phase==='unload'){
+      const progress=Math.min(1,call.unloadTime/7);
+      center.copy(rear).lerp(hospital,progress);
+      stretcher.visible=true;stretcher.position.copy(center);
+      stretcher.rotation.y=Math.atan2(hospital.x-rear.x,hospital.z-rear.z);
+      patientAt(center,stretcher.rotation.y,true);
+      medics.forEach((m,i)=>{door.copy(center);door.z+=(i?1:-1)*1.05;pose(m,door,stretcher.rotation.y,call.unloadTime,1,false,true);});
+      return;
+    }
+    patientAt(loc,0,false);
+    if(call.phase!=='treat')return;
+    const progress=t<4?Math.min(1,t/4):t<10?1:Math.max(0,1-(t-10)/5);
+    center.copy(rear).lerp(loc,progress);
+    const carrying=t>=10;
+    const heading=Math.atan2(loc.x-rear.x,loc.z-rear.z)+(carrying?Math.PI:0);
+    medics.forEach((m,i)=>{
+      door.copy(center);door.x+=(i?1:-1)*.78;
+      pose(m,door,heading,t,t<4||carrying?1:0,t>=4&&t<10,carrying);
+    });
+    stretcher.visible=true;stretcher.position.copy(center);stretcher.rotation.y=heading;
+    if(carrying)patientAt(center,heading,true);
+  }
+  return {begin,update,hide};
+}

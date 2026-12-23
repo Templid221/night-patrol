@@ -1,7 +1,7 @@
 import {playAircraftCrash} from './gameAudio.js';
 import {interceptors} from './interceptors.js?v=38';
 import {createRecovery} from './recovery.js';
-import {createDispatch} from './dispatch.js?v=39';
+import {createDispatch} from './dispatch.js?v=40';
 
 export function createCrimeSystem(world) {
   const {scene,nearby,camera,driving,ranRed,stations,blockSpacing:step,civilians,hitCivilian,airPatrol}=world;
@@ -932,7 +932,7 @@ export function createCrimeSystem(world) {
     display();
   }
   return {update,attack,reset,reportAccident(pos,other){dispatch.reportAccident(pos,other);say("Accident reported · police and EMS responding");},
-    get accident(){return dispatch.accident?.pos;},
+    get accident(){const a=dispatch.accident;return a&&(a.phase==='respond'||a.phase==='treat')?a.pos:null;},
     buy(){
       if(!driving.car?.replace || !atBay() || Math.abs(driving.speed)>1 || wanted || driving.repair>0){
         say('Stop a civilian car at AUTO outside pursuit');return;

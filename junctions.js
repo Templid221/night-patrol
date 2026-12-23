@@ -175,5 +175,16 @@ export function trafficGrid(){
         !separated(b,other.halfW+car.halfW*c+car.halfD*s+margin,other.halfD+car.halfD*c+car.halfW*s+margin);
     });
   }
-  return {reserve,remove,blocked,occupied,laneBlocked,clear:()=>buckets.clear()};
+  function accidentAhead(car,axis,offset){
+    const p=car.mesh.position,across=axis==='x'?'z':'x';
+    const direction=axis==='x'?Math.cos(car.mesh.rotation.y):-Math.sin(car.mesh.rotation.y);
+    const normalLane=p[across]-(car.bypassOffset||0);
+    return some(p.x,p.z,other=>{
+      if(other===car || !(other.accidentHold>0 || other.accident || other.incidentResponse))return false;
+      const q=other.mesh.position;
+      return Math.abs(q.y-p.y)<2 && Math.abs(q[across]-offset)<8 && Math.abs(q[across]-normalLane)<car.halfD+other.halfD+1.1 &&
+        (q[axis]-p[axis])*direction>-6 && Math.abs(q[axis]-p[axis])<25;
+    });
+  }
+  return {reserve,remove,blocked,occupied,laneBlocked,accidentAhead,clear:()=>buckets.clear()};
 }
