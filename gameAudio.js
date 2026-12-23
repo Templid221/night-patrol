@@ -87,3 +87,24 @@ export function createEngineAudio(){
     }
   };
 }
+
+// Short, filtered impact noise shares the existing master volume and pause
+// settings. Reuse one noise buffer for helicopter crashes.
+let impactNoise;
+export function playAircraftCrash(distance,water){
+  if(!context || context.state!=='running' || distance>300)return;
+  if(!impactNoise){
+    impactNoise=context.createBuffer(1,Math.ceil(context.sampleRate*0.85),context.sampleRate);
+    const samples=impactNoise.getChannelData(0);
+    for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
+  }
+  const source=context.createBufferSource(),filter=context.createBiquadFilter();
+  const gain=context.createGain(),t=context.currentTime;
+  source.buffer=impactNoise;filter.type='lowpass';
+  filter.frequency.setValueAtTime(water?1000:1700,t);
+  filter.frequency.exponentialRampToValueAtTime(water?310:90,t+.7);
+  gain.gain.setValueAtTime(.24*(1-distance/300),t);
+  gain.gain.exponentialRampToValueAtTime(.001,t+.8);
+  source.connect(filter).connect(gain).connect(master);
+  source.start(t);
+}

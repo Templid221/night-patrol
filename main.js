@@ -3,9 +3,9 @@ import {equipment} from './equipment.js?v=35';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=35';
-import {createCrimeSystem} from './crimeSystem.js?v=35';
+import {createCrimeSystem} from './crimeSystem.js?v=36';
 import { createDriving } from './driving.js?v=35';
-import { createMinimap } from './minimap.js?v=35';
+import { createMinimap } from './minimap.js?v=36';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
 import { buildGothamCity, landmarks } from './city.js?v=35';
@@ -51,7 +51,7 @@ function speedLimit(pos) {
   return radius>islandHalf && radius<mainlandEdge ? 80 : 50;
 }
 const crime=createCrimeSystem({scene,camera,nearby,driving,fleet,cars,ranRed,speedLimit,gear,hit:()=>impactShake=0.45,
-  bridgeRoutes,blockSpacing,outerGridRadius,inland,coast,stations:landmarks,civilians,hitCivilian,airPatrol,
+  bridgeRoutes,blockSpacing,outerGridRadius,inland,coast,stations:landmarks,civilians,hitCivilian,airPatrol,waterLevel,
   protectedTraversal:()=>grappleActive || zipline.riding || (!grounded && !driving.car && playerVel.y<-5),heading:()=>facing,
   hand:handPosition});
 function handPosition(){

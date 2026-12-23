@@ -246,10 +246,10 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
       ctx.save();
       ctx.beginPath();
       ctx.arc(x,y,searchRadius*factor,0,Math.PI*2);
-      ctx.fillStyle='rgba(239,50,63,0.12)';
+      ctx.fillStyle=crime.hidden?'rgba(76,218,165,0.10)':'rgba(239,50,63,0.12)';
       ctx.fill();
       ctx.setLineDash([9,6]);
-      ctx.strokeStyle='#ff5868';
+      ctx.strokeStyle=crime.hidden?'#57d8ae':'#ff5868';
       ctx.lineWidth=3;
       ctx.stroke();
       ctx.restore();
@@ -416,11 +416,11 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
       ctx.fillStyle='#81fcdf';ctx.textAlign='center';ctx.font='bold 11px sans-serif';ctx.fillText('AUTO',x,y+3);
     }
     for(const unit of crime.airUnits||[]){
-      if(!unit.mesh.visible)continue;
+      if(!unit.mesh.visible || unit.state==='wreck')continue;
       const [x,y]=point(unit.mesh.position.x,unit.mesh.position.z);
       if(x<10||x>size-10||y<10||y>size-10)continue;
       ctx.save();ctx.translate(x,y);ctx.rotate(-unit.mesh.rotation.y-rotation);
-      ctx.fillStyle=unit.color===0xff459d?'#ff459d':'#9cddff';ctx.strokeStyle='#223747';ctx.lineWidth=2;
+      ctx.fillStyle=unit.state==='falling'?'#ff914f':unit.color===0xff459d?'#ff459d':'#9cddff';ctx.strokeStyle='#223747';ctx.lineWidth=2;
       ctx.beginPath();ctx.moveTo(10,0);ctx.lineTo(-7,-7);ctx.lineTo(-3,0);ctx.lineTo(-7,7);ctx.closePath();
       ctx.fill();ctx.stroke();ctx.restore();
     }
