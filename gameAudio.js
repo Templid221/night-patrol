@@ -399,17 +399,33 @@ export function playFlightSound(event,strength=1){
   source.start(context.currentTime,cue[0],cue[1]);
 }
 export function createHelicopterAudio(){
-  let source,gain,elapsed=0;
+  let source,gain,elapsed=0,audible=false;
   function update(dt,player,aircraft,pilot,active){
     if(!context||context.state!=='running'||!flightBuffer)return;
     if(!source){source=context.createBufferSource();gain=context.createGain();source.buffer=flightBuffer;source.loop=true;source.loopStart=rotorLoop[0];source.loopEnd=rotorLoop[1];gain.gain.value=0;source.connect(gain).connect(worldGain);source.start(context.currentTime,rotorLoop[0]);}
     elapsed+=dt;if(active&&elapsed<.09)return;elapsed=0;
-    let nearest=null,dist=200;
-    if(active)for(const unit of aircraft){if(!unit.mesh.visible||unit.state==='wreck')continue;const d=unit===pilot?0:unit.mesh.position.distanceTo(player);if(d<dist){dist=d;nearest=unit;}}
-    const strength=nearest?Math.max(0,1-dist/200)**2:0;
-    const rpm=nearest?.rotorSpeed??(nearest?.state==='falling'?9:34);
-    source.playbackRate.setTargetAtTime(.64+.36*Math.min(1,rpm/34),context.currentTime,.18);
-    gain.gain.setTargetAtTime(strength*(nearest===pilot ? .16 : .24),context.currentTime,.2);
+    let volume=0,rotorRate=0;
+    if(active)for(const unit of aircraft){
+      if(!unit.mesh.visible||unit.state==='wreck')continue;
+      const rpm=unit.rotorSpeed??(unit.state==='falling'?9:34);
+      if(rpm<=0)continue;
+      const distance=unit===pilot?0:unit.mesh.position.distanceTo(player);
+      const proximity=Math.max(0,1-distance/200)**2;
+      if(proximity===0)continue;
+      const spool=Math.min(1,rpm/34);
+      const speed=unit.velocity?.length()||0;
+      const motion=THREE.MathUtils.smoothstep(speed,1,24);
+      const loudness=proximity*spool**1.5*(unit===pilot?.13:.19)*(.42+.58*motion);
+      if(loudness>volume){volume=loudness;rotorRate=spool;}
+    }
+    const now=context.currentTime;
+    source.playbackRate.setTargetAtTime(.56+.44*rotorRate,now,.18);
+    if(volume>0||audible){
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setTargetAtTime(volume,now,volume>0 ? .17 : .035);
+      if(volume===0)gain.gain.setValueAtTime(0,now+.14);
+      audible=volume>0;
+    }
   }
   return {update};
 }

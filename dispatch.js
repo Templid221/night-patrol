@@ -205,7 +205,7 @@ export function createDispatch(world) {
     if(!fleet.includes(unit))fleet.push(unit);
   }
   const circuit=[[-3,1],[-3,-3],[3,-3],[3,1]].map(([x,z])=>nearest({x:x*step,z:z*step}));
-  let index=0;
+  let index=0,freeRoam=false;
   const point=new THREE.Vector3();
   function drive(unit,target,dt,speed) {
     const p=unit.mesh.position;
@@ -266,9 +266,19 @@ export function createDispatch(world) {
             unit.goal=back;
           }
         }
+        if(freeRoam&&unit.siren&&unit.goal.links){
+          unit.trafficWait=(unit.trafficWait||0)+dt;
+          if(unit.trafficWait>=1.8){
+            const ahead=unit.goal,axis=alongX?'x':'z',cross=alongX?'z':'x';
+            const previous=ahead.links.find(link=>link[cross]===ahead[cross]&&(link[axis]-p[axis])*(ahead[axis]-p[axis])<=0);
+            if(previous){unit.goal=previous;unit.avoid=ahead;}
+            unit.trafficWait=0;
+          }
+        }
         return;
       }
     }
+    unit.trafficWait=0;
     unit.mesh.rotation.set(0,Math.atan2(-dz,dx),Math.atan2(point.y-p.y,Math.min(distance,speed*dt)),'YXZ');
     p.copy(point);
   }
@@ -310,6 +320,7 @@ export function createDispatch(world) {
     unlockAudio();car.siren=!car.siren;
   }
   function update(dt,player,driven,pursuit,backup,fire,level,blind,enforceTraffic=true) {
+    freeRoam=!enforceTraffic;
     time+=dt;scan-=dt;startAccident();
     for(const unit of cops)if(unit.claimed && unit.stop)release(unit);
     const desired=pursuit?Math.min(cops.length,5,1+level):backup?2:1;

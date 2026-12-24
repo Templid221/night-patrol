@@ -489,8 +489,38 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     cars.push(car);
   }
 
+  const priorityLanes=[];
+  function collectPriorityLanes(observer){
+    priorityLanes.length=0;
+    for(const unit of fleet){
+      if(!unit.siren||!unit.goal||!unit.mesh.visible||unit.claimed||unit.mesh.position.distanceToSquared(observer)>455**2)continue;
+      const p=unit.mesh.position,dx=unit.goal.x-p.x,dz=unit.goal.z-p.z;
+      const axis=Math.abs(dx)>=Math.abs(dz)?'x':'z',cross=axis==='x'?'z':'x';
+      const length=Math.abs(unit.goal[axis]-p[axis]);
+      if(length<1)continue;
+      const direction=Math.sign(unit.goal[axis]-p[axis]);
+      priorityLanes.push({axis,cross,offset:p[cross],start:p[axis]-direction*5,end:p[axis]+direction*Math.min(58,length)});
+    }
+  }
+  function yieldToResponder(car){
+    const route=car.bridgeRoute,p=car.mesh.position;
+    for(const lane of priorityLanes){
+      const min=Math.min(lane.start,lane.end),max=Math.max(lane.start,lane.end);
+      if(route.axis===lane.axis){
+        if(p[lane.axis]>=min&&p[lane.axis]<=max&&Math.abs(p[lane.cross]-lane.offset)<7)return 'pullAside';
+        continue;
+      }
+      if(p[lane.axis]<min-5||p[lane.axis]>max+5)continue;
+      const direction=Math.sign(route.axis==='x'?Math.cos(car.mesh.rotation.y):-Math.sin(car.mesh.rotation.y));
+      const distance=(lane.offset-p[route.axis])*direction;
+      if(distance>=8&&distance<=23)return 'hold';
+    }
+    return null;
+  }
   let spawnClock=0;
-  function updateTraffic(dt, observer) {
+  function updateTraffic(dt, observer,freeRoam=false) {
+    if(freeRoam)collectPriorityLanes(observer);
+    else priorityLanes.length=0;
     time += dt;
     refreshBlocks(Math.round(observer.x/blockSpacing), Math.round(observer.z/blockSpacing));
     views.begin();
@@ -514,30 +544,40 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       const oldX=car.mesh.position.x,oldZ=car.mesh.position.z,oldYaw=car.mesh.rotation.y;
       const oldBypass=car.bypassOffset||0;
       traffic.remove(car);
+      const yielding=priorityLanes.length?yieldToResponder(car):null;
       if(car.accidentHold>0){car.accidentHold=Math.max(0,car.accidentHold-dt);}
       else if(car.pulledOver){
         const axis=car.bridgeRoute.axis==='x'?'z':'x',p=car.mesh.position;
         const old=p[axis],offset=car.bridgeRoute.offset;
         p[axis]=THREE.MathUtils.damp(old,offset+Math.sign(old-offset)*5.15,3,dt);
         if(traffic.blocked(car))p[axis]=old;
-      }else if ( !signals.mustStop(car,time,traffic,dt)) {
-        const route=car.bridgeRoute,axis=route.axis,across=axis==='x'?'z':'x';
-        const hazard=traffic.accidentAhead(car,axis,route.offset);
-        // Slow at an incident and merge into the clear opposite lane.
-        // The existing collision grid still checks oncoming traffic.
-        updateBridgeCar(car,hazard?dt*.48:dt);
-        const p=car.mesh.position,base=p[across],lane=base-route.offset;
-        const straight=axis==='x'?Math.abs(Math.cos(car.mesh.rotation.y))>.9:Math.abs(Math.sin(car.mesh.rotation.y))>.9;
-        const target=hazard&&straight?-Math.sign(lane||1)*Math.min(6.4,Math.abs(lane)*2):0;
-        const next=THREE.MathUtils.damp(oldBypass,target,3.1,dt);
-        car.bypassOffset=next;p[across]=base+next;
-        if(traffic.blocked(car)){
-          // If changing lanes is blocked, try the original lane before
-          // waiting. Never enter the occupied vehicle footprint.
-          p[across]=base;car.bypassOffset=0;
-          if(Math.abs(oldBypass)>.4 || traffic.blocked(car)){
-            car.routeTime=oldTime;updateBridgeCar(car,0);
-            p.x=oldX;p.z=oldZ;car.mesh.rotation.y=oldYaw;car.bypassOffset=oldBypass;
+      }else if(yielding!=='hold'){
+        const red=signals.mustStop(car,time,traffic,dt);
+        if(red&&yielding==='pullAside'){
+          const across=car.bridgeRoute.axis==='x'?'z':'x',p=car.mesh.position;
+          const center=p[across]-oldBypass;
+          const next=THREE.MathUtils.damp(oldBypass,Math.sign(center-car.bridgeRoute.offset||1)*1.35,3.1,dt);
+          p[across]=center+next;
+          if(traffic.blocked(car))p[across]=center+oldBypass;
+          else car.bypassOffset=next;
+        }else if(!red){
+          const route=car.bridgeRoute,axis=route.axis,across=axis==='x'?'z':'x';
+          const hazard=traffic.accidentAhead(car,axis,route.offset);
+          // Slow at an incident and merge into the clear opposite lane.
+          // The existing collision grid still checks oncoming traffic.
+          updateBridgeCar(car,yielding==='pullAside'?dt*.65:hazard?dt*.48:dt);
+          const p=car.mesh.position,base=p[across],lane=base-route.offset;
+          const straight=axis==='x'?Math.abs(Math.cos(car.mesh.rotation.y))>.9:Math.abs(Math.sin(car.mesh.rotation.y))>.9;
+          const target=straight&&yielding==='pullAside'?Math.sign(lane||1)*1.35:hazard&&straight?-Math.sign(lane||1)*Math.min(6.4,Math.abs(lane)*2):0;
+          const next=THREE.MathUtils.damp(oldBypass,target,3.1,dt);
+          car.bypassOffset=next;p[across]=base+next;
+          if(traffic.blocked(car)){
+            // Keep moving in the prior lane when the merge is blocked.
+            p[across]=base+oldBypass;car.bypassOffset=oldBypass;
+            if(traffic.blocked(car)){
+              car.routeTime=oldTime;updateBridgeCar(car,0);
+              p.x=oldX;p.z=oldZ;car.mesh.rotation.y=oldYaw;car.bypassOffset=oldBypass;
+            }
           }
         }
       }
@@ -568,7 +608,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
         if(radius<=0)return;
         const along=route.axis==='x'?observer.x:observer.z;
         const visibleLength=Math.max(0,Math.min(route.maxAlong,along+radius)-Math.max(route.minAlong,along-radius));
-        const capacity=Math.ceil(2*visibleLength/90)+1;
+        const capacity=Math.ceil(2*visibleLength/(freeRoam?124:90))+1;
         let population=routePopulation.get(route)||0;
         for (let i=0;i<route.count && population<capacity;i++) {
           const id=index*1000+i;
@@ -581,7 +621,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
           const variant=(index*31+i)%11;
           views.setVariant(probe,variant);
           const distance=probe.mesh.position.distanceToSquared(observer);
-          if (distance>390**2 || (!relocated && distance<310**2) ||
+          if (distance>390**2 || (!relocated && distance<310**2) || (priorityLanes.length&&yieldToResponder(probe)) ||
             traffic.occupied(probe.mesh.position.x,probe.mesh.position.z,probe.mesh.position.y,7,probe) || traffic.blocked(probe) ||
             (approach && Math.abs(approach.distance)<18)) continue;
           const car=vehicle();
