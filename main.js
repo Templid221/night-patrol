@@ -1,12 +1,13 @@
 import {applyVehicleDamage} from './vehicleDamage.js';
-import {createEngineAudio,createCityAudio,unlockAudio,setVolume,pauseAudio,setMenuMusic,setMusicVolume,playVehicleCrash,playTireSkid} from './gameAudio.js';
+import {createEngineAudio,createCityAudio,createSirenAudio,unlockAudio,setVolume,pauseAudio,setMenuMusic,setMusicVolume,playVehicleCrash,playTireSkid} from './gameAudio.js';
 import {createImpactEffects} from './aircraftEffects.js';
 import {createHackingDevice} from './hackingDevice.js?v=47';
+import {poseMissionAction} from './missionActions.js?v=48';
 import {equipment} from './equipment.js?v=38';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=38';
-import {createCrimeSystem} from './crimeSystem.js?v=47';
+import {createCrimeSystem} from './crimeSystem.js?v=48';
 import { createDriving } from './driving.js?v=41';
 import { createMinimap } from './minimap.js?v=43';
 import { indexBounds } from './spatial.js';
@@ -76,6 +77,7 @@ const controlHints = document.getElementById('controlHints');
 const walkingControls = controlHints.textContent;
 const engineAudio=createEngineAudio();
 const cityAudio=createCityAudio();
+const sirenAudio=createSirenAudio();
 document.addEventListener('pointerdown',unlockAudio,{once:true});
 document.addEventListener('click',unlockAudio,{once:true});
 document.addEventListener('keydown',unlockAudio,{once:true});
@@ -347,7 +349,7 @@ let pitch = 0.12;
 let smoothedCamDist = CAM_DIST;
 let shoulderOffset = 0;
 let flightView = 0;
-let hackView = 0;
+let hackView = 0,missionPoseBlend=0;
 
 let selectedGear = null;
 let deployed = false;
@@ -529,7 +531,7 @@ characterCards.forEach(card => {
 });
 
 function openMenu() {
-  deployed = false;hackingDevice.hide();setMenuMusic(true);
+  deployed = false;hackingDevice.hide();sirenAudio.update(1,playerPos,fleet,crime.aircraft,null,false);setMenuMusic(true);
   engineAudio.update(1,driving,cars,playerPos,keys,false);
   keys.clear();
   grappleActive = false;
@@ -557,7 +559,7 @@ function closeMenuAndLock() {
 
 function showFailure(failure){
   if(!gameOver.hidden)return;
-  deployed=false;hackingDevice.hide();setMenuMusic(true);
+  deployed=false;hackingDevice.hide();sirenAudio.update(1,playerPos,fleet,crime.aircraft,null,false);setMenuMusic(true);
   keys.clear();
   grappleActive=false;
   grappleCable.visible=hook.visible=anchorMarker.visible=false;
@@ -583,7 +585,7 @@ function showFailure(failure){
   retryRun.focus();
 }
 function restartRun(toMenu){
-  hackingDevice.hide();hackView=0;driving.reset();
+  hackingDevice.hide();hackView=missionPoseBlend=0;driving.reset();
   zipline.stop();
   playerPos.set(0,spawnY,10);
   playerVel.set(0,0,0);
@@ -1201,6 +1203,11 @@ function updateSimulation(dt) {
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
     facing += diff * Math.min(1, 14 * dt);
   }
+  const missionAction=deployed?crime.activity:null;
+  if(missionAction?.point&&grounded&&horizSpeed<1.2&&!grappleActive&&!driving.car&&missionAction.point.distanceToSquared(playerPos)>.05){
+    const turn=Math.atan2(missionAction.point.x-playerPos.x,missionAction.point.z-playerPos.z)-facing;
+    facing+=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.min(1,dt*10);
+  }
   rig.root.position.copy(playerPos);
   rig.root.rotation.y = deployed ? facing : yaw;
   if (driving.car) {
@@ -1215,12 +1222,15 @@ function updateSimulation(dt) {
   const arm=selectedCharacter==='joker'?jokerRig?.bones.rightArm:useGLB?batRig?.uaP:rig.rightArm.shoulder;
   const gadgetBusy=gadgetPose&&clock.elapsedTime-gadgetPoseStart<(gadgetPose==='shock'?.6:.45);
   const terminal=crime.hacking;
-  hackingDevice.update(dt,{active:terminal.active,interrupted:!deployed||!grounded||(selectedCharacter==='batman'&&useGLB&&!batRig)||Boolean(driving.car)||grappleActive||zipline.riding||shockSlamPending||gadgetBusy||crime.action>0,
+  hackingDevice.update(dt,{active:terminal.active,interrupted:!deployed||!grounded||(selectedCharacter==='batman'&&useGLB&&!batRig)||Boolean(driving.car)||grappleActive||zipline.riding||shockSlamPending||gadgetBusy||crime.action>0||Boolean(missionAction&&missionAction.kind!=='carry'),
     joker:selectedCharacter==='joker',batRig:useGLB?batRig:null,jokerRig,fallback:rig,tap:terminal.tap,progress:terminal.progress});
+  missionPoseBlend=THREE.MathUtils.damp(missionPoseBlend,missionAction?1:0,12,dt);
+  const missionPosed=Boolean(missionAction&&!hackingDevice.pose&&!crime.action&&!gadgetBusy&&!grappleActive&&!zipline.riding&&!driving.car&&
+    poseMissionAction(missionAction,{blend:missionPoseBlend,joker:selectedCharacter==='joker',batRig:useGLB?batRig:null,jokerRig,fallback:rig,visual,grounded,speed:horizSpeed}));
   if (!grappleActive && !zipline.riding) combatPose(arm,crime.action);
   updateCableVisual(dt);
   rush(dt,grappleActive ? Math.min(1,playerVel.length()/66) : zipline.riding ? 0.32 : diving()?Math.min(1,-playerVel.y/44):0);
-  const armed=deployed && !driving.car && !zipline.riding && !grappleActive && !gliding && !diving() && !shockSlamPending && !crime.action && !hackingDevice.pose;
+  const armed=deployed && !driving.car && !zipline.riding && !grappleActive && !gliding && !diving() && !shockSlamPending && !crime.action && !hackingDevice.pose && !missionPosed;
   if(armed && gear.mode && arm){
     arm.rotation.x=-1.47+pitch;
     arm.rotation.z=0;
@@ -1236,8 +1246,9 @@ function updateSimulation(dt) {
   }
   const pivot = new THREE.Vector3(playerPos.x, playerPos.y + (driving.car ? 1.4 : deployed ? 1.85 * HERO_SCALE : MODEL_HEIGHT * 0.53), playerPos.z);
   // Slide beside the firing shoulder, keeping the gauntlet clear of the cape.
-  hackView=THREE.MathUtils.damp(hackView,hackingDevice.pose*(1-Math.min(1,horizSpeed/3)),8,dt);
-  shoulderOffset += ((grappleActive ? -1.65 : hackingDevice.pose ? .60*hackView : armed && gear.mode ? 1.25 : 0) - shoulderOffset) * (1-Math.exp(-dt*14));
+  const interactionView=Math.max(hackingDevice.pose,missionPosed?(missionAction.kind==='carry' ? .40 : .78):0);
+  hackView=THREE.MathUtils.damp(hackView,interactionView*(1-Math.min(1,horizSpeed/3)),8,dt);
+  shoulderOffset += ((grappleActive ? -1.65 : (hackingDevice.pose||missionPosed) ? .60*hackView : armed && gear.mode ? 1.25 : 0) - shoulderOffset) * (1-Math.exp(-dt*14));
   pivot.addScaledVector(right,shoulderOffset);
   // Leave the left side of the live city view open for loadout cards.
   const previewOffset = !deployed && gameOver.hidden && window.innerWidth > 650 ? -camera.getFilmWidth() * 0.23 : 0;
@@ -1443,6 +1454,7 @@ function animate() {
   updatePedestrians(dt,playerPos);
   camera.updateMatrixWorld();
   crime.update(dt,playerPos,selectedCharacter,deployed);
+  sirenAudio.update(dt,playerPos,fleet,crime.aircraft,driving.car,deployed);
   if(crime.wounds>=4){
     gliding=false;
     if(grappleActive){grappleActive=false;anchorMarker.visible=false;}

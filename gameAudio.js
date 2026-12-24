@@ -18,7 +18,7 @@ export function audioOutput(){
 export function unlockAudio(){
   const audio=audioOutput();
   if(audio?.context.state==='suspended')audio.context.resume().then(updateMusic).catch(()=>{});
-  if(audio)loadHackSounds();
+  if(audio){loadHackSounds();loadCrimeSounds();}
   if(audio && !musicLoad){
     musicLoad=fetch('assets/audio/night-patrol-menu.wav').then(r=>{
       if(!r.ok)throw Error('Menu audio unavailable');
@@ -304,4 +304,57 @@ export function playHackSound(event,joker=false){
   source.connect(gain).connect(worldGain);
   source.onended=()=>{source.disconnect();gain.disconnect();};
   source.start(context.currentTime,cue[0],cue[1]);
+}
+
+// Generated action samples and sirens are decoded once, and all cues use
+// the existing volume/pause buses. The sample table is in buffer seconds.
+let crimeBuffer,sirenBuffer,crimeLoad;
+const crimeCues={"gun":[0.0,1.35],"sniper":[1.38,1.89],"metal":[3.3,0.47],"doom":[3.8,1.44],"fall":[5.27,1.0],"crash":[6.3,1.4],"cuff":[7.73,1.5],"rescue":[9.26,0.44],"pickup":[9.73,1.11],"drop":[10.87,0.91],"valve":[11.81,1.69],"switch":[13.53,1.1],"punch":[14.66,0.67],"complete":[15.36,2.0],"smoke":[17.39,1.2]};
+const sirenLoops={police:[0,6],fire:[6.03,12.03],air:[12.06,18.06]};
+function loadCrimeSounds(){
+  if(!context||crimeLoad)return;
+  const decode=path=>fetch(path).then(response=>{
+    if(!response.ok)throw Error('Action audio unavailable');return response.arrayBuffer();
+  }).then(bytes=>context.decodeAudioData(bytes));
+  crimeLoad=Promise.all([decode('assets/audio/crime-cues.wav').then(b=>{crimeBuffer=b;}),
+    decode('assets/audio/emergency-sirens.wav').then(b=>{sirenBuffer=b;})]).catch(console.warn);
+}
+export function playCrimeSound(event,strength=1){
+  if(!context||context.state!=='running'||suspended)return;
+  if(!crimeBuffer){loadCrimeSounds();return;}
+  const cue=crimeCues[event];if(!cue||strength<=0)return;
+  const source=context.createBufferSource(),gain=context.createGain();
+  source.buffer=crimeBuffer;gain.gain.value=Math.min(1,strength)*(event==='doom' ? .38 : event==='crash' ? .4 : .23);
+  source.connect(gain).connect(worldGain);source.onended=()=>{source.disconnect();gain.disconnect();};
+  source.start(context.currentTime,cue[0],cue[1]);
+}
+export function createSirenAudio(){
+  let voices=null,elapsed=0;const levels={police:0,fire:0,air:0};
+  function init(){
+    if(!sirenBuffer)return false;
+    voices={};for(const [type,[start,end]] of Object.entries(sirenLoops)){
+      const source=context.createBufferSource(),gain=context.createGain();
+      source.buffer=sirenBuffer;source.loop=true;source.loopStart=start;source.loopEnd=end;gain.gain.value=0;
+      source.connect(gain).connect(worldGain);source.start(context.currentTime,start);voices[type]=gain.gain;
+    }
+    return true;
+  }
+  function update(dt,player,fleet,aircraft,driven,active){
+    if(!context||context.state!=='running')return;
+    if(!voices&&!init())return;
+    elapsed+=dt;if(elapsed<.09&&active)return;elapsed=0;
+    levels.police=levels.fire=levels.air=0;
+    if(active){
+      for(const car of fleet){
+        if(!car.siren||!car.mesh.visible||car.emergency==='wreck')continue;
+        const type=car.emergency==='police'?'police':'fire';
+        const distance=car===driven?0:car.mesh.position.distanceTo(player);
+        levels[type]=Math.max(levels[type],Math.max(0,1-distance/155)**2);
+      }
+      if(driven?.siren){const type=driven.emergency==='police'?'police':'fire';levels[type]=1;}
+      for(const unit of aircraft)if(unit.engaged&&unit.state==='patrol')levels.air=Math.max(levels.air,Math.max(0,1-unit.mesh.position.distanceTo(player)/170)**2);
+    }
+    for(const type of Object.keys(voices))voices[type].setTargetAtTime(levels[type]*(type==='air' ? .09 : .19),context.currentTime,.18);
+  }
+  return {update};
 }

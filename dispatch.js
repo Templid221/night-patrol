@@ -1,7 +1,7 @@
 import {createVehicleRescue} from './vehicleRescue.js?v=44';
 import {createAccidentScene} from './accidentScene.js';
 import {ambulanceModel,spin} from './fleetModels.js?v=41';
-import {audioOutput,unlockAudio} from './gameAudio.js';
+import {unlockAudio} from './gameAudio.js';
 // The graph follows avenue centres. The suspension bridges link
 // the two road grids. Routes are recomputed when a unit reaches a junction.
 export function createDispatch(world) {
@@ -287,28 +287,13 @@ export function createDispatch(world) {
     }
     return true;
   }
-  let audio, tone, gain, time=0;
+  let time=0;
   function toggle(car) {
-    if(!car?.emergency) return;
-    if(!audio) {
-      const output=audioOutput();
-      if(!output)return;
-      audio=output.context;
-      tone=audio.createOscillator();
-      gain=audio.createGain();
-      gain.gain.value=0;
-      tone.connect(gain).connect(output.world);
-      tone.start();
-    }
-    unlockAudio();
-    car.siren=!car.siren;
+    if(!car?.emergency)return;
+    unlockAudio();car.siren=!car.siren;
   }
   function update(dt,player,driven,pursuit,backup,fire,level,blind) {
     time+=dt;scan-=dt;startAccident();
-    if(gain) {
-      gain.gain.setTargetAtTime(driven?.siren?0.024:0,audio.currentTime,0.025);
-      tone.frequency.setTargetAtTime(780+310*Math.sin(time*(driven?.emergency==='fire'?3:6)),audio.currentTime,0.02);
-    }
     for(const unit of cops)if(unit.claimed && unit.stop)release(unit);
     const desired=pursuit?Math.min(cops.length,5,1+level):backup?2:1;
     const objective=pursuit?player:backup;
@@ -393,10 +378,5 @@ export function createDispatch(world) {
       if(unit.district){unit.routeIndex=1;unit.goal=nearest(unit.home);}
     }
   }
-  return {update,toggle,reset,cops,ambulance,rescue,reportAccident,reportAircraftCrash,get accident(){return accident;},get engine(){return engine;},mute(){
-    if(gain) {
-      gain.gain.cancelScheduledValues(audio.currentTime);
-      gain.gain.value=0;
-    }
-  }};
+  return {update,toggle,reset,cops,ambulance,rescue,reportAccident,reportAircraftCrash,get accident(){return accident;},get engine(){return engine;}};
 }
