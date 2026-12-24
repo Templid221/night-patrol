@@ -1,11 +1,11 @@
-import {createBenches} from './benches.js';
+import {createBenches} from './benches.js?v=57';
 import {personalCars} from './fleetModels.js?v=41';
 import {createBatmobile} from './batmobile.js';
 import {brickPaving} from './paving.js';
 export { landmarks };
-import {buildCivic, landmarks, districtSites} from './civic.js?v=52';
+import {buildCivic, landmarks, districtSites} from './civic.js?v=57';
 import { createDistricts } from './spatial.js';
-import { buildStreetLife } from './streetLife.js?v=52';
+import { buildStreetLife } from './streetLife.js?v=57';
 import { buildHarborTraffic, BRIDGE_LAYOUT, BRIDGE_DECK_WIDTH, shoreSegments } from './harborTraffic.js?v=fleet32';
 
 function createSeededRandom(seed) {
@@ -1078,6 +1078,11 @@ export function buildGothamCity(scene) {
       }
     }
     const benchPoints=[];
+    for(let side=0;side<4;side++){
+      const angle=Math.PI/4+side*Math.PI/2;
+      const x=cx+Math.sin(angle)*13,z=cz+Math.cos(angle)*13;
+      benches.add(x,z,angle+Math.PI,0.18,true);benchPoints.push({x,z});
+    }
     for(const radius of [25,42])for(let side=0;side<4;side++)for(const along of [-13,13]){
       const angle=side*Math.PI/2,x=cx+Math.sin(angle)*(radius-3.5)+Math.cos(angle)*along;
       const z=cz+Math.cos(angle)*(radius-3.5)-Math.sin(angle)*along;

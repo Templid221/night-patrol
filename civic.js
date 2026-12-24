@@ -98,13 +98,13 @@ export function buildCivic(scene, colliders, bridges, shores,benches) {
       for (let j=0;j<=count;j++) part(iron,j*span/count-span/2,0.7,0,0.115,1.4,0.115);
       start=gap.offset+gap.width/2;
     }
-    const spacing=sea?290:108;
-    const extent=sea?870:Math.floor((radius-15)/spacing)*spacing;
+    const spacing=sea?116:92;
+    const extent=Math.floor((radius-16)/spacing)*spacing;
     for (let along=-extent;along<=extent;along+=spacing) {
       if (gaps.some(g=>Math.abs(g.offset-along)<g.width/2+11)) continue;
-      const depth=edge-normal*(inner?5:2.25);
+      const depth=edge-normal*(inner?5:sea?3.6:2.25);
       const x=axis==='x'?depth:along,z=axis==='x'?along:depth;
-      benches.add(x,z,angle+Math.PI,0.08);
+      benches.add(x,z,angle,(inner||sea) ? .08 : .05,true);
     }
   }
 

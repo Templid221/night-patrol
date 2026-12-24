@@ -405,9 +405,10 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   const cars = [], nearbyBlocks = [];
   let time = 0, lastX, lastZ;
   const unit = new THREE.Object3D();
-  function stamp(mesh, x, y, z, yaw, color, tilt = 0) {
+  function stamp(mesh, x, y, z, yaw, color, tilt = 0, heightScale = 1) {
     unit.position.set(x,y,z);
     unit.rotation.set(tilt, yaw, 0, 'YXZ');
+    unit.scale.y=heightScale;
     unit.updateMatrix();
     if (color !== undefined) mesh.setColorAt(mesh.count, _c.set(color));
     mesh.setMatrixAt(mesh.count++, unit.matrix);
@@ -614,6 +615,13 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   const shoulders=pool(new THREE.SphereGeometry(1,8,5).scale(0.296,0.12,0.157),std(0xffffff),1500,true);
   const collars=pool(new THREE.CylinderGeometry(0.115,0.14,0.12,8),std(0xffffff),1500,true);
   const hands=pool(new THREE.SphereGeometry(0.078,6,4),std(0xffffff),3200,true);
+  const cones=pool(new THREE.CylinderGeometry(.076,.016,.21,8),std(0xc99b61),64);
+  const scoops=pool(new THREE.SphereGeometry(.093,9,7),std(0xffffff),64,true);
+  const cups=pool(new THREE.CylinderGeometry(.068,.052,.16,8),std(0xffffff),64,true);
+  const straws=pool(new THREE.CylinderGeometry(.010,.010,.09,6),std(0xfff6d7),64);
+  const bottles=pool(new THREE.CylinderGeometry(.054,.054,.19,9),std(0x80cae9),64);
+  const bottleNecks=pool(new THREE.CylinderGeometry(.027,.054,.055,9),std(0xc8f4ff),64);
+  const flavors=[0xffe4ad,0xff9aaf,0xa8edbf,0xb98f6b,0xb8bbfb];
   const tones=[0x915940,0xe4b796,0xc48661,0x764634,0xefc2aa];
   const civilians=[],civilianState=new Map();
   const fallen=new Map();
@@ -645,7 +653,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     return 'injured';
   }
   function resetCivilians(){civilianState.clear();fallen.clear();}
-  function walk(x,y,z,yaw,phase,id,key,seated=false) {
+  function walk(x,y,z,yaw,phase,id,key,seated=false,refreshment=0) {
     const state=civilianState.get(key);
     if(state && state.health<=0)return;
     recordCivilian(key,x,y,z,yaw,id);
@@ -661,8 +669,34 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       for(const side of [-1,1]){
         stamp(limbs,x+c*side*0.13+s*0.26,y+0.03,z-s*side*0.13+c*0.26,yaw,0x222633,Math.PI/2);
         stamp(limbs,x+c*side*0.13+s*0.5,y-0.23,z-s*side*0.13+c*0.5,yaw,0x222633,0);
-        const gesture=side===1?Math.max(0,Math.sin(time*1.6+id))*0.45:0;
-        stamp(limbs,x+c*side*0.24,y+0.33,z-s*side*0.24,yaw,coat,-0.35-gesture);
+        if(side<0&&refreshment){
+          // Stagger each lift, sip or bite so neighboring diners move independently.
+          const cycle=(time+id*.73)%6.4;
+          const lift=THREE.MathUtils.smoothstep(cycle,2.3,3.15)*(1-THREE.MathUtils.smoothstep(cycle,3.6,4.5));
+          const elbowY=.34+.18*lift,elbowZ=.11+.11*lift;
+          const handX=-.24+.13*lift,handY=.38+.31*lift,handZ=.40-.20*lift;
+          const armTilt=Math.atan2(-elbowZ,.62-elbowY);
+          const forearmTilt=Math.atan2(elbowZ-handZ,elbowY-handY);
+          const forearmLength=Math.hypot(handY-elbowY,handZ-elbowZ,handX+.24);
+          stamp(limbs,x-.24*c+elbowZ*.5*s,y+(.62+elbowY)*.5,z+.24*s+elbowZ*.5*c,yaw,coat,armTilt,.46);
+          stamp(limbs,x+(handX-.24)*.5*c+(handZ+elbowZ)*.5*s,y+(handY+elbowY)*.5,
+            z-(handX-.24)*.5*s+(handZ+elbowZ)*.5*c,yaw,coat,forearmTilt,forearmLength/.63);
+          const hx=x+c*handX+s*handZ,hz=z-s*handX+c*handZ;
+          stamp(hands,hx,y+handY,hz,yaw,skin);
+          if(refreshment===1){
+            stamp(cones,hx,y+handY+.07,hz,yaw);
+            stamp(scoops,hx,y+handY+.18,hz,yaw,flavors[id%flavors.length]);
+          }else{
+            const smoothie=id%4===1;
+            const tilt=-lift*(smoothie?.30:.85);
+            const top=smoothie?.09:.12,reach=Math.sin(tilt)*top;
+            stamp(smoothie?cups:bottles,hx,y+handY+.035,hz,yaw,smoothie?flavors[id%flavors.length]:undefined,tilt);
+            stamp(smoothie?straws:bottleNecks,hx+s*reach,y+handY+.035+Math.cos(tilt)*top,hz+c*reach,yaw,undefined,tilt);
+          }
+        }else{
+          const gesture=side===1&&!refreshment?Math.max(0,Math.sin(time*1.6+id))*.45:0;
+          stamp(limbs,x+c*side*.24,y+.33,z-s*side*.24,yaw,coat,-.35-gesture);
+        }
       }
       return;
     }
@@ -746,7 +780,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   }
   const crossingStates=new Map();
   function updatePedestrians(dt, observer) {
-    shoulders.count=collars.count=hair.count=hands.count=shoes.count=torsos.count=heads.count=limbs.count=0;
+    shoulders.count=collars.count=hair.count=hands.count=shoes.count=torsos.count=heads.count=limbs.count=cones.count=scoops.count=cups.count=straws.count=bottles.count=bottleNecks.count=0;
     civilians.length=0;
     for(const [key,state] of civilianState)if(state.until<=time)civilianState.delete(key);
     for(const [key,state] of fallen){
@@ -814,12 +848,12 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       }
     }
     for(const [i,seat] of benchSeats.entries()){
-      if(i%3===2 || Math.hypot(seat.x-observer.x,seat.z-observer.z)>235)continue;
-      walk(seat.x,seat.y,seat.z,seat.yaw,0,i,'bench:'+i,true);
+      if((!seat.refreshment&&i%3===2) || Math.hypot(seat.x-observer.x,seat.z-observer.z)>235)continue;
+      walk(seat.x,seat.y,seat.z,seat.yaw,0,i,'bench:'+i,true,seat.refreshment);
     }
     riverPedestrians(observer);
     bridgePedestrians(observer);
-    for (const mesh of [torsos,heads,limbs,hair,hands,shoes,shoulders,collars]) upload(mesh);
+    for (const mesh of [torsos,heads,limbs,hair,hands,shoes,shoulders,collars,cones,scoops,cups,straws,bottles,bottleNecks]) upload(mesh);
   }
   const ranRed=(from,to)=>signals.crossedRed(from,to,time);
   return {ranRed,sabotageSignals:pos=>signals.sabotage(pos,time),cars,takeCar,leaveCar,preserveCar,updateTraffic,updatePedestrians,civilians,hitCivilian,resetCivilians};

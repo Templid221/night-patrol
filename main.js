@@ -14,7 +14,7 @@ import { createDriving } from './driving.js?v=54';
 import { createMinimap } from './minimap.js?v=56';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
-import { buildGothamCity, landmarks } from './city.js?v=52';
+import { buildGothamCity, landmarks } from './city.js?v=57';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=53';

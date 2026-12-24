@@ -5,7 +5,7 @@ export function createBenches(scene,colliders) {
   const box=new THREE.BoxGeometry(), rod=new THREE.CylinderGeometry(0.5,0.5,1,10);
   const batches=new Map(),seats=[];
   const transform=new THREE.Object3D();
-  function add(x,z,yaw,y=0) {
+  function add(x,z,yaw,y=0,waterfront=false) {
     const c=Math.cos(yaw),s=Math.sin(yaw);
     function part(geo,mat,lx,ly,lz,w,h,d,tilt=0){
       const key=geo.id+':'+mat.id;
@@ -29,7 +29,7 @@ export function createBenches(scene,colliders) {
     const hx=Math.abs(c)*1.5+Math.abs(s)*0.42,hz=Math.abs(s)*1.5+Math.abs(c)*0.42;
     const bounds=new THREE.Box3(new THREE.Vector3(x-hx,y,z-hz),new THREE.Vector3(x+hx,y+1.25,z+hz));
     bounds.noGrapple=true;colliders.push(bounds);
-    for(const lx of [-0.62,0.62])seats.push({x:x+lx*c+0.07*s,z:z-lx*s+0.07*c,y:y+0.59,yaw});
+    for(const lx of [-0.62,0.62])seats.push({x:x+lx*c+0.07*s,z:z-lx*s+0.07*c,y:y+0.59,yaw,refreshment:waterfront?(lx<0?1:2):0});
   }
   function build(){
     for(const {geometry,material,matrices} of batches.values()){
