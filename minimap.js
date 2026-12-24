@@ -428,6 +428,18 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
       ctx.fillStyle='#0c2933';ctx.fillRect(x-18,y-8,36,16);
       ctx.fillStyle='#81fcdf';ctx.textAlign='center';ctx.font='bold 11px sans-serif';ctx.fillText('AUTO',x,y+3);
     }
+    for(const pickup of crime.vehicleRecoveries.values()){
+      const [wx,wy]=point(pickup.point.x,pickup.point.z);
+      const x=Math.max(42,Math.min(size-42,wx)),y=Math.max(17,Math.min(size-17,wy));
+      const color=pickup.ready?'#a7ffcb':'#ffcf80';
+      ctx.strokeStyle=color;ctx.fillStyle='#121c26';ctx.lineWidth=2.5;
+      ctx.beginPath();ctx.arc(x,y,12,0,Math.PI*2);ctx.fill();ctx.stroke();
+      ctx.fillStyle=color;ctx.textAlign='center';ctx.font='900 13px Inter,sans-serif';
+      ctx.fillText(pickup.ready?'P':'T',x,y+5);
+      ctx.font='800 11px Inter,sans-serif';ctx.strokeStyle='#101923';ctx.lineWidth=4;
+      const label=pickup.ready?'CAR PICKUP':'TOW DESTINATION',captionY=y>size-40?y-19:y+23;
+      ctx.strokeText(label,x,captionY);ctx.fillText(label,x,captionY);
+    }
     if(repairTarget){
       const [rawX,rawY]=point(repairTarget.x,repairTarget.z);
       const dx=rawX-size/2,dy=rawY-size/2;

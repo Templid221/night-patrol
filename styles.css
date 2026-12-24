@@ -751,3 +751,11 @@ canvas {
 .mode-options button:is(:hover, :focus-visible) { background: #303a50; border-color: #ffe0a0; outline-offset: 3px; }
 .mode-options strong { font: 800 1.85rem/1.05 'Barlow Condensed', sans-serif; }
 .mode-options span { font: 500 .9rem/1.5 'Inter', sans-serif; }
+
+
+#recoveryToast {
+  position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 9;
+  width: max-content; max-width: calc(100vw - 36px); padding: 10px 15px;
+  background: #112920f5; border: 1px solid #78e3ac; border-left-width: 3px;
+  color: #e1ffed; font: 700 13px/1.4 Inter, sans-serif; pointer-events: none;
+}

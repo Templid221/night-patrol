@@ -49,11 +49,16 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
   mistGeometry.setAttribute('position',new THREE.BufferAttribute(mistPositions,3).setUsage(THREE.DynamicDrawUsage));
   const mist=new THREE.Points(mistGeometry,new THREE.PointsMaterial({color:0xd0ecff,size:.22,transparent:true,opacity:.56,depthWrite:false}));
   mist.frustumCulled=false;mist.visible=false;scene.add(mist);
-  const queue=[];let job=null,clock=0;
+  const queue=[],playerRecoveries=new Map();let job=null,clock=0;
   const target=new THREE.Vector3(),hoseStart=new THREE.Vector3(),carried=new THREE.Vector3();
   function report(car,playerCrash=false){
     if(!car || (car.damage||0)<(playerCrash?1:25))return false;
-    if(playerCrash)car.playerRecovery=true;
+    if(playerCrash){
+      car.playerRecovery=true;
+      if(!car.recoveryPending||!playerRecoveries.has(car)){
+        playerRecoveries.set(car,{car,point:nearestShop(car.mesh.position),ready:false});
+      }
+    }
     if(car.recoveryPending)return true;
     if(queue.length>=8&&!car.isAircraftWreck&&!playerCrash)return false;
     car.recoveryPending=true;
@@ -78,14 +83,22 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
       const car=job.car;
       car.recoveryPending=false;car.playerRecovery=false;car.towWaiting=false;car.towedBy=null;car.accidentHold=0;
       if(car.isAircraftWreck){car.clearWreck?.();}
-      else if(repaired){clearDamage(car);car.roadPitch=0;car.mesh.rotation.x=car.mesh.rotation.z=0;}
+      else if(repaired){
+        clearDamage(car);car.roadPitch=0;car.mesh.rotation.x=car.mesh.rotation.z=0;
+        const pickup=playerRecoveries.get(car);
+        if(pickup){
+          pickup.point=car.mesh.position;
+          pickup.ready=true;
+          world.onVehicleRepaired?.(car);
+        }
+      }else playerRecoveries.delete(car);
     }
     tow.towing=null;job=null;deactivate(tender);deactivate(tow);
     firefighter.visible=spray.visible=mist.visible=false;
   }
   function start(driven){
     if(job || !queue.length)return;
-    for(let i=queue.length-1;i>=0;i--)if(!queue[i].damage){queue[i].recoveryPending=false;queue[i].playerRecovery=false;queue.splice(i,1);}
+    for(let i=queue.length-1;i>=0;i--)if(!queue[i].damage){queue[i].recoveryPending=false;queue[i].playerRecovery=false;playerRecoveries.delete(queue[i]);queue.splice(i,1);}
     if(!queue.length)return;
     const index=queue.findIndex(car=>car.onFire || car.needsFireResponse || ((car!==driven||car.playerRecovery) && canTow(car) && tow.ready));
     if(index<0)return;
@@ -130,7 +143,9 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
     return carried.set(p.x-Math.cos(yaw)*d,p.y+.12,p.z+Math.sin(yaw)*d);
   }
   function update(dt,driven){
-    clock+=dt;start(driven);if(!job)return;
+    clock+=dt;
+    if(playerRecoveries.get(driven)?.ready)playerRecoveries.delete(driven);
+    start(driven);if(!job)return;
     job.age+=dt;const car=job.car,p=car.mesh.position;
     if(!car.damage){finish();return;}
     if(job.phase==='fire'){
@@ -169,7 +184,9 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
       p.copy(job.origin).lerp(towPosition(car),alpha);
       car.mesh.rotation.y=mesh.rotation.y;car.mesh.rotation.z=.08*alpha;
       if(alpha===1){
-        job.shop=nearestShop(p);job.destination=job.shop.clone();job.destination.z+=10;
+        job.shop=nearestShop(job.origin);job.destination=job.shop.clone();job.destination.z+=10;
+        const pickup=playerRecoveries.get(car);
+        if(pickup)pickup.point=job.shop;
         job.phase='deliver';job.age=0;tow.goal=tow.curb=null;
       }
     }else if(job.phase==='deliver'){
@@ -192,6 +209,6 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
     }
     if(job && job.age>240){finish();}
   }
-  return {report,update,reset(){for(const car of queue){car.recoveryPending=false;car.playerRecovery=false;car.towWaiting=false;car.onFire=false;car.fireIntensity=0;if(car.isAircraftWreck)car.clearWreck?.();}if(job){job.car.onFire=false;job.car.fireIntensity=0;}queue.length=0;finish();},
-    get job(){return job;},units:[tender,tow]};
+  return {report,update,reset(){for(const car of queue){car.recoveryPending=false;car.playerRecovery=false;car.towWaiting=false;car.onFire=false;car.fireIntensity=0;if(car.isAircraftWreck)car.clearWreck?.();}if(job){job.car.onFire=false;job.car.fireIntensity=0;}queue.length=0;playerRecoveries.clear();finish();},
+    playerRecoveries,get job(){return job;},units:[tender,tow]};
 }

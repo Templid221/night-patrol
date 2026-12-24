@@ -5,7 +5,7 @@ import {playCrimeSound,playFlightSound} from './gameAudio.js';
 import {recordDamage} from './vehicleDamage.js';
 import {interceptors} from './interceptors.js?v=52';
 import {createRecovery} from './recovery.js';
-import {createDispatch} from './dispatch.js?v=55';
+import {createDispatch} from './dispatch.js?v=56';
 
 export function createCrimeSystem(world) {
   const {scene,nearby,camera,driving,ranRed,stations,blockSpacing:step,civilians,hitCivilian,airPatrol}=world;
@@ -1297,6 +1297,7 @@ export function createCrimeSystem(world) {
       else if(other)say("Accident reported · police, EMS and recovery responding");
       else if(source?.recoveryPending)say("Road service dispatched · exit the vehicle for towing");
     },
+    get vehicleRecoveries(){return dispatch.rescue.playerRecoveries;},
     get accident(){const a=dispatch.accident;return a&&(a.phase==='respond'||a.phase==='treat')?a.pos:null;},
     buy(){
       if(!driving.car?.replace || !atBay() || Math.abs(driving.speed)>1 || wanted || driving.repair>0){

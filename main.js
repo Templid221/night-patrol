@@ -9,9 +9,9 @@ import {equipment} from './equipment.js?v=38';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=38';
-import {createCrimeSystem} from './crimeSystem.js?v=55';
+import {createCrimeSystem} from './crimeSystem.js?v=56';
 import { createDriving } from './driving.js?v=54';
-import { createMinimap } from './minimap.js?v=55';
+import { createMinimap } from './minimap.js?v=56';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
 import { buildGothamCity, landmarks } from './city.js?v=52';
@@ -68,7 +68,12 @@ function speedLimit(pos) {
   const radius=Math.max(Math.abs(pos.x),Math.abs(pos.z));
   return radius>islandHalf && radius<mainlandEdge ? 80 : 50;
 }
-const crime=createCrimeSystem({scene,camera,nearby,driving,fleet,cars,ranRed,sabotageSignals,speedLimit,gear,hit:()=>impactShake=0.45,
+const recoveryToast=document.getElementById('recoveryToast');
+let recoveryToastTime=0;
+const crime=createCrimeSystem({scene,camera,nearby,driving,onVehicleRepaired(car){
+  recoveryToast.textContent='Gotham Auto repaired your '+car.model+' · Pickup marked on the map';
+  recoveryToastTime=8;
+},fleet,cars,ranRed,sabotageSignals,speedLimit,gear,hit:()=>impactShake=0.45,
   bridgeRoutes,blockSpacing,outerGridRadius,inland,coast,stations:landmarks,civilians,hitCivilian,airPatrol,waterLevel,islandHalf,mainlandEdge,mainlandOuter,preserveCar,
   protectedTraversal:()=>playerHeli.riding || grappleActive || zipline.riding || (!grounded && !driving.car && playerVel.y<-5),
   interacting:()=>keys.has('KeyX'),canInteract:()=>grounded&&!driving.car&&!playerHeli.riding&&!grappleActive&&!zipline.riding,heading:()=>facing,
@@ -656,6 +661,7 @@ function restartRun(toMenu){
   keys.clear();
   syncCharacterVisibility();
   resetCivilians();
+  recoveryToastTime=0;
   crime.reset(selectedCharacter);
   gameOver.hidden=true;
   if(toMenu)openMenu();
@@ -1531,7 +1537,7 @@ function updateHelipadMarker(){
 const repairMarker=document.getElementById('repairMarker');
 const repairProjection=new THREE.Vector3();
 function updateRepairMarker(){
-  if(!deployed || !driving.car?.damage){repairMarker.hidden=true;return null;}
+  if(!deployed || !driving.car?.damage || driving.car.recoveryPending){repairMarker.hidden=true;return null;}
   const radius=Math.max(Math.abs(playerPos.x),Math.abs(playerPos.z));
   const land=radius<=islandHalf?0:radius>=mainlandEdge?1:-1;
   let best=null,bestDistance=Infinity;
@@ -1627,6 +1633,8 @@ function animate() {
     else{roadEffects.engineSmoke(p,strength);car.smokeTimer=.7-.59*strength;}
   }
   roadEffects.update(dt);
+  recoveryToastTime=Math.max(0,recoveryToastTime-dt);
+  recoveryToast.hidden=!deployed||recoveryToastTime<=0;
   updateHelipadMarker();
   const repairTarget=updateRepairMarker();
   minimap.update(dt, playerPos, playerHeli.riding ? Math.PI-playerHeli.yaw : driving.car ? Math.PI/2-driving.car.mesh.rotation.y : Math.PI-facing, deployed, Boolean(driving.car)||playerHeli.riding,crime,repairTarget,playerHeli);

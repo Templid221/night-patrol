@@ -1,5 +1,5 @@
 import {createCustodyTransport} from './custodyTransport.js?v=49';
-import {createVehicleRescue} from './vehicleRescue.js?v=55';
+import {createVehicleRescue} from './vehicleRescue.js?v=56';
 import {createAccidentScene} from './accidentScene.js?v=49';
 import {ambulanceModel,spin} from './fleetModels.js?v=41';
 import {unlockAudio} from './gameAudio.js';
@@ -125,7 +125,7 @@ export function createDispatch(world) {
     for(const lamp of ambulanceLights)lamp.position.y=ambulance.height+.1;
     ambulance.ready=true;}).catch(console.warn);
   fleet.push(ambulance);
-  const calls=[];let accident=null;
+  const calls=[],aircraftCalls=[];let accident=null;
   const team=createAccidentScene(world.scene);
   const hospitalSite=world.stations.find(s=>s.name==='MERCY HOSPITAL');
   const hospital=new THREE.Vector3(hospitalSite.x,.42,hospitalSite.z+14);
@@ -140,9 +140,15 @@ export function createDispatch(world) {
       rescue.report(car,car===source);
     }
     if(!other)return;
+    if(other.isAircraftWreck){
+      const call={kind:'aircraft',pos:pos.clone(),other,age:0,onScene:0,phase:'respond',unloadTime:0,policeAge:0,policeOnScene:0};
+      calls.unshift(call);
+      aircraftCalls.push(call);
+      return;
+    }
     if(accident && accident.pos.distanceToSquared(pos)<20**2)return;
     if(calls.some(c=>c.pos.distanceToSquared(pos)<20**2))return;
-    if(other.isAircraftWreck || calls.length<6)calls.push({pos:pos.clone(),other,age:0,onScene:0,phase:"respond",unloadTime:0});
+    if(calls.length<6)calls.push({pos:pos.clone(),other,age:0,onScene:0,phase:"respond",unloadTime:0});
   }
   function reportAircraftCrash(position,wet,aircraft,surface){
     // Ground wrecks are physically loaded onto the recovery vehicle. A
@@ -309,22 +315,52 @@ export function createDispatch(world) {
     const desired=pursuit?Math.min(cops.length,5,1+level):backup?2:1;
     const objective=pursuit?player:backup;
     const available=cops.filter(unit=>!unit.claimed && unit!==driven);
-    const response=objective?new Set(available.slice().sort((a,b)=>
+    // Aircraft incidents reserve an available unit before pursuit or EMS assignment.
+    const crashUnits=new Map();
+    for(let i=aircraftCalls.length-1;i>=0;i--){
+      const call=aircraftCalls[i];
+      call.policeAge+=dt;
+      if(call.policeAge>180||call.policeOnScene>=18||call.phase==='transport'||call.phase==='unload'){
+        aircraftCalls.splice(i,1);
+        continue;
+      }
+      if(!available.includes(call.cop)||call.cop.disabled||crashUnits.has(call.cop)){
+        const candidates=available.filter(unit=>!unit.disabled&&!crashUnits.has(unit));
+        const distance=unit=>(unit.mesh.visible?unit.mesh.position:unit.home).distanceToSquared(call.pos);
+        call.cop=candidates.reduce((best,unit)=>!best||distance(unit)<distance(best)?unit:best,null);
+      }
+      if(call.cop){
+        deploy(call.cop);
+        crashUnits.set(call.cop,call);
+      }
+    }
+    const response=objective?new Set(available.filter(unit=>!crashUnits.has(unit)).sort((a,b)=>
       (a.mesh.visible?a.mesh.position:a.home).distanceToSquared(objective)-
       (b.mesh.visible?b.mesh.position:b.home).distanceToSquared(objective)).slice(0,desired)):new Set();
     for(const unit of response)deploy(unit);
-    const accidentCop=accident && accident.kind!=='hostage' && (accident.phase==='respond'||accident.phase==='treat') && available.includes(accident.cop) && !response.has(accident.cop) && !accident.cop.disabled ? accident.cop : accident && accident.kind!=='hostage' && (accident.phase==='respond'||accident.phase==='treat')?available.filter(u=>!response.has(u)&&!u.disabled)
-      .sort((a,b)=>(a.mesh.visible?a.mesh.position:a.home).distanceToSquared(accident.pos)-
-        (b.mesh.visible?b.mesh.position:b.home).distanceToSquared(accident.pos))[0]:null;
+    const roadIncident=accident&&accident.kind!=='hostage'&&accident.kind!=='aircraft'&&
+      (accident.phase==='respond'||accident.phase==='treat');
+    const freeForAccident=unit=>!response.has(unit)&&!crashUnits.has(unit)&&!unit.disabled;
+    let accidentCop=null;
+    if(roadIncident){
+      accidentCop=available.includes(accident.cop)&&freeForAccident(accident.cop)?accident.cop:
+        available.filter(freeForAccident).sort((a,b)=>
+          (a.mesh.visible?a.mesh.position:a.home).distanceToSquared(accident.pos)-
+          (b.mesh.visible?b.mesh.position:b.home).distanceToSquared(accident.pos))[0];
+    }
     if(accidentCop){accident.cop=accidentCop;deploy(accidentCop);}
     if(fire && engine.claimed)engine=reserveUnit(engine);
     if(fire)deploy(engine);
     for(const [i,unit] of cops.entries()){
       if(!unit.mesh.visible || unit===driven || unit.claimed)continue;
-      unit.accident=unit===accidentCop;
-      if(unit.accident){
+      const aircraftCall=crashUnits.get(unit);
+      const incident=aircraftCall||(unit===accidentCop?accident:null);
+      unit.accident=Boolean(incident);
+      if(incident){
         unit.siren=true;release(unit);
-        if(unit.mesh.position.distanceTo(accident.pos)>17)drive(unit,accident.pos,dt,20);
+        const p=unit.mesh.position;
+        if(Math.hypot(p.x-incident.pos.x,p.z-incident.pos.z)>17)drive(unit,incident.pos,dt,aircraftCall?25:20);
+        else if(aircraftCall)aircraftCall.policeOnScene+=dt;
         continue;
       }
       const responding=response.has(unit);
@@ -379,9 +415,9 @@ export function createDispatch(world) {
     }
   }
   function reset(){
-    index=0;for(const call of calls)if(call.patient)world.scene.remove(call.patient.root);calls.length=0;finishAccident();custody.reset();rescue.reset();
+    index=0;for(const call of calls)if(call.patient)world.scene.remove(call.patient.root);calls.length=aircraftCalls.length=0;finishAccident();custody.reset();rescue.reset();
     for(const unit of [...cops,engine]){
-      release(unit);unit.siren=false;unit.disabled=0;unit.goal=unit.curb=unit.avoid=null;
+      release(unit);unit.siren=false;unit.accident=false;unit.disabled=0;unit.goal=unit.curb=unit.avoid=null;
       if(unit.claimed)continue;
       unit.mesh.position.copy(unit.home);
       unit.mesh.rotation.set(0,-Math.PI/2,0,'YXZ');
