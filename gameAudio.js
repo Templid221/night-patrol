@@ -45,6 +45,12 @@ function updateMusic(){
 export function setMenuMusic(value){menuMusic=value;updateMusic();}
 export function setMusicVolume(value){musicVolume=Math.max(0,Math.min(1,value));updateMusic();}
 
+// Below half a km/h the speedometer reads zero.
+function engineMotion(speed){
+  const pace=Math.min(1,Math.max(0,(Math.abs(speed)*3.6-.5)/64.5));
+  return pace*(2-pace);
+}
+
 // Two harmonics and a resonant exhaust filter per voice. The fundamental is
 // the four-stroke firing frequency, so V12, V8 and diesel motors differ.
 function engineVoice(audio){
@@ -58,11 +64,20 @@ function engineVoice(audio){
   filter.connect(level).connect(output);
   level.gain.value=0;
   bass.start();pulse.start();
-  let rpm=800,previous=null;
+  let rpm=800,previous=null,audible=false;
   return {
     update(car,speed,load,gain,dt){
       const t=ctx.currentTime;
-      level.gain.setTargetAtTime(car?gain:0,t,0.12);
+      const volume=car?gain*engineMotion(speed):0;
+      if(volume>0){
+        level.gain.cancelScheduledValues(t);
+        level.gain.setTargetAtTime(volume,t,.065);
+        audible=true;
+      }else if(audible){
+        level.gain.setTargetAtTime(0,t,.018);
+        level.gain.setValueAtTime(0,t+.075);
+        audible=false;
+      }
       if(!car){previous=null;return;}
       const profile=vehicleProfile(car.model);
       if(car!==previous){rpm=profile.idle;previous=car;}
@@ -92,12 +107,13 @@ export function createEngineAudio(){
       if(elapsed<0.055)return;
       const step=elapsed;elapsed=0;
       const current=active?driving.car:null;
-      const drivingLoad=keys.has('KeyW')?1:0;
+      const throttle=Number(keys.has('KeyW'))-Number(keys.has('KeyS'));
+      const drivingLoad=throttle*driving.speed>0?1:0;
       const ownVolume=current?.model==='Batmobile' ? .022 : .044;
       voices[0].update(current,driving.speed,drivingLoad,ownVolume*(.72+.28*drivingLoad),step);
       const nearest=[];
       if(active)for(const car of cars){
-        if(car===current || !car.moving || !car.mesh.visible)continue;
+        if(car===current || !car.moving || !engineMotion(car.actualSpeed||0) || !car.mesh.visible)continue;
         const distance=car.mesh.position.distanceToSquared(position);
         if(distance>32**2)continue;
         nearest.push({car,distance});
@@ -225,16 +241,20 @@ export function createCityAudio(){
     if(active)birdClock-=dt;
     if(elapsed>=.14){
       elapsed=0;
-      let nearbyCars=0,people=0;
+      let nearbyCars=0,trafficMotion=0,people=0;
       if(active){
-        for(const car of traffic)if(car.moving && car.mesh.position.distanceToSquared(position)<75**2)nearbyCars++;
+        for(const car of traffic){
+          if(!car.moving || car.mesh.position.distanceToSquared(position)>=75**2)continue;
+          const motion=engineMotion(car.actualSpeed||0);
+          if(motion>0){nearbyCars++;trafficMotion+=motion;}
+        }
         for(const person of crowd)if(person.position.distanceToSquared(position)<28**2)people++;
       }
       const height=Math.max(0,position.y),street=Math.max(.1,1-height/65);
-      const crowdLevel=Math.min(1,people/12),trafficLevel=Math.min(1,nearbyCars/12);
+      const crowdLevel=Math.min(1,people/12),trafficLevel=Math.min(1,trafficMotion/12);
       const nearWater=Math.max(0,Math.min(1,Number(waterProximity)||0));
       const levels=active?[
-        .047*street*(.35+.65*trafficLevel)*profile.traffic,
+        .047*street*trafficLevel*profile.traffic,
         .024*street*crowdLevel*profile.crowd,
         (.008+.013*Math.min(1,height/120))*profile.wind,
         .010*nearWater*Math.max(.08,1-height/45),
