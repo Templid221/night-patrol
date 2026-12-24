@@ -94,11 +94,14 @@ export function createPlayerHelicopter(scene,{nearby,pads,fleet,cars,aircraft,wa
   }
   function fly(dt,keys,player){
     const p=unit.mesh.position,turn=Number(keys.has('KeyA'))-Number(keys.has('KeyD'));
-    // +Z is the helicopter model's nose. Yaw, climb and velocity are independently damped.
-    yaw+=turn*dt*1.4;
+    // Tighter turns near a hover, gentler corrections at cruise speed.
+    const airspeed=Math.hypot(velocity.x,velocity.z);
+    yaw+=turn*dt*THREE.MathUtils.lerp(1.55,.95,THREE.MathUtils.smoothstep(airspeed,8,60));
     const throttle=Number(keys.has('KeyW'))-Number(keys.has('KeyS'));
     const climb=Number(keys.has('KeyZ'))-Number(keys.has('KeyX'));
-    const speed=keys.has('ShiftLeft')||keys.has('ShiftRight')?74:46,hover=keys.has('Space');
+    const boost=keys.has('ShiftLeft')||keys.has('ShiftRight');
+    const speed=throttle<0 ? 22 : boost ? 74 : 46;
+    const hover=keys.has('Space');
     target.set(Math.sin(yaw)*throttle*speed,climb*18,Math.cos(yaw)*throttle*speed);
     const floor=surface(p,p.y+.3),onGround=floor!==null&&p.y<=floor+.35;
     if(onGround&&climb<=0){target.set(0,0,0);velocity.set(0,0,0);takeoff=0;}
@@ -106,7 +109,14 @@ export function createPlayerHelicopter(scene,{nearby,pads,fleet,cars,aircraft,wa
     rotor=THREE.MathUtils.damp(rotor,onGround?12+takeoff*22:34,5,dt);
     if(floor!==null&&climb<0)target.y=Math.max(target.y,-2-Math.max(0,p.y-floor)*2.8);
     if(hover)target.set(0,0,0);
-    velocity.lerp(target,1-Math.exp(-(hover?7:2.7)*dt));
+    const braking=throttle===0||velocity.x*target.x+velocity.z*target.z<0;
+    const horizontalResponse=hover?8.5:braking?4.4:3.4;
+    const verticalResponse=hover?8.5:climb?3.8:6;
+    velocity.x=THREE.MathUtils.damp(velocity.x,target.x,horizontalResponse,dt);
+    velocity.z=THREE.MathUtils.damp(velocity.z,target.z,horizontalResponse,dt);
+    velocity.y=THREE.MathUtils.damp(velocity.y,target.y,verticalResponse,dt);
+    if(!target.x&&!target.z&&Math.hypot(velocity.x,velocity.z)<.18)velocity.x=velocity.z=0;
+    if(!target.y&&Math.abs(velocity.y)<.12)velocity.y=0;
     collisionCooldown=Math.max(0,collisionCooldown-dt);
     const steps=Math.max(1,Math.ceil(velocity.length()*dt));
     for(let i=0;i<steps;i++){

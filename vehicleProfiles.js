@@ -27,9 +27,9 @@ export function drivePerformance(profile, speed, throttle, brake, boost, dt, con
   // Braking builds with road speed. Fast cars need significantly more
   // stopping distance, while a parking-speed tap comes to a gentle stop.
   const magnitude=Math.abs(speed);
-  if (brake) return Math.sign(speed)*Math.max(0,magnitude-Math.min(17,6.5+magnitude*.16)*dt);
-  if (!throttle) return Math.sign(speed)*Math.max(0, magnitude-(1.25+0.038*magnitude+0.0012*magnitude*magnitude)*dt);
-  if (speed*throttle<0) return Math.sign(speed)*Math.max(0, magnitude-Math.min(14,5+magnitude*.13)*dt);
+  if (brake) return Math.sign(speed)*Math.max(0,magnitude-Math.min(20,8+magnitude*.18)*dt);
+  if (!throttle) return Math.sign(speed)*Math.max(0, magnitude-(1.85+0.050*magnitude+0.0012*magnitude*magnitude)*dt);
+  if (speed*throttle<0) return Math.sign(speed)*Math.max(0, magnitude-Math.min(17,6.5+magnitude*.16)*dt);
 
   const maxSpeed=profile.topSpeed/3.6 * condition;
   const limit=throttle<0 ? 11 : maxSpeed;

@@ -1,11 +1,12 @@
 import {recordDamage,clearDamage} from './vehicleDamage.js';
-import {vehicleProfile,drivePerformance} from './vehicleProfiles.js';
+import {vehicleProfile,drivePerformance} from './vehicleProfiles.js?v=54';
 import {spin} from './fleetModels.js?v=41';
 // Cars face local +X, like the existing traffic models. The same road profile
 // used by AI traffic supports the player across the suspension bridge ramps.
 export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, blockSpacing, islandHalf, mainlandEdge, mainlandOuter,civilians=[],onCrash,onSkid }) {
   let current = null, hitCar=null;
   let speed=0,role,repair=0,impact=0,crashRecovery=0,crashAge=1,crashStrength=0,crashDirection=1,crashRoll=1,pitch=0,roll=0,skidClock=0;
+  let steering=0;
   const victims=new Map();
 
   function crash(){
@@ -96,7 +97,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     width=source.halfD;
     current = takeCar(source);
     current.roadPitch=current.mesh.rotation.z;settle();
-    speed = 0;
+    speed = steering = 0;
     pos.copy(current.mesh.position);
     return true;
   }
@@ -159,7 +160,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     const locked=repair>0 || crashRecovery>0 || current.onFire;
     const forward = keys.has('KeyW'), reverse = keys.has('KeyS');
     const throttle = Number(forward) - Number(reverse);
-    const handbrake = locked || keys.has('Space');
+    const handbrake = locked || keys.has('Space') || (forward&&reverse);
     const boost=keys.has('ShiftLeft') || keys.has('ShiftRight');
     const profile=vehicleProfile(current.model);
     const condition=ability*(1-0.006*(current.damage||0));
@@ -172,7 +173,11 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
       skidClock=.12;
       onSkid?.(current,Math.min(1,Math.abs(oldSpeed)/30));
     }
-    const steer = Number(keys.has('KeyA')) - Number(keys.has('KeyD'));
+    const steer = locked ? 0 : Number(keys.has('KeyA')) - Number(keys.has('KeyD'));
+    steering=THREE.MathUtils.damp(steering,steer,steer?19:27,dt);
+    const pace=Math.abs(speed);
+    const steeringRate=Math.min(1,pace/3)*(handbrake?2.15:1.9)/(1+pace*.05);
+    const turn=steering*Math.sign(speed)*steeringRate;
     const steps = Math.max(1, Math.ceil(Math.abs(speed)*dt/0.45));
     const step = dt / steps;
     const reach=Math.abs(speed)*dt+10;
@@ -181,8 +186,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     const localCars=cars.filter(car=>car!==current && near(car.mesh.position));
     const localPeople=civilians.filter(person=>near(person.position));
     for (let i = 0; i < steps; i++) {
-      const angle = mesh.rotation.y + steer * Math.sign(speed) * Math.min(1, Math.abs(speed)/4) *
-        (handbrake ? 2.1 : 1.65)/(1+Math.abs(speed)*0.035) * step;
+      const angle = mesh.rotation.y + turn * step;
       candidate.copy(mesh.position);
       candidate.x += Math.cos(angle) * speed * step;
       candidate.z -= Math.sin(angle) * speed * step;
@@ -207,7 +211,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     const brakingPitch=THREE.MathUtils.clamp(-deceleration*.0045,-.13,.10);
     const bounce=crashAge<1.1?Math.cos(crashAge*15)*Math.exp(-crashAge*4)*crashStrength:0;
     const targetPitch=brakingPitch-crashDirection*bounce*.27;
-    const targetRoll=steer*Math.min(.14,Math.abs(speed)*.003)+bounce*crashRoll*.17;
+    const targetRoll=steering*Math.min(.14,Math.abs(speed)*.003)+bounce*crashRoll*.17;
     pitch=THREE.MathUtils.damp(pitch,targetPitch,crashAge<.2?25:11,dt);
     roll=THREE.MathUtils.damp(roll,targetRoll,15,dt);
     mesh.rotation.x=roll;mesh.rotation.z=(current.roadPitch||0)+pitch;
@@ -251,7 +255,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
 
   function reset(){
     if(current){settle();leaveCar();}
-    current=null;speed=repair=impact=0;victims.clear();
+    current=null;speed=repair=impact=steering=0;victims.clear();
   }
 
   return { closest, enter, update, leave, reset,victims,
