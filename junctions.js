@@ -34,7 +34,73 @@ export function junctions(scene,spacing,land) {
     mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);
   }
   const part=new THREE.Object3D();
+  const priority=new Map();
   let lastX,lastZ,lastPhase,override=null;
+  const junctionKey=(x,z)=>x*10000+z;
+  const opposite=axis=>axis==='x'?'z':'x';
+  function lightAt(axis,x,z,time){
+    const request=priority.get(junctionKey(x,z));
+    if(request){
+      if(request.stage==='green')return Number(axis===request.axis)*2;
+      if(request.stage==='yellow')return Number(axis===request.yellowAxis);
+      return 0;
+    }
+    if(affected(x,z,time))return Math.floor(time*2)%2?0:-1;
+    return phase(axis,time);
+  }
+  function advancePriority(time){
+    for(const [id,request] of priority){
+      const p=request.unit.mesh.position;
+      const nearCenter=Math.abs(p.x-request.x)<15&&Math.abs(p.z-request.z)<15;
+      const stillApproaching=request.unit.siren&&request.unit.mesh.visible&&time-request.seenAt<.4;
+      if(!stillApproaching&&!nearCenter&&!request.releaseAt)request.releaseAt=time+1.1;
+      if(request.releaseAt&&time>=request.releaseAt){
+        priority.delete(id);lastPhase=-1;continue;
+      }
+      // A stopped or decommissioned unit at the intersection cannot own it forever.
+      if(time-request.started>26||(!request.unit.siren&&time-request.seenAt>2.5)){
+        priority.delete(id);lastPhase=-1;continue;
+      }
+      const stage=request.releaseAt?'red':time>=request.greenAt?'green':
+        time<request.yellowUntil?'yellow':'red';
+      if(stage!==request.stage){request.stage=stage;lastPhase=-1;}
+    }
+  }
+  function responderMayProceed(unit,goal,time){
+    if(!unit.siren||(unit.emergency!=='police'&&unit.emergency!=='fire'))return true;
+    const p=unit.mesh.position;
+    const axis=Math.abs(goal.x-p.x)>=Math.abs(goal.z-p.z)?'x':'z',cross=opposite(axis);
+    const direction=Math.sign(goal[axis]-p[axis]);
+    if(!direction)return true;
+    const index=(p[axis]-spacing/2)/spacing;
+    const along=(direction>0?Math.floor(index+1e-5)+1:Math.ceil(index-1e-5)-1)*spacing+spacing/2;
+    const across=Math.round((p[cross]-spacing/2)/spacing)*spacing+spacing/2;
+    const distance=(along-p[axis])*direction;
+    const x=axis==='x'?along:across,z=axis==='x'?across:along;
+    if(distance>42||distance<10||Math.abs(p[cross]-across)>3||!valid(x,z)||(goal[axis]-along)*direction<-.1)return true;
+    const id=junctionKey(x,z);
+    let request=priority.get(id);
+    if(!request){
+      // If the unit is already past the stop line, let it clear the junction.
+      if(distance<12)return true;
+      const alreadyGreen=lightAt(axis,x,z,time)===2;
+      const yellowAxis=alreadyGreen?null:['x','z'].find(dir=>lightAt(dir,x,z,time)>0);
+      const yellowUntil=time+(yellowAxis?1.15:0);
+      const walkProgress=pedestrianProgress(time);
+      const walkClear=walkProgress>=0?(1-walkProgress)*(WALK_END-WALK_START):0;
+      request={x,z,axis,unit,started:time,seenAt:time,yellowAxis,yellowUntil,
+        greenAt:alreadyGreen?time:Math.max(yellowUntil,time+walkClear)+1.3,stage:alreadyGreen?'green':yellowAxis?'yellow':'red'};
+      priority.set(id,request);lastPhase=-1;
+    }
+    if(request.axis===axis&&!request.releaseAt){
+      // Same-axis responders may share a green, keeping the last truck protected.
+      const ownerDistance=Math.abs(request.unit.mesh.position[axis]-along);
+      if(request.unit===unit||distance<19&&distance>=ownerDistance){
+        request.unit=unit;request.seenAt=time;
+      }
+    }
+    return distance>14 || (request.axis===axis&&request.stage==='green');
+  }
   function sabotage(position,time){
     override={x:(Math.floor(position.x/spacing)+.5)*spacing,z:(Math.floor(position.z/spacing)+.5)*spacing,until:time+38};
     lastPhase=-1;
@@ -47,6 +113,7 @@ export function junctions(scene,spacing,land) {
   }
   const valid=(x,z)=>land(x,z);
   function refresh(pos,time){
+    advancePriority(time);
     const gx=Math.floor(pos.x/spacing),gz=Math.floor(pos.z/spacing);
     if(gx!==lastX || gz!==lastZ){
       lastX=gx;lastZ=gz;lastPhase=-1;
@@ -80,9 +147,9 @@ export function junctions(scene,spacing,land) {
     lastPhase=key;
     const color=new THREE.Color();
     heads.forEach(({axis,x,z},i)=>{
-      const jam=affected(x,z,time),light=jam?(Math.floor(time*2)%2?0:-1):phase(axis,time);
+      const restricted=priority.has(junctionKey(x,z))||affected(x,z,time),light=lightAt(axis,x,z,time);
       for(let row=0;row<3;row++)lens.setColorAt(i*3+row,color.setHex(light===row?[0xff1809,0xffab00,0x06ff62][row]:0x100f13));
-      indicators.setColorAt(i,color.setHex(walk&&!jam?0x32ff82:0xff4120));
+      indicators.setColorAt(i,color.setHex(walk&&!restricted?0x32ff82:0xff4120));
     });
     if(lens.instanceColor)lens.instanceColor.needsUpdate=true;
     if(indicators.instanceColor)indicators.instanceColor.needsUpdate=true;
@@ -105,8 +172,7 @@ export function junctions(scene,spacing,land) {
   function mustStop(car,time,traffic,dt){
     const a=approach(car);
     if(!a || a.distance<14.5 || a.distance>16+car.speed*dt)return false;
-    if(affected(a.axis==='x'?a.crossing:a.offset,a.axis==='x'?a.offset:a.crossing,time))return true;
-    if(phase(a.axis,time)!==2)return true;
+    if(lightAt(a.axis,a.axis==='x'?a.crossing:a.offset,a.axis==='x'?a.offset:a.crossing,time)!==2)return true;
     // Never enter a crossing if the outgoing lane cannot fit the whole car.
     const exit=a.crossing+a.direction*18;
     const across=car.mesh.position[a.axis==='x'?'z':'x'];
@@ -114,18 +180,20 @@ export function junctions(scene,spacing,land) {
   }
   function crossedRed(from,to,time){
     for(const axis of ['x','z']){
-      if(phase(axis,time)!==0)continue;
       const cross=axis==='x'?'z':'x';
       const center=(Math.floor(from[axis]/spacing)+0.5)*spacing;
       const street=(Math.floor(from[cross]/spacing)+0.5)*spacing;
       if(Math.abs(from[cross]-street)>8)continue;
+      const x=axis==='x'?center:street,z=axis==='x'?street:center;
+      if(lightAt(axis,x,z,time)!==0)continue;
       const sign=Math.sign(to[axis]-from[axis]);
       if((center-from[axis])*sign>14.5 && (center-to[axis])*sign<=14.5 &&
         (axis==='x'?valid(center,street):valid(street,center)))return true;
     }
     return false;
   }
-  return {refresh,mustStop,crossedRed,sabotage,pedestrianProgress,valid,approach,period:PERIOD,walkStart:WALK_START,walkEnd:WALK_END};
+  return {refresh,mustStop,crossedRed,sabotage,pedestrianProgress,valid,approach,responderMayProceed,
+    priorityActive:(x,z)=>priority.has(junctionKey(x,z)),period:PERIOD,walkStart:WALK_START,walkEnd:WALK_END};
 }
 
 // Spatial reservations retain the exact oriented footprint of every car.

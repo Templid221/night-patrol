@@ -234,6 +234,7 @@ export function createDispatch(world) {
         unit.avoid=null;
       }
     }
+    if(world.responderMayProceed&&!world.responderMayProceed(unit,unit.goal))return;
     const dx=unit.goal.x-p.x,dz=unit.goal.z-p.z;
     const distance=Math.hypot(dx,dz);
     if(distance<0.001) return;

@@ -9,12 +9,12 @@ import {equipment} from './equipment.js?v=38';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=38';
-import {createCrimeSystem} from './crimeSystem.js?v=59';
+import {createCrimeSystem} from './crimeSystem.js?v=60';
 import { createDriving } from './driving.js?v=54';
 import { createMinimap } from './minimap.js?v=56';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
-import { buildGothamCity, landmarks } from './city.js?v=59';
+import { buildGothamCity, landmarks } from './city.js?v=60';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=53';
@@ -38,7 +38,7 @@ renderer.shadowMap.autoUpdate = false;
 document.body.appendChild(renderer.domElement);
 
 const {
-  fleet, batmobile, jokermobile, ranRed, sabotageSignals, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
+  fleet, batmobile, jokermobile, ranRed, responderMayProceed, sabotageSignals, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
   updateTraffic, updatePedestrians, civilians,hitCivilian,resetCivilians,updateHarbor, updateLighting,boatBounds, islandHalf,
   mainlandEdge, mainlandOuter, waterLevel, spawnY
 } = buildGothamCity(scene);
@@ -73,7 +73,7 @@ let recoveryToastTime=0;
 const crime=createCrimeSystem({scene,camera,nearby,driving,onVehicleRepaired(car){
   recoveryToast.textContent='Gotham Auto repaired your '+car.model+' · Pickup marked on the map';
   recoveryToastTime=8;
-},fleet,cars,ranRed,sabotageSignals,speedLimit,gear,hit:()=>impactShake=0.45,
+},fleet,cars,ranRed,responderMayProceed,sabotageSignals,speedLimit,gear,hit:()=>impactShake=0.45,
   bridgeRoutes,blockSpacing,outerGridRadius,inland,coast,stations:landmarks,civilians,hitCivilian,airPatrol,waterLevel,islandHalf,mainlandEdge,mainlandOuter,preserveCar,
   protectedTraversal:()=>playerHeli.riding || grappleActive || zipline.riding || (!grounded && !driving.car && playerVel.y<-5),
   interacting:()=>keys.has('KeyX'),canInteract:()=>grounded&&!driving.car&&!playerHeli.riding&&!grappleActive&&!zipline.riding,heading:()=>facing,

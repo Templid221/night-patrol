@@ -1,5 +1,5 @@
 import {fleetViews} from './fleetModels.js?v=41';
-import { junctions, trafficGrid } from './junctions.js?v=42';
+import { junctions, trafficGrid } from './junctions.js?v=60';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
 // Almost everything is drawn as instanced batches (one draw call per kind of object).
@@ -858,7 +858,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
         // Stay on the curb if an emergency vehicle has not cleared the crossing.
         const midX=x+(axis==='x'?0:across);
         const midZ=z+(axis==='z'?0:across);
-        state.allowed=progress<0.12 && [-5,0,5].every(offset=>!traffic.occupied(
+        state.allowed=!signals.priorityActive(x,z) && progress<0.12 && [-5,0,5].every(offset=>!traffic.occupied(
           midX+(axis==='x'?offset:0),midZ+(axis==='z'?offset:0),0,3.7,null));
       }
       for(let k=0;k<2;k++){
@@ -896,5 +896,5 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     for (const mesh of [torsos,heads,limbs,hair,hands,shoes,shoulders,collars,cones,scoops,cups,straws,bottles,bottleNecks]) upload(mesh);
   }
   const ranRed=(from,to)=>signals.crossedRed(from,to,time);
-  return {ranRed,sabotageSignals:pos=>signals.sabotage(pos,time),cars,takeCar,leaveCar,preserveCar,updateTraffic,updatePedestrians,civilians,hitCivilian,resetCivilians};
+  return {ranRed,responderMayProceed:(unit,goal)=>signals.responderMayProceed(unit,goal,time),sabotageSignals:pos=>signals.sabotage(pos,time),cars,takeCar,leaveCar,preserveCar,updateTraffic,updatePedestrians,civilians,hitCivilian,resetCivilians};
 }
