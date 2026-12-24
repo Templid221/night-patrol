@@ -2,16 +2,16 @@ import {applyVehicleDamage} from './vehicleDamage.js';
 import {createEngineAudio,createCityAudio,createSirenAudio,createHelicopterAudio,playFlightSound,unlockAudio,setVolume,pauseAudio,setMenuMusic,setMusicVolume,playVehicleCrash,playTireSkid} from './gameAudio.js';
 import {createImpactEffects} from './aircraftEffects.js';
 import {createHackingDevice} from './hackingDevice.js?v=47';
-import {createPlayerHelicopter} from './playerHelicopter.js?v=54';
+import {createPlayerHelicopter} from './playerHelicopter.js?v=55';
 import {createCallPhone} from './callPhone.js?v=50';
 import {poseMissionAction} from './missionActions.js?v=48';
 import {equipment} from './equipment.js?v=38';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=38';
-import {createCrimeSystem} from './crimeSystem.js?v=52';
+import {createCrimeSystem} from './crimeSystem.js?v=55';
 import { createDriving } from './driving.js?v=54';
-import { createMinimap } from './minimap.js?v=50';
+import { createMinimap } from './minimap.js?v=55';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
 import { buildGothamCity, landmarks } from './city.js?v=52';
@@ -57,7 +57,7 @@ const grappleBounds=indexBounds(colliders.filter(b=>!b.noGrapple));
 const airPatrol=createAirPatrol(scene,batmobile,nearby);
 const roadEffects=createImpactEffects(scene);
 const driving = createDriving({cars,takeCar,leaveCar,nearby,bridgeRoutes,blockSpacing,islandHalf,mainlandEdge,mainlandOuter,civilians,
-  onCrash:(car,pos,strength,velocity,other)=>{roadEffects.roadImpact(pos,strength);playVehicleCrash(strength);impactShake=Math.max(impactShake,strength);if(other || car.damage>=48)crime.reportAccident(pos,other,car);},
+  onCrash:(car,pos,strength,velocity,other)=>{roadEffects.roadImpact(pos,strength);playVehicleCrash(strength);impactShake=Math.max(impactShake,strength);crime.reportAccident(pos,other,car);},
   onSkid:(car,strength)=>{
     const yaw=car.mesh.rotation.y,p=car.mesh.position.clone();
     p.x-=Math.cos(yaw)*car.halfW*.6;p.z+=Math.sin(yaw)*car.halfW*.6;p.y+=.12;
@@ -1403,7 +1403,13 @@ function updateSimulation(dt) {
   let status;
   if (!deployed) {
     status = 'LOADOUT STANDBY';
-  } else if(playerHeli.riding){status=playerHeli.status;}
+  } else if(playerHeli.riding){
+    status=playerHeli.status;
+    const pad=playerHeli.markedPad;
+    if(playerHeli.landingAssist)status+=' · LANDING ASSIST ACTIVE';
+    else if(playerHeli.assistAvailable)status+=' · X ENGAGE LANDING ASSIST';
+    else if(pad)status+=' · HELIPAD '+Math.round(pad.distanceTo(playerPos))+' M';
+  }
   else if (driving.car) {
     const speed = Math.round(Math.abs(driving.speed)*3.6);
     const limit = speedLimit(playerPos);
@@ -1411,6 +1417,8 @@ function updateSimulation(dt) {
     status = driving.car.model + '  ·  ' + speed + ' KM/H  ·  LIMIT ' + limit + ' KM/H · '+(100-(driving.car.damage||0))+'%';
     if(driving.repair>0)status+=' · GCPD SERVICE '+Math.ceil(driving.repair)+'s';
     else if(driving.car.onFire)status+=' · FIRE · G EXIT';
+    else if(driving.car.towWaiting)status+=' · TOW HERE · G EXIT';
+    else if(driving.car.recoveryPending)status+=' · ROAD SERVICE EN ROUTE';
     else if(driving.car.damage)status+=' · Repair shop marked';
     stateReadout.classList.toggle('speeding', speed > limit);
   } else if (zipline.riding) {
@@ -1504,6 +1512,22 @@ const intro=createIntro(scene,camera,introRole,introCar,poseIntroHero,()=>{
 });
 
 let lastDt = 0.016;
+const helipadMarker=document.getElementById('helipadMarker');
+const padProjection=new THREE.Vector3();
+function updateHelipadMarker(){
+  const pad=playerHeli.markedPad;
+  helipadMarker.hidden=!deployed||!pad;
+  if(helipadMarker.hidden)return;
+  padProjection.copy(pad);padProjection.y+=2;padProjection.project(camera);
+  const behind=padProjection.z>1;
+  const side=behind?(padProjection.x>0?-1:1):padProjection.x;
+  helipadMarker.style.left=THREE.MathUtils.clamp(50+side*50,12,88)+'%';
+  helipadMarker.style.top=behind?'48%':THREE.MathUtils.clamp(50-padProjection.y*50,23,76)+'%';
+  const distance=Math.round(pad.distanceTo(playerPos));
+  const label=playerHeli.landingAssist?'H · LANDING ASSIST':'H · HELIPAD · '+distance+' M';
+  if(helipadMarker.textContent!==label)helipadMarker.textContent=label;
+}
+
 const repairMarker=document.getElementById('repairMarker');
 const repairProjection=new THREE.Vector3();
 function updateRepairMarker(){
@@ -1603,6 +1627,7 @@ function animate() {
     else{roadEffects.engineSmoke(p,strength);car.smokeTimer=.7-.59*strength;}
   }
   roadEffects.update(dt);
+  updateHelipadMarker();
   const repairTarget=updateRepairMarker();
   minimap.update(dt, playerPos, playerHeli.riding ? Math.PI-playerHeli.yaw : driving.car ? Math.PI/2-driving.car.mesh.rotation.y : Math.PI-facing, deployed, Boolean(driving.car)||playerHeli.riding,crime,repairTarget,playerHeli);
   updateDistricts(camera);

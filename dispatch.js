@@ -1,5 +1,5 @@
 import {createCustodyTransport} from './custodyTransport.js?v=49';
-import {createVehicleRescue} from './vehicleRescue.js?v=44';
+import {createVehicleRescue} from './vehicleRescue.js?v=55';
 import {createAccidentScene} from './accidentScene.js?v=49';
 import {ambulanceModel,spin} from './fleetModels.js?v=41';
 import {unlockAudio} from './gameAudio.js';
@@ -135,9 +135,9 @@ export function createDispatch(world) {
     canTow:car=>!calls.some(call=>call.other===car)&&(!accident||accident.other!==car||accident.phase==='transport'||accident.phase==='unload')});
   function reportAccident(pos,other,source){
     for(const car of [other,source]){
-      if(!car||car.damage<(car===other?25:48))continue;
+      if(!car||car.damage<(car===source?1:25))continue;
       if(car===other&&!car.isAircraftWreck)world.preserveCar(car);
-      rescue.report(car);
+      rescue.report(car,car===source);
     }
     if(!other)return;
     if(accident && accident.pos.distanceToSquared(pos)<20**2)return;

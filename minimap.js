@@ -448,6 +448,14 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
       const [x,y]=point(pad.x,pad.z);if(x<12||x>size-12||y<12||y>size-12)continue;
       ctx.fillStyle='#173c3c';ctx.strokeStyle='#83e6ce';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(x,y,10,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.font='bold 13px Arial';ctx.textAlign='center';ctx.fillStyle='#e5fff5';ctx.fillText('H',x,y+4);
     }
+    const markedPad=playerHeli?.markedPad;
+    if(markedPad){
+      const [wx,wy]=point(markedPad.x,markedPad.z);
+      const x=Math.max(16,Math.min(size-16,wx)),y=Math.max(16,Math.min(size-16,wy));
+      ctx.fillStyle='#123b36';ctx.strokeStyle='#aaffcc';ctx.lineWidth=2.5;
+      ctx.beginPath();ctx.arc(x,y,13,0,Math.PI*2);ctx.fill();ctx.stroke();
+      ctx.fillStyle='#e5fff5';ctx.font='900 14px Arial';ctx.textAlign='center';ctx.fillText('H',x,y+5);
+    }
     if(playerHeli?.landing&&!playerHeli.riding){const [wx,wy]=point(playerHeli.landing.x,playerHeli.landing.z),x=Math.max(13,Math.min(size-13,wx)),y=Math.max(13,Math.min(size-13,wy));ctx.strokeStyle='#91ffbd';ctx.lineWidth=3;ctx.beginPath();ctx.arc(x,y,15+pulse*4,0,Math.PI*2);ctx.stroke();ctx.fillStyle='#aaffcc';ctx.font='bold 11px Arial';ctx.textAlign='center';ctx.fillText('PICKUP',x,y-19);}
     for(const unit of crime.airUnits||[]){
       if(!unit.mesh.visible || unit.state==='wreck')continue;
