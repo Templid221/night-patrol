@@ -16,6 +16,8 @@ const profiles = {
   'Mini JCW F56': car(245, 5.8, 4, 830, 6700, 0.66, 6),
   'Mercedes-Benz W211 E55': car(250, 4.7, 8, 680, 6100, 0.78, 5),
   'Lamborghini Diablo SV': car(320, 3.9, 12, 950, 7800, 0.94, 5),
+  'Mercy Ambulance': car(155, 14, 6, 700, 4400, 0.38, 6),
+  'Gotham Recovery': car(125, 20, 6, 650, 3500, 0.30, 5),
   'GCPD Cruiser': car(220, 7.0, 8, 700, 5800, 0.60, 6),
   'Engine 14': car(105, 26, 6, 600, 2800, 0.18, 6),
   'Batmobile': car(340, 3.2, 8, 750, 6800, 0.85, 6),

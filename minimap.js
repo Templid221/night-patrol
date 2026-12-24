@@ -428,6 +428,25 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
       ctx.fillStyle='#0c2933';ctx.fillRect(x-18,y-8,36,16);
       ctx.fillStyle='#81fcdf';ctx.textAlign='center';ctx.font='bold 11px sans-serif';ctx.fillText('AUTO',x,y+3);
     }
+    for(const unit of crime.serviceVehicles){
+      if(!unit.mesh.visible||unit.claimed)continue;
+      const [wx,wy]=point(unit.mesh.position.x,unit.mesh.position.z);
+      if(wx<15||wx>size-15||wy<15||wy>size-15)continue;
+      ctx.fillStyle='#172631';ctx.strokeStyle=unit.emergency==='medical'?'#9ff5ff':'#efb750';ctx.lineWidth=2;
+      ctx.beginPath();ctx.arc(wx,wy,10,0,Math.PI*2);ctx.fill();ctx.stroke();
+      ctx.fillStyle=ctx.strokeStyle;ctx.font='900 12px Arial';ctx.textAlign='center';
+      ctx.fillText(unit.emergency==='medical'?'+':'T',wx,wy+4);
+      ctx.font='bold 9px Arial';ctx.fillText(unit.emergency==='medical'?'EMS':'TOW',wx,wy-14);
+    }
+    const service=crime.serviceTask;
+    if(service?.point){
+      const [wx,wy]=point(service.point.x,service.point.z);
+      const x=Math.max(40,Math.min(size-40,wx)),y=Math.max(18,Math.min(size-18,wy));
+      ctx.fillStyle='#123b36';ctx.strokeStyle='#aaffcc';ctx.lineWidth=2.5;
+      ctx.beginPath();ctx.arc(x,y,13,0,Math.PI*2);ctx.fill();ctx.stroke();
+      ctx.fillStyle='#e5fff5';ctx.font='900 14px Arial';ctx.textAlign='center';ctx.fillText('◆',x,y+5);
+      ctx.font='800 11px Arial';ctx.fillText(service.label,x,y>size-40?y-19:y+23);
+    }
     for(const pickup of crime.vehicleRecoveries.values()){
       const [wx,wy]=point(pickup.point.x,pickup.point.z);
       const x=Math.max(42,Math.min(size-42,wx)),y=Math.max(17,Math.min(size-17,wy));

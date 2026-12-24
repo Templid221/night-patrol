@@ -1,5 +1,5 @@
 import {recordDamage,clearDamage} from './vehicleDamage.js';
-import {vehicleProfile,drivePerformance} from './vehicleProfiles.js?v=54';
+import {vehicleProfile,drivePerformance} from './vehicleProfiles.js?v=64';
 import {spin} from './fleetModels.js?v=41';
 // Cars face local +X, like the existing traffic models. The same road profile
 // used by AI traffic supports the player across the suspension bridge ramps.
@@ -92,7 +92,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
   function enter(pos, selected) {
     role=selected;impact=0;
     const source = closest(pos);
-    if (!source || source.emergency==='medical' || source.serviceOnly || source.towedBy || (source.emergency && role!=='batman') || (source.owner && source.owner!==role)) return false;
+    if (!source || (source.serviceOnly&&!source.playerService) || source.towedBy || (source.emergency && role!=='batman') || (source.owner && source.owner!==role)) return false;
     length=source.halfW;
     width=source.halfD;
     current = takeCar(source);
@@ -125,7 +125,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
         (box.max.x-box.min.x)/2,(box.max.z-box.min.z)/2)) return false;
     }
     for (const other of localCars) {
-      if (other === current) continue;
+      if (other === current || other===current.towing) continue;
       const p = other.mesh.position;
       const reach=Math.hypot(length,width)+Math.hypot(other.halfW,other.halfD);
       if (p.y>=y+current.height || y>=p.y+other.height || Math.abs(p.x-x)>reach || Math.abs(p.z-z)>reach)continue;
@@ -157,13 +157,13 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     if(repair>0 && (repair-=dt)<=0)clearDamage(current);
     crashRecovery=Math.max(0,crashRecovery-dt);
     crashAge+=dt;
-    const locked=repair>0 || crashRecovery>0 || current.onFire;
+    const locked=repair>0 || crashRecovery>0 || current.onFire || current.serviceBusy;
     const forward = keys.has('KeyW'), reverse = keys.has('KeyS');
     const throttle = Number(forward) - Number(reverse);
     const handbrake = locked || keys.has('Space') || (forward&&reverse);
     const boost=keys.has('ShiftLeft') || keys.has('ShiftRight');
     const profile=vehicleProfile(current.model);
-    const condition=ability*(1-0.006*(current.damage||0));
+    const condition=ability*(1-0.006*(current.damage||0))*(current.towing ? .65 : 1);
     const oldSpeed=speed;
     speed=drivePerformance(profile,speed,throttle,handbrake,boost,dt,condition);
     // A badly damaged vehicle can limp to the repair shop.
@@ -180,7 +180,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     const turn=steering*Math.sign(speed)*steeringRate;
     const steps = Math.max(1, Math.ceil(Math.abs(speed)*dt/0.45));
     const step = dt / steps;
-    const reach=Math.abs(speed)*dt+10;
+    const reach=Math.abs(speed)*dt+(current.towing?19:10);
     const obstacles=nearby(mesh.position,reach);
     const near=p=>Math.abs(p.x-mesh.position.x)<reach && Math.abs(p.z-mesh.position.z)<reach;
     const localCars=cars.filter(car=>car!==current && near(car.mesh.position));
@@ -192,12 +192,22 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
       candidate.z -= Math.sin(angle) * speed * step;
       const ground=surface(candidate.x,candidate.z);
       const height=ground;
-      if (height === null || !canDrive(candidate.x,candidate.z,angle,height,obstacles,localCars,localPeople)) {
+      let trailerClear=true;
+      if(current.towing&&height!==null){
+        const trailer=current.towing,back=length+trailer.halfW+.15;
+        const tx=candidate.x-Math.cos(angle)*back,tz=candidate.z+Math.sin(angle)*back;
+        const oldLength=length,oldWidth=width;
+        length=trailer.halfW;width=trailer.halfD;
+        trailerClear=surface(tx,tz)!==null&&canDrive(tx,tz,angle,height,obstacles,localCars,localPeople);
+        length=oldLength;width=oldWidth;
+      }
+      if (height === null || !trailerClear || !canDrive(candidate.x,candidate.z,angle,height,obstacles,localCars,localPeople)) {
         crash();
         break;
       }
       current.travel=(current.travel||0)+speed*step;
       if(current.owner)spin(mesh,speed*step);
+      else if(current.playerService&&current.modelRoot)spin(current.modelRoot,speed*step);
       candidate.y = height;
       mesh.position.copy(candidate);
       const front = surface(candidate.x+Math.cos(angle)*length*0.67,candidate.z-Math.sin(angle)*length*0.67);
@@ -219,7 +229,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
   }
 
   function leave(pos) {
-    if (!current || repair>0 || Math.abs(speed) > 3) return false;
+    if (!current || current.serviceBusy || repair>0 || Math.abs(speed) > 3) return false;
     const mesh = current.mesh, yaw = mesh.rotation.y;
     length=current.halfW;width=current.halfD;
     for (const side of [1,-1,2,-2]) {

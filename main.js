@@ -9,12 +9,12 @@ import {equipment} from './equipment.js?v=38';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=38';
-import {createCrimeSystem} from './crimeSystem.js?v=63';
-import { createDriving } from './driving.js?v=54';
-import { createMinimap } from './minimap.js?v=56';
+import {createCrimeSystem} from './crimeSystem.js?v=64';
+import { createDriving } from './driving.js?v=64';
+import { createMinimap } from './minimap.js?v=64';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
-import { buildGothamCity, landmarks } from './city.js?v=63';
+import { buildGothamCity, landmarks } from './city.js?v=64';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=53';
@@ -73,6 +73,8 @@ let recoveryToastTime=0;
 const crime=createCrimeSystem({scene,camera,nearby,driving,onVehicleRepaired(car){
   recoveryToast.textContent='Gotham Auto repaired your '+car.model+' · Pickup marked on the map';
   recoveryToastTime=8;
+},onServiceComplete(message){
+  recoveryToast.textContent=message;recoveryToastTime=8;
 },fleet,cars,ranRed,responderMayProceed,sabotageSignals,speedLimit,gear,hit:()=>impactShake=0.45,
   bridgeRoutes,blockSpacing,outerGridRadius,inland,coast,stations:landmarks,civilians,hitCivilian,airPatrol,waterLevel,islandHalf,mainlandEdge,mainlandOuter,preserveCar,
   protectedTraversal:()=>playerHeli.riding || grappleActive || zipline.riding || (!grounded && !driving.car && playerVel.y<-5),
@@ -770,6 +772,7 @@ window.addEventListener('keydown', (e) => {
   }
   if(e.code==='KeyY' && !e.repeat){crime.assist();return;}
   if (driving.car) {
+    if(e.code==='KeyX'&&!e.repeat&&selectedCharacter==='batman'){crime.serviceInteract();return;}
     if(e.code==='KeyN' && !e.repeat)crime.buy();
     if(e.code==='KeyC' && !e.repeat)driving.call();
     if (e.code==='KeyH' && !e.repeat && selectedCharacter==='batman') crime.toggle();
@@ -1421,6 +1424,7 @@ function updateSimulation(dt) {
     const limit = speedLimit(playerPos);
     if(driving.impact)impactShake=driving.impact;
     status = driving.car.model + '  ·  ' + speed + ' KM/H  ·  LIMIT ' + limit + ' KM/H · '+(100-(driving.car.damage||0))+'%';
+    if(crime.serviceTask)status+=' · '+crime.serviceTask.text;
     if(driving.repair>0)status+=' · GCPD SERVICE '+Math.ceil(driving.repair)+'s';
     else if(driving.car.onFire)status+=' · FIRE · G EXIT';
     else if(driving.car.towWaiting)status+=' · TOW HERE · G EXIT';
@@ -1442,7 +1446,7 @@ function updateSimulation(dt) {
     status = diving()?'FREEFALL':'AIRBORNE';
   } else if (driving.closest(playerPos)) {
     const car=driving.closest(playerPos);
-    status=car.emergency==='medical'?'MERCY AMBULANCE · EMS RESPONDING':car.owner && car.owner!==selectedCharacter?'RESTRICTED · '+car.owner.toUpperCase()+' ONLY':car.emergency && selectedCharacter==='joker'
+    status=car.owner && car.owner!==selectedCharacter?'RESTRICTED · '+car.owner.toUpperCase()+' ONLY':car.emergency && selectedCharacter==='joker'
       ? 'RESTRICTED VEHICLE · BATMAN ONLY' : 'G · ENTER '+driving.closest(playerPos).model.toUpperCase();
   } else {
     status = selectedMode==='roam'?'GOTHAM FREE ROAM':'PATROL ACTIVE';
@@ -1460,6 +1464,7 @@ function updateSimulation(dt) {
   let hints = playerHeli.riding ? helicopterControls : driving.car ? drivingControls : walkingControls;
   if(!driving.car&&!playerHeli.riding)hints+=' · X Interact · T Call helicopter · Y Analyze · J Weapon'+(selectedCharacter==='joker'?' · Y Refill · G Steal':'');
   if (driving.car?.emergency) hints+=' · H Siren '+(driving.car.siren?'ON':'OFF');
+  if(crime.serviceTask)hints+=' · X Service action';
   if (controlHints.textContent !== hints) controlHints.textContent = hints;
 }
 
@@ -1532,6 +1537,21 @@ function updateHelipadMarker(){
   const distance=Math.round(pad.distanceTo(playerPos));
   const label=playerHeli.landingAssist?'H · LANDING ASSIST':'H · HELIPAD · '+distance+' M';
   if(helipadMarker.textContent!==label)helipadMarker.textContent=label;
+}
+
+const serviceMarker=document.getElementById('serviceMarker');
+const serviceProjection=new THREE.Vector3();
+function updateServiceMarker(){
+  const task=crime.serviceTask;
+  const point=task?.point;
+  serviceMarker.hidden=!deployed||!point;
+  if(serviceMarker.hidden)return;
+  serviceProjection.copy(point);serviceProjection.y+=3;serviceProjection.project(camera);
+  const behind=serviceProjection.z>1,side=behind?(serviceProjection.x>0?-1:1):serviceProjection.x;
+  serviceMarker.style.left=THREE.MathUtils.clamp(50+side*50,12,88)+'%';
+  serviceMarker.style.top=behind?'48%':THREE.MathUtils.clamp(50-serviceProjection.y*50,23,76)+'%';
+  const label=task.label+' · '+Math.round(point.distanceTo(playerPos))+' M';
+  if(serviceMarker.textContent!==label)serviceMarker.textContent=label;
 }
 
 const repairMarker=document.getElementById('repairMarker');
@@ -1636,6 +1656,7 @@ function animate() {
   recoveryToastTime=Math.max(0,recoveryToastTime-dt);
   recoveryToast.hidden=!deployed||recoveryToastTime<=0;
   updateHelipadMarker();
+  updateServiceMarker();
   const repairTarget=updateRepairMarker();
   minimap.update(dt, playerPos, playerHeli.riding ? Math.PI-playerHeli.yaw : driving.car ? Math.PI/2-driving.car.mesh.rotation.y : Math.PI-facing, deployed, Boolean(driving.car)||playerHeli.riding,crime,repairTarget,playerHeli);
   updateDistricts(camera);

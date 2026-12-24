@@ -592,7 +592,7 @@ canvas {
 #pauseGear {cursor:pointer;}
 .pause-card button:hover {filter:brightness(1.2);}
 
-#repairMarker, #helipadMarker {position:fixed;z-index:8;transform:translate(-50%,-50%);pointer-events:none;
+#repairMarker, #helipadMarker, #serviceMarker {position:fixed;z-index:8;transform:translate(-50%,-50%);pointer-events:none;
   border:1px solid #6af5c1;border-left:3px solid #6af5c1;background:#0d2428ed;color:#afffe1;
   font:700 12px/1.4 Inter,sans-serif;padding:6px 10px;white-space:nowrap;box-shadow:0 0 12px #25b99538;}
 

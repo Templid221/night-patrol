@@ -471,7 +471,13 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     car.bridgeRoute=null;car.moving=false;car.actualSpeed=0;
     car.replace=()=>views.replace(car);freeCars.push(car);
   }
-  function leaveCar() { if(controlled?.emergency) controlled.siren=false; controlled = null; }
+  function leaveCar() {
+    if(controlled?.emergency){
+      controlled.siren=false;
+      if(controlled.playerService){controlled.claimed=false;controlled.goal=null;controlled.curb=null;controlled.serviceBusy=false;}
+    }
+    controlled=null;
+  }
 
   const carMatrix=new THREE.Matrix4(),carScale=new THREE.Vector3();
   function drawCar(car, observer) {
@@ -494,7 +500,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     priorityLanes.length=0;
     for(const unit of fleet){
       if(!unit.siren||!unit.mesh.visible||unit.mesh.position.distanceToSquared(observer)>455**2)continue;
-      const playerControlled=unit===controlled&&(unit.emergency==='police'||unit.emergency==='fire');
+      const playerControlled=unit===controlled&&(['police','fire','medical','tow'].includes(unit.emergency));
       if(unit.claimed&&!playerControlled)continue;
       const p=unit.mesh.position;
       let goal=unit.goal;
