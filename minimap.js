@@ -1,4 +1,4 @@
-import {landmarks,districtSites} from './civic.js?v=29';
+import {landmarks,districtSites} from './civic.js?v=49';
 export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSpacing, outerGridRadius, inland, coast, bridgeRoutes, ziplineRoutes, batmobile,jokermobile,depots }) {
   const panel = document.getElementById('minimap');
   const canvas = document.getElementById('mapCanvas');
@@ -448,7 +448,7 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
       const [x,y]=point(unit.mesh.position.x,unit.mesh.position.z);
       if(x<10||x>size-10||y<10||y>size-10)continue;
       ctx.save();ctx.translate(x,y);ctx.rotate(-unit.mesh.rotation.y-rotation);
-      ctx.fillStyle=unit.state==='falling'?'#ff914f':unit.color===0xff459d?'#ff459d':'#9cddff';ctx.strokeStyle='#223747';ctx.lineWidth=2;
+      ctx.fillStyle=unit.state==='falling'?'#ff914f':unit.friendly?(unit.color===0xff459d?'#ff459d':'#242932'):unit.color===0xff459d?'#ff459d':'#9cddff';ctx.strokeStyle=unit.friendly?'#8fffc4':'#223747';ctx.lineWidth=2;
       ctx.beginPath();ctx.moveTo(10,0);ctx.lineTo(-7,-7);ctx.lineTo(-3,0);ctx.lineTo(-7,7);ctx.closePath();
       ctx.fill();ctx.stroke();ctx.restore();
     }

@@ -9,7 +9,8 @@ export const landmarks = [
   {name:'POLICE HQ', x:-116,z:58, accent:0x16467d, title:'GOTHAM CITY POLICE'},
   {name:'FIRE STATION', x:116,z:-116, accent:0x9e2119, title:'ENGINE  14    •    LADDER  7'},
   {name:'MERCY HOSPITAL', x:-232,z:-232, accent:0x10736e, title:'✚   MERCY MEMORIAL'},
-  {name:'CENTRAL LIBRARY', x:290,z:58, accent:0x664631, title:'GOTHAM PUBLIC LIBRARY'}
+  {name:'CENTRAL LIBRARY', x:290,z:58, accent:0x664631, title:'GOTHAM PUBLIC LIBRARY'},
+  {name:'GOTHAM CITY JAIL',x:-348,z:116,accent:0x394451,title:'GOTHAM CITY JAIL  •  DETENTION'}
 ];
 
 export function buildCivic(scene, colliders, bridges, shores,benches) {
@@ -233,8 +234,8 @@ export function buildCivic(scene, colliders, bridges, shores,benches) {
   }
   for (const [i,site] of landmarks.entries()) {
     origin(site.x,site.z);
-    const fire=i===1;
-    const levels=[5,3,7,4][i];
+    const fire=i===1,jail=i===4;
+    const levels=[5,3,7,4,4][i];
     const height=7+levels*3.6;
     const building=new THREE.Mesh(box,fire?brick:limestone);
     building.scale.set(34,height,26);
@@ -264,6 +265,7 @@ export function buildCivic(scene, colliders, bridges, shores,benches) {
       for (let col=-5;col<=5;col++) for (const side of [-1,1]) {
         const z=-5+13.07*side;
         part(iron,col*3,y,z,2.04,2.62,0.15);
+        if(jail)for(const bar of [-.62,0,.62])part(iron,col*3+bar,y,z+side*.19,.10,2.57,.13);
         for (const pane of [-1,1]) part((col+row)%3?0xe7b36c:0x243748,col*3+pane*0.46,y,z+side*0.09,0.83,2.37,0.05,box,0,true);
       }
       for (const side of [-1,1]) for (let j=-3;j<=3;j++) part((row+j)%3?0x293947:0xf2c082,side*17.04,y,-5+3*j,0.1,2.3,1.7);
@@ -282,6 +284,7 @@ export function buildCivic(scene, colliders, bridges, shores,benches) {
     }
     part(site.accent,0,6,8.21,34,1.5,0.49);
     sign(site.title,0,6,8.49,17,1.48,site.accent);
+    if(jail){for(let j=-7;j<=7;j++)if(Math.abs(j)>1)part(iron,j*1.9,1.8,11,.12,2.7,.12);for(const side of [-1,1])part(iron,side*8.55,3.2,11,10,.14,.17);}
     if (i<2) {
       for (const side of [-1,1]) {
         responseVehicle(side*6,fire);

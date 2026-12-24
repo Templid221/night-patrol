@@ -20,7 +20,7 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
     const prototype=normalized(source,0,10);
     // Reuse all mesh geometry. A shared pink texture tint and insignia
     // distinguish the gang's stolen helicopters in Batman's missions.
-    const paint=new Map();
+    const paint=new Map(),blackPaint=new Map();
     const emblem=document.createElement('canvas');emblem.width=256;emblem.height=96;
     const ctx=emblem.getContext('2d');
     ctx.fillStyle='#45142f';ctx.fillRect(0,0,256,96);
@@ -38,7 +38,8 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
     const blueNav=new THREE.MeshBasicMaterial({color:0x5faaff});
     const pinkNav=new THREE.MeshBasicMaterial({color:0xff49af});
     const redNav=new THREE.MeshBasicMaterial({color:0xff454e});
-    for(let i=0;i<patrolCenters.length;i++){
+    for(let i=0;i<patrolCenters.length+2;i++){
+      const friendly=i>=patrolCenters.length;
       const mesh=prototype.clone(),rotor=mesh.getObjectByName('rotor');
       const hub=new THREE.Group();mesh.add(hub);
       mesh.updateMatrixWorld(true);
@@ -52,8 +53,9 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
           const themed=original.clone();
           themed.color.setHex(pink);themed.emissive.setHex(0x3d0620);themed.emissiveIntensity=0.35;
           paint.set(original,themed);
+          const black=original.clone();black.color.setHex(0x242932);black.emissive.setHex(0x0a1824);black.emissiveIntensity=.22;blackPaint.set(original,black);
         }
-        materials.push({mesh:o,original,themed:paint.get(original)});
+        materials.push({mesh:o,original,themed:paint.get(original),black:blackPaint.get(original)});
       });
       const signs=new THREE.Group();
       for(const side of [-1,1]){
@@ -67,21 +69,21 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
       nav[0].position.set(1.35,1.1,0);nav[1].position.set(-1.35,1.1,0);mesh.add(...nav);
       const light=new THREE.Mesh(beaconGeo,warningMat);
       light.position.set(0,3.1,0);mesh.add(light);light.visible=false;
-      const [x,z]=patrolCenters[i],slot=i%2;
+      const [x,z]=patrolCenters[friendly?i-patrolCenters.length:i],slot=i%2;
       mesh.position.set(avenue(x)+116,125+slot*25,avenue(z)+slot*116);scene.add(mesh);
       units.push({mesh,hub,materials,signs,light,beam,nav,policeBeam,jokerBeam,blueNav,pinkNav,x,z,slot,id:i,phase:i*1.7,warning:0,themed:null,
-        engaged:false,shotAt:0,
+        engaged:false,shotAt:0,friendly,
         health:4,state:'patrol',velocity:new THREE.Vector3(),trailTime:0,recoverAt:0});
     }
   }).catch(console.error);
 
-  let elapsed=0,fireAt=0,selectionAt=0,lastThreat=0;
+  let elapsed=0,fireAt=0,selectionAt=0,lastThreat=0,supportAt=0;
   const response=new Set();
   function blocked(p){
     return nearby(p,8).some(b=>!b.bridgeDeck && b.max.y>p.y-1 && b.min.y<p.y+5 &&
       p.x>b.min.x-6 && p.x<b.max.x+6 && p.z>b.min.z-6 && p.z<b.max.z+6);
   }
-  function isTarget(unit){return unit.state==='patrol' && unit.mesh.visible;}
+  function isTarget(unit){return !unit.friendly&&unit.state==='patrol' && unit.mesh.visible;}
   function targetAt(ray,muzzle,range,clear){
     let best=null;
     for(const unit of units){
@@ -185,14 +187,14 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
     const t=(u.phase*55+elapsed*23)%(8*r),side=Math.floor(t/(2*r)),d=t%(2*r)-r;
     target.set(x+[d,r,-d,-r][side],125+u.slot*25,z+[-r,d,r,-d][side]);
   }
-  function update(dt,player,{active=false,joker=true,threat=0,protected:protectedPlayer=false,trackPosition=player}={},clear,shoot,warn){
+  function update(dt,player,{active=false,joker=true,threat=0,protected:protectedPlayer=false,trackPosition=player,support=false,onSupport=null}={},clear,shoot,warn){
     elapsed+=dt;
     const level=active?threat:0;
     if(elapsed>=selectionAt || level!==lastThreat){
       selectionAt=elapsed+2;lastThreat=level;
       response.clear();
       if(level){
-        const available=units.filter(u=>u.state==='patrol');
+        const available=units.filter(u=>!u.friendly&&u.state==='patrol');
         available.sort((a,b)=>a.mesh.position.distanceToSquared(trackPosition)-b.mesh.position.distanceToSquared(trackPosition));
         const count=Math.min(4,level>=4?4:level>=2?3:2);
         for(const unit of available.slice(0,count))response.add(unit);
@@ -200,20 +202,24 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
     }
     let ordinal=0;
     for(const u of units){
-      if(u.themed!==!joker){
-        u.themed=!joker;u.color=joker?policeColor:pink;
-        for(const part of u.materials)part.mesh.material=joker?part.original:part.themed;
-        u.signs.visible=!joker;u.beam.material=joker?u.policeBeam:u.jokerBeam;u.nav[0].material=joker?u.blueNav:u.pinkNav;
+      const themed=u.friendly?joker:!joker;
+      if(u.themed!==themed){
+        u.themed=themed;u.color=u.friendly&&!joker?0x242932:themed?pink:policeColor;
+        for(const part of u.materials)part.mesh.material=themed?part.themed:u.friendly?part.black:part.original;
+        u.signs.visible=themed;u.beam.material=themed?u.jokerBeam:u.policeBeam;u.nav[0].material=themed?u.pinkNav:u.blueNav;
       }
       const {mesh,hub}=u,p=mesh.position;
       if(u.state!=='patrol'){u.engaged=false;u.beam.visible=false;updateCrash(u,dt);continue;}
-      const engaging=level>0 && response.has(u);
-      const slot=engaging?ordinal++:0;
+      const aiding=u.friendly&&active&&(level>0||support)&&(u.id===patrolCenters.length||level>=3);
+      const engaging=!u.friendly&&level>0&&response.has(u);
+      const slot=aiding?u.id-patrolCenters.length:engaging?ordinal++:0;
+      if(aiding&&!u.engaged&&p.distanceToSquared(player)>215**2)safeArrival(u,player,slot+2);
+
       if(engaging && !u.engaged){
         if(p.distanceToSquared(trackPosition)>215**2)safeArrival(u,trackPosition,slot);
         u.shotAt=elapsed+2.5;u.warning=0;
       }
-      u.engaged=engaging;
+      u.engaged=engaging||aiding;
       u.beam.visible=engaging;
       if(engaging){
         const length=THREE.MathUtils.clamp(p.y-trackPosition.y,18,115);
@@ -227,15 +233,27 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
         const alongX=Math.abs(z-trackPosition.z)<Math.abs(x-trackPosition.x);
         target.set(alongX?trackPosition.x+offset:x,
           Math.min(460,Math.max(55,trackPosition.y+50+slot*8)),alongX?z:trackPosition.z+offset);
-      }else patrolTarget(u);
+      }else if(aiding){const x=avenue(player.x),z=avenue(player.z);target.set(x+(slot?58:-58),Math.min(455,Math.max(70,player.y+65+slot*12)),z+(slot?-58:58));}
+      else patrolTarget(u);
       mesh.rotation.y=Math.atan2(target.x-p.x,target.z-p.z);
-      next.copy(target).sub(p).clampLength(0,dt*(engaging?50:25)).add(p);
+      next.copy(target).sub(p).clampLength(0,dt*(engaging||aiding?50:25)).add(p);
       u.velocity.set(0,0,0);
       if(!blocked(next)){
         if(dt>0)u.velocity.subVectors(next,p).divideScalar(dt);
         p.copy(next);
       }else if(p.y<463){next.copy(p);next.y+=dt*33;if(!blocked(next))p.copy(next);}
       if(u.health<=2 && (u.trailTime+=dt)>.18){u.trailTime=0;effects.trail(p);}
+      if(u.friendly){
+        u.light.visible=false;
+        if(aiding&&elapsed>=supportAt&&p.distanceToSquared(player)<145**2){
+          const threatUnit=units.find(e=>!e.friendly&&e.engaged&&e.state==='patrol'&&e.mesh.position.distanceToSquared(p)<155**2&&clear(p,e.mesh.position));
+          if(threatUnit){
+            threatUnit.warning=0;threatUnit.shotAt=Math.max(threatUnit.shotAt,elapsed+6);
+            const result=damage(threatUnit,1,threatUnit.mesh.position);fireAt=Math.max(fireAt,elapsed+3);onSupport?.(p,threatUnit.mesh.position,true,result?.down);supportAt=elapsed+5;
+          }else supportAt=elapsed+(onSupport?.(p,null,false)?5:.65);
+        }
+        continue;
+      }
       aim.copy(player);aim.y+=1.15;
       const inRange=engaging && !protectedPlayer && p.distanceToSquared(aim)<=ATTACK_RANGE**2 &&
         elapsed>=fireAt && elapsed>=u.shotAt && clear(p,aim);
@@ -253,7 +271,7 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
     effects.update(dt);
   }
   return {units,update,damage,isTarget,targetAt,nearbyTarget,reset(){
-    fireAt=elapsed+5;selectionAt=0;lastThreat=0;response.clear();effects.reset();
+    fireAt=elapsed+5;supportAt=elapsed+2;selectionAt=0;lastThreat=0;response.clear();effects.reset();
     for(const u of units)restore(u);
   }};
 }

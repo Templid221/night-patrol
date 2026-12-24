@@ -31,7 +31,7 @@ export function createAccidentScene(scene){
     return {root,arms,legs};
   }
   const officer=person(0x193752),medics=[person(0x1e6062,true),person(0x1e6062,true)];
-  const patient=person(0x6d4340);
+  const defaultPatient=person(0x6d4340);
   const stretcher=new THREE.Group();scene.add(stretcher);
   part(stretcher,0xb4bac0,0,.46,0,.75,.10,2.05);
   part(stretcher,0xd7ca9e,0,.54,0,.65,.12,1.84);
@@ -55,21 +55,23 @@ export function createAccidentScene(scene){
     return new THREE.Vector3(p.x+Math.sin(yaw)*side*(unit.halfD+.8)-Math.cos(yaw)*behind,
       p.y,p.z+Math.cos(yaw)*side*(unit.halfD+.8)+Math.sin(yaw)*behind);
   }
-  function patientAt(p,yaw,loaded){
+  function patientAt(p,yaw,loaded,call){
+    const patient=call.patient||defaultPatient;
     patient.root.visible=true;patient.root.position.copy(p);
     patient.root.position.y+=loaded ? .62 : .24;
     patient.root.position.x-=Math.sin(yaw)*.9;patient.root.position.z-=Math.cos(yaw)*.9;
     patient.root.rotation.set(Math.PI/2,yaw,0,'YXZ');
+    if(call.kind==='hostage'&&!loaded){patient.root.position.copy(p);patient.root.rotation.set(0,yaw,0);patient.root.scale.set(1,.8,1);}else patient.root.scale.setScalar(1);
     patient.arms.forEach(a=>a.rotation.x=0);patient.legs.forEach(a=>a.rotation.x=0);
   }
-  function hide(){officer.root.visible=patient.root.visible=stretcher.visible=false;medics.forEach(m=>m.root.visible=false);}
+  function hide(){officer.root.visible=defaultPatient.root.visible=stretcher.visible=false;medics.forEach(m=>m.root.visible=false);}
   function begin(call){
     const vehicle=call.other;
-    casualty.copy(vehicle?atVehicle(vehicle,1,.3):call.pos);casualty.y=vehicle?.mesh.position.y??Math.max(0,call.pos.y-.45);
+    casualty.copy(call.rescuePoint|| (vehicle?atVehicle(vehicle,1,.3):call.pos));if(!call.rescuePoint)casualty.y=vehicle?.mesh.position.y??Math.max(0,call.pos.y-.45);
     call.casualty=casualty.clone();
   }
   function update(call,ambulance,hospital,dt){
-    hide();if(!call)return;
+    hide();if(!call)return;if(call.patient)call.patient.root.visible=false;
     const t=call.onScene||0,loc=call.casualty;
     if(call.cop && call.cop.mesh.visible && call.cop.mesh.position.distanceTo(call.pos)<20 && call.phase!=='unload' && call.phase!=='transport'){
       call.investigate=(call.investigate||0)+dt;
@@ -88,11 +90,11 @@ export function createAccidentScene(scene){
       center.copy(rear).lerp(hospital,progress);
       stretcher.visible=true;stretcher.position.copy(center);
       stretcher.rotation.y=Math.atan2(hospital.x-rear.x,hospital.z-rear.z);
-      patientAt(center,stretcher.rotation.y,true);
+      patientAt(center,stretcher.rotation.y,true,call);
       medics.forEach((m,i)=>{door.copy(center);door.z+=(i?1:-1)*1.05;pose(m,door,stretcher.rotation.y,call.unloadTime,1,false,true);});
       return;
     }
-    patientAt(loc,0,false);
+    patientAt(loc,0,false,call);
     if(call.phase!=='treat')return;
     const progress=t<4?Math.min(1,t/4):t<10?1:Math.max(0,1-(t-10)/5);
     center.copy(rear).lerp(loc,progress);
@@ -103,7 +105,7 @@ export function createAccidentScene(scene){
       pose(m,door,heading,t,t<4||carrying?1:0,t>=4&&t<10,carrying);
     });
     stretcher.visible=true;stretcher.position.copy(center);stretcher.rotation.y=heading;
-    if(carrying)patientAt(center,heading,true);
+    if(carrying)patientAt(center,heading,true,call);
   }
   return {begin,update,hide};
 }

@@ -3,9 +3,9 @@ import {createHackTerminal} from './hackTerminal.js?v=47';
 import {batTypes,jokerTypes,createMissionPlan,currentTask,taskProgress,nextTask,inTimingWindow} from './missionObjectives.js?v=46';
 import {playCrimeSound} from './gameAudio.js';
 import {recordDamage} from './vehicleDamage.js';
-import {interceptors} from './interceptors.js?v=45';
+import {interceptors} from './interceptors.js?v=49';
 import {createRecovery} from './recovery.js';
-import {createDispatch} from './dispatch.js?v=48';
+import {createDispatch} from './dispatch.js?v=49';
 
 export function createCrimeSystem(world) {
   const {scene,nearby,camera,driving,ranRed,stations,blockSpacing:step,civilians,hitCivilian,airPatrol}=world;
@@ -376,7 +376,8 @@ export function createCrimeSystem(world) {
     if(a.cuffed)return;
     a.cuffed=true;a.cuffProgress=1;a.cuffs.visible=true;a.attackAt=0;
     scores.arrests++;save();playCrimeSound('cuff',Math.max(0,1-a.root.position.distanceTo(player)/60));
-    say('Suspect handcuffed');
+    if(dispatch.custody.report(a,officers[0]))a.root.visible=false;
+    say('Suspect handcuffed · GCPD transport dispatched');
   }
   function updateArrests(dt){
     const candidate=world.canInteract()&&world.interacting()?nearbySuspect():null;
@@ -444,7 +445,7 @@ export function createCrimeSystem(world) {
       if(plan.rescued && hostage.root.visible){
         const p=hostage.root.position,d=Math.hypot(p.x-player.x,p.z-player.z);
         if(d<18 && Math.abs(player.y-p.y)<3 && d>2.3)walk(hostage,player,dt,4.5);
-        if(p.distanceTo(task.point)<5.5 && player.distanceTo(task.point)<8)advanceTask();
+        if(p.distanceTo(task.point)<5.5 && player.distanceTo(task.point)<8){dispatch.reportRescue(p,hostage);hostage.root.visible=false;say('Hostage safe · ambulance dispatched');advanceTask();}
       }
       return;
     }
@@ -1143,7 +1144,7 @@ export function createCrimeSystem(world) {
     if(notice>0 && !hiddenNow) advice=message;
     if(joker && pending+pendingChaos>0) advice+=' · Pending '+pending+' / '+pendingChaos;
     const level=joker?wanted:batHeat;
-    label(threatLabel,(joker?'WANTED LEVEL':'JOKER HEAT')+'  '+'★'.repeat(level)+'☆'.repeat(5-level)+(level?' · '+helis.units.filter(u=>u.engaged).length+' AIR':''));
+    label(threatLabel,(joker?'WANTED LEVEL':'JOKER HEAT')+'  '+'★'.repeat(level)+'☆'.repeat(5-level)+(level?' · '+helis.units.filter(u=>u.engaged&&!u.friendly).length+' HOSTILE AIR':'')+(helis.units.some(u=>u.friendly&&u.engaged)?' · '+helis.units.filter(u=>u.friendly&&u.engaged).length+' SUPPORT':''));
     threatLabel.classList.toggle('joker-heat',!joker);
     label(alert,advice);
     marker.hidden=!location;
@@ -1205,7 +1206,14 @@ export function createCrimeSystem(world) {
     }
     if(failed)return;
     batPursuit(dt);
-    helis.update(dt,player,{active:true,joker,threat:joker?wanted:batHeat,
+    helis.update(dt,player,{active:true,joker,threat:joker?wanted:batHeat,support:Boolean(mission&&player.distanceToSquared(mission.pos)<120**2),
+      onSupport(start,end,air,down){
+        if(air){trace(tracers[officers.length+1],start,end);playCrimeSound('gun',.35);if(down)playCrimeSound('fall',.7);say('Friendly air support · hostile helicopter suppressed');return true;}
+        const target=actors.find(a=>a.root.visible&&!a.down&&a.police===joker&&a.root.position.distanceToSquared(player)<45**2&&clear(start,a.root.position));
+        if(target){target.stagger=Math.max(target.stagger,2.8);target.attackAt=0;trace(tracers[officers.length+1],start,target.root.position);playCrimeSound('gun',.35);}
+        if(joker&&wanted){const cop=dispatch.cops.find(c=>c.mesh.visible&&c.siren&&c.mesh.position.distanceToSquared(player)<50**2);if(cop){cop.disabled=Math.max(cop.disabled||0,7);arrestGrace=Math.max(arrestGrace,3.5);say('Joker air support · pursuit interrupted');return true;}}
+        if(target){say('Friendly air support · enemies suppressed');return true;}return false;
+      },
       protected:blind>0 || arrestGrace>0 || world.protectedTraversal() || hitGrace>0,
       trackPosition:joker&&wanted?lastSeen:batHeat&&!joker?batLastSeen:player},clear,(start,end,source)=>{
       trace(tracers[officers.length],start,end);playCrimeSound('gun',.7);
@@ -1268,14 +1276,14 @@ export function createCrimeSystem(world) {
     get wounds(){return wounds;},
     get healthKits(){return recovery.kits;},
     get hospitalEntrance(){return recovery.entrance;},
-    get actorPositions(){return [...actors,hostage].filter(a=>a.root.visible&&(!a.down||(!joker&&!a.police))).map(a=>a.root.position);},
+    get actorPositions(){return [...actors,hostage].filter(a=>a.root.visible&&(!a.down||(!joker&&!a.police))).map(a=>a.root.position).concat(dispatch.custody.positions);},
     get objectiveSolid(){
       if(!mission?.prop || !target.visible)return null;
       const p=target.position,b=new THREE.Box3(new THREE.Vector3(p.x-0.65,p.y,p.z-0.55),new THREE.Vector3(p.x+0.65,p.y+1.2,p.z+0.55));
       b.noGrapple=true;return b;
     },
     get airUnits(){return airPatrol.units.concat(helis.units);},
-    get responders(){return [...dispatch.cops,dispatch.ambulance,...dispatch.rescue.units];},
+    get responders(){return [...dispatch.cops,dispatch.ambulance,...dispatch.custody.units,...dispatch.rescue.units];},
     get searchCenter(){return joker?lastSeen:batLastSeen;},
     get hidden(){return joker?hiddenNow:batHidden;},
     get heat(){return joker?wanted:batHeat;},

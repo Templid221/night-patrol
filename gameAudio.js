@@ -352,7 +352,7 @@ export function createSirenAudio(){
         levels[type]=Math.max(levels[type],Math.max(0,1-distance/155)**2);
       }
       if(driven?.siren){const type=driven.emergency==='police'?'police':'fire';levels[type]=1;}
-      for(const unit of aircraft)if(unit.engaged&&unit.state==='patrol')levels.air=Math.max(levels.air,Math.max(0,1-unit.mesh.position.distanceTo(player)/170)**2);
+      for(const unit of aircraft)if(unit.engaged&&!unit.friendly&&unit.state==='patrol')levels.air=Math.max(levels.air,Math.max(0,1-unit.mesh.position.distanceTo(player)/170)**2);
     }
     for(const type of Object.keys(voices))voices[type].setTargetAtTime(levels[type]*(type==='air' ? .09 : .19),context.currentTime,.18);
   }
