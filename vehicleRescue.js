@@ -1,7 +1,7 @@
 import {roadServiceModel,spin} from './fleetModels.js?v=41';
 import {clearDamage,recordDamage} from './vehicleDamage.js';
 
-export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canTow}){
+export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canTow,towRoad}){
   const {scene,fleet}=world;
   const tender=reserveUnit(engine);tender.serviceOnly=true;tender.district=true;tender.home=engine.home.clone();
   tender.mesh.visible=false;fleet.push(tender);
@@ -163,9 +163,11 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
   }
   function beginHook(){
     const car=job.car,p=car.mesh.position;
-    mesh.rotation.y=Math.atan2(p.z-mesh.position.z,mesh.position.x-p.x);
+    const yaw=towRoad.hitchYaw(tow,car);
+    if(yaw===null)return false;
+    mesh.rotation.y=yaw;
     tow.siren=false;tow.recoveryPass=null;tow.serviceBusy=true;
-    job.phase='hook';job.work=0;job.origin.copy(p);car.towedBy=tow;tow.towing=car;
+    job.phase='hook';job.work=0;job.origin.copy(p);car.towedBy=tow;tow.towing=car;return true;
   }
   function deliver(){
     const car=job.car,p=car.mesh.position,drop=new THREE.Vector3();
@@ -186,12 +188,12 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
     const label=phase==='deliver'?'GOTHAM AUTO':phase==='hook'?'ATTACHING VEHICLE':phase==='fire'?'WAIT FOR FIRE CREW':'DAMAGED VEHICLE';
     const near=mesh.position.distanceTo(point)<(phase==='tow'?13:14);
     const text=phase==='hook'?'ATTACHING VEHICLE · '+Math.ceil(Math.max(0,3-job.work))+'s':
-      phase==='tow'&&near?'STOP · X ATTACH CAR':phase==='deliver'&&near?'STOP · X DELIVER CAR':label;
+      phase==='tow'&&near?(towRoad.hitchYaw(tow,job.car)===null?'ALIGN ON ROAD':'STOP · X ATTACH CAR'):phase==='deliver'&&near?'STOP · X DELIVER CAR':label;
     return {point,label,text};
   }
   function serviceInteract(driven,speed){
     if(driven!==tow||!job||Math.abs(speed)>1)return false;
-    if(job.phase==='tow'&&mesh.position.distanceTo(job.car.mesh.position)<13&&canTow(job.car)&&!job.car.onFire){beginHook();return true;}
+    if(job.phase==='tow'&&mesh.position.distanceTo(job.car.mesh.position)<13&&canTow(job.car)&&!job.car.onFire)return beginHook();
     if(job.phase==='deliver'&&mesh.position.distanceTo(job.destination)<14){deliver();return true;}
     return false;
   }
@@ -223,15 +225,22 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
       if((car===driven&&!car.playerRecovery) || !canTow(car)){deactivate(tow);job.phase='wait';job.age=0;return;}
       car.towWaiting=false;
       const before=mesh.position.clone();
-      if(mesh.position.distanceTo(p)>13){if(!manual){tow.siren=true;drive(tow,p,dt,19);}}
+      const inRange=mesh.position.distanceTo(p)<13;
+      const canHook=inRange&&towRoad.hitchYaw(tow,car)!==null;
+      if(!canHook){
+        if(!manual){
+          tow.siren=true;
+          if(!job.approach||job.origin.distanceToSquared(p)>4){
+            job.origin.copy(p);job.approach=towRoad.pickupPoint(tow,car);
+          }
+          if(job.approach)drive(tow,job.approach,dt,19);
+        }
+      }
       else if(car===driven){car.towWaiting=true;tow.siren=false;}
       else if(car.isAircraftWreck && !car.wreckAccessible){
         job.work+=dt;
         if(job.work>=7)finish(true);
-      }else{
-        mesh.rotation.y=Math.atan2(p.z-mesh.position.z,mesh.position.x-p.x);
-        tow.siren=false;tow.recoveryPass=null;job.phase='hook';job.work=0;job.origin.copy(p);car.towedBy=tow;tow.towing=car;
-      }
+      }else if(!manual)beginHook();
       if(tow.modelRoot)spin(tow.modelRoot,before.distanceTo(mesh.position));
     }else if(job.phase==='hook'){
       job.work+=dt;const alpha=Math.min(1,job.work/3);
@@ -251,6 +260,8 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
         else{deliver();return;}
       }
       const next=towPosition(car);
+      const height=towRoad.surface(next.x,next.z);
+      if(height!==null)next.y=height+.12;
       car.travel=(car.travel||0)+p.distanceTo(next);
       p.copy(next);car.mesh.rotation.y=mesh.rotation.y;
       car.mesh.rotation.z=.08;

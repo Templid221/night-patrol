@@ -1,5 +1,6 @@
 import {createCustodyTransport} from './custodyTransport.js?v=49';
-import {createVehicleRescue} from './vehicleRescue.js?v=64';
+import {createTowRoad} from './towRoad.js';
+import {createVehicleRescue} from './vehicleRescue.js?v=65';
 import {createAccidentScene} from './accidentScene.js?v=49';
 import {ambulanceModel,spin} from './fleetModels.js?v=41';
 import {unlockAudio} from './gameAudio.js';
@@ -134,7 +135,8 @@ export function createDispatch(world) {
   ambulance.mesh.position.copy(ambulance.home);
   let nextMedicalCall=0;
   const custody=createCustodyTransport(world,{reserveUnit,patrol,nearest,drive,roadY,jail:world.stations.find(s=>s.name==='GOTHAM CITY JAIL')});
-  const rescue=createVehicleRescue(world,{drive,nearest,reserveUnit,engine,
+  const towRoad=createTowRoad(world);
+  const rescue=createVehicleRescue(world,{drive,nearest,reserveUnit,engine,towRoad,
     canTow:car=>!calls.some(call=>call.other===car)&&(!accident||accident.other!==car||accident.phase==='transport'||accident.phase==='unload')});
   function reportAccident(pos,other,source){
     for(const car of [other,source]){
@@ -266,6 +268,7 @@ export function createDispatch(world) {
     setRoadPosition(unit,bypassPoint,bypassPoint.x,bypassPoint.z);
     if(!blockerAt(unit,bypassPoint,axis==='x'))p.copy(bypassPoint);
   }
+  const desiredYawForPass=(axis,direction)=>axis==='x'?(direction>0?0:Math.PI):direction>0?-Math.PI/2:Math.PI/2;
   function passResponder(unit,dt,speed){
     const pass=unit.recoveryPass,p=unit.mesh.position,q=pass.blocker.mesh.position;
     const {axis,cross,direction,lane,offset}=pass;
@@ -278,10 +281,13 @@ export function createDispatch(world) {
     const forward=approach>0&&approach<clearDistance&&Math.abs(sideStep)>.001?0:Math.min(speed,10)*dt*direction;
     bypassPoint.copy(p);bypassPoint[axis]+=forward;bypassPoint[cross]+=sideStep;
     setRoadPosition(unit,bypassPoint,bypassPoint.x,bypassPoint.z);
+    if(unit.emergency==='tow'&&!towRoad.fits(unit,bypassPoint.x,bypassPoint.z,desiredYawForPass(axis,direction)))return false;
     if(blockerAt(unit,bypassPoint,axis==='x'))return false;
-    const desiredYaw=axis==='x'?(direction>0?0:Math.PI):direction>0?-Math.PI/2:Math.PI/2;
+    const desiredYaw=desiredYawForPass(axis,direction);
     const angle=Math.atan2(p.z-bypassPoint.z,bypassPoint.x-p.x)-desiredYaw;
-    unit.mesh.rotation.y=desiredYaw+THREE.MathUtils.clamp(Math.atan2(Math.sin(angle),Math.cos(angle)),-.52,.52);
+    const turn=THREE.MathUtils.clamp(Math.atan2(Math.sin(angle),Math.cos(angle)),-.52,.52);
+    const yaw=desiredYaw+turn;
+    unit.mesh.rotation.y=unit.emergency==='tow'&&!towRoad.fits(unit,bypassPoint.x,bypassPoint.z,yaw)?desiredYaw:yaw;
     p.copy(bypassPoint);unit.trafficWait=0;return true;
   }
   function drive(unit,target,dt,speed) {
@@ -328,6 +334,21 @@ export function createDispatch(world) {
       point[cross]+=THREE.MathUtils.clamp(lane-p[cross],-speed*dt*.45,speed*dt*.45);
       setRoadPosition(unit,point,point.x,point.z);
     }else setRoadPosition(unit,point,p.x+dx*fraction,p.z+dz*fraction);
+    let yaw=Math.atan2(p.z-point.z,point.x-p.x);
+    if(unit.emergency==='tow'){
+      const aligned=desiredYawForPass(axis,direction);
+      if(!towRoad.fits(unit,point.x,point.z,yaw)){
+        // Near a curb or bridge rail, ease back toward the avenue centre.
+        yaw=aligned;
+        if(!towRoad.fits(unit,point.x,point.z,yaw)){
+          point.copy(p);
+          point[axis]+=Math.min(longitudinal,speed*dt)*direction;
+          point[cross]+=THREE.MathUtils.clamp(unit.goal[cross]-p[cross],-speed*dt*.5,speed*dt*.5);
+          setRoadPosition(unit,point,point.x,point.z);
+          if(!towRoad.fits(unit,point.x,point.z,yaw))return;
+        }
+      }
+    }
     const other=blockerAt(unit,point,alongX);
     if(other){
       if(other===streetBlocked)return;
@@ -344,7 +365,7 @@ export function createDispatch(world) {
           for(const distance of [-5,0,5]){
             bypassPoint.copy(q);bypassPoint[axis]+=distance;bypassPoint[cross]=lane+offset;
             setRoadPosition(unit,bypassPoint,bypassPoint.x,bypassPoint.z);
-            if(blockerAt(unit,bypassPoint,alongX)){clear=false;break;}
+            if((unit.emergency==='tow'&&!towRoad.fits(unit,bypassPoint.x,bypassPoint.z,desiredYawForPass(axis,direction)))||blockerAt(unit,bypassPoint,alongX)){clear=false;break;}
           }
           if(!clear)continue;
           unit.recoveryPass={blocker:other,axis,cross,direction,lane,offset};
@@ -373,7 +394,7 @@ export function createDispatch(world) {
       return;
     }
     unit.trafficWait=0;
-    unit.mesh.rotation.set(0,Math.atan2(p.z-point.z,point.x-p.x),Math.atan2(point.y-p.y,Math.min(distance,speed*dt)),'YXZ');
+    unit.mesh.rotation.set(0,yaw,Math.atan2(point.y-p.y,Math.min(distance,speed*dt)),'YXZ');
     p.copy(point);
   }
 

@@ -1,5 +1,6 @@
 import {recordDamage,clearDamage} from './vehicleDamage.js';
 import {vehicleProfile,drivePerformance} from './vehicleProfiles.js?v=64';
+import {createTowRoad} from './towRoad.js';
 import {spin} from './fleetModels.js?v=41';
 // Cars face local +X, like the existing traffic models. The same road profile
 // used by AI traffic supports the player across the suspension bridge ramps.
@@ -8,6 +9,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
   let speed=0,role,repair=0,impact=0,crashRecovery=0,crashAge=1,crashStrength=0,crashDirection=1,crashRoll=1,pitch=0,roll=0,skidClock=0;
   let steering=0;
   const victims=new Map();
+  const towRoad=createTowRoad({bridgeRoutes,blockSpacing,islandHalf,mainlandEdge,mainlandOuter});
 
   function crash(){
     const velocity=Math.abs(speed),direction=Math.sign(speed)||1;
@@ -65,6 +67,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
   }
 
   function surface(x, z, roadOnly = true) {
+    if(roadOnly&&current?.emergency==='tow')return towRoad.surface(x,z);
     const bridge = bridgeAt(x,z,roadOnly);
     if(bridge!==undefined)return bridge;
     const radius = Math.max(Math.abs(x), Math.abs(z));
