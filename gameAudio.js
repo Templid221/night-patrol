@@ -18,7 +18,7 @@ export function audioOutput(){
 export function unlockAudio(){
   const audio=audioOutput();
   if(audio?.context.state==='suspended')audio.context.resume().then(updateMusic).catch(()=>{});
-  if(audio){loadHackSounds();loadCrimeSounds();}
+  if(audio){loadHackSounds();loadCrimeSounds();loadFlightSounds();}
   if(audio && !musicLoad){
     musicLoad=fetch('assets/audio/night-patrol-menu.wav').then(r=>{
       if(!r.ok)throw Error('Menu audio unavailable');
@@ -355,6 +355,41 @@ export function createSirenAudio(){
       for(const unit of aircraft)if(unit.engaged&&!unit.friendly&&unit.state==='patrol')levels.air=Math.max(levels.air,Math.max(0,1-unit.mesh.position.distanceTo(player)/170)**2);
     }
     for(const type of Object.keys(voices))voices[type].setTargetAtTime(levels[type]*(type==='air' ? .09 : .19),context.currentTime,.18);
+  }
+  return {update};
+}
+
+// Recorded rotor and aircraft/action cues share the game's world audio bus.
+let flightBuffer,flightLoad;
+const flightCues={"takeoff":[7.13,2.38],"touchdown":[9.54,3.1],"gun":[12.67,0.91],"flip":[13.61,1.24],"landJump":[14.88,1.02],"warning":[15.93,1.05]};
+const rotorLoop=[0,7.1];
+function loadFlightSounds(){
+  if(!context||flightLoad)return;
+  flightLoad=fetch('assets/audio/helicopter-flight.wav').then(response=>{
+    if(!response.ok)throw Error('Flight audio unavailable');return response.arrayBuffer();
+  }).then(bytes=>context.decodeAudioData(bytes)).then(buffer=>{flightBuffer=buffer;}).catch(console.warn);
+}
+export function playFlightSound(event,strength=1){
+  if(!context||context.state!=='running'||suspended)return;
+  if(!flightBuffer){loadFlightSounds();return;}
+  const cue=flightCues[event];if(!cue)return;
+  const source=context.createBufferSource(),gain=context.createGain();source.buffer=flightBuffer;
+  gain.gain.value=Math.min(1,strength)*(event==='gun' ? .3 : event==='flip' ? .23 : .27);
+  source.connect(gain).connect(worldGain);source.onended=()=>{source.disconnect();gain.disconnect();};
+  source.start(context.currentTime,cue[0],cue[1]);
+}
+export function createHelicopterAudio(){
+  let source,gain,elapsed=0;
+  function update(dt,player,aircraft,pilot,active){
+    if(!context||context.state!=='running'||!flightBuffer)return;
+    if(!source){source=context.createBufferSource();gain=context.createGain();source.buffer=flightBuffer;source.loop=true;source.loopStart=rotorLoop[0];source.loopEnd=rotorLoop[1];gain.gain.value=0;source.connect(gain).connect(worldGain);source.start(context.currentTime,rotorLoop[0]);}
+    elapsed+=dt;if(active&&elapsed<.09)return;elapsed=0;
+    let nearest=null,dist=200;
+    if(active)for(const unit of aircraft){if(!unit.mesh.visible||unit.state==='wreck')continue;const d=unit===pilot?0:unit.mesh.position.distanceTo(player);if(d<dist){dist=d;nearest=unit;}}
+    const strength=nearest?Math.max(0,1-dist/200)**2:0;
+    const rpm=nearest?.rotorSpeed??(nearest?.state==='falling'?9:34);
+    source.playbackRate.setTargetAtTime(.64+.36*Math.min(1,rpm/34),context.currentTime,.18);
+    gain.gain.setTargetAtTime(strength*(nearest===pilot ? .16 : .24),context.currentTime,.2);
   }
   return {update};
 }

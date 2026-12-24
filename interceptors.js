@@ -9,7 +9,7 @@ const ATTACK_RANGE=115;
 const WARNING_TIME=2;
 const avenue=value=>Math.round((value-29)/58)*58+29;
 
-export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
+export function interceptors(scene,nearby,waterLevel=-1.8,onCrash,groundAt=()=>null){
   const units=[],target=new THREE.Vector3(),next=new THREE.Vector3(),aim=new THREE.Vector3();
   const effects=createImpactEffects(scene);
   const airSphere=new THREE.Sphere(new THREE.Vector3(),4.3);
@@ -100,8 +100,8 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
     return units.find(u=>isTarget(u) && u.mesh.position.distanceToSquared(position)<(radius+2.8)**2 &&
       clear(position,u.mesh.position.clone().add(new THREE.Vector3(0,1.5,0))));
   }
-  function damage(unit,amount,position){
-    if(!isTarget(unit))return null;
+  function damage(unit,amount,position,allowPilot=false){
+    if(!isTarget(unit)&&!(allowPilot&&unit.friendly&&unit.playerControl&&unit.state==='patrol'))return null;
     effects.hit(position);
     unit.health=Math.max(0,unit.health-amount);
     if(unit.health===0){
@@ -112,7 +112,7 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
     return {health:unit.health,down:unit.state==='falling'};
   }
   function restore(u){
-    u.state='patrol';u.health=4;u.warning=0;u.trailTime=0;u.velocity.set(0,0,0);
+    u.state='patrol';u.health=4;u.maxHealth=4;u.playerControl=false;u.warning=0;u.trailTime=0;u.velocity.set(0,0,0);
     u.mesh.position.set(avenue(u.x)+116,125+u.slot*25,avenue(u.z)+u.slot*116);u.mesh.rotation.set(0,0,0);u.mesh.visible=true;u.engaged=false;u.recoveryActive=false;u.shotAt=elapsed+2;
     u.light.visible=false;u.beam.visible=false;
   }
@@ -143,7 +143,7 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
       else if((u.trailTime+=dt)>.12){u.trailTime=0;effects.trail(p);}
       return;
     }
-    u.velocity.y-=18*dt;
+    u.rotorSpeed=8;u.velocity.y-=18*dt;
     const steps=Math.max(1,Math.ceil(u.velocity.length()*dt/1.5)),step=dt/steps;
     u.mesh.rotation.y+=dt*1.8;u.mesh.rotation.z=Math.sin(elapsed*3+u.phase)*.7;
     u.mesh.rotation.x=.5+Math.sin(elapsed*2)*.23;u.hub.rotation.y+=dt*8;
@@ -160,6 +160,7 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
         if(b.max.y<=p.y+.3 && next.y<=b.max.y)surface=Math.max(surface,b.max.y);
         else if(next.y<b.max.y && next.y+2>b.min.y)wall=true;
       }
+      const ground=groundAt(next.x,next.z);if(ground!==null&&next.y<=ground&&ground<=p.y+.3)surface=Math.max(surface,ground);
       if(Number.isFinite(surface)){crash(u,next,surface,false);return;}
       if(next.y<=waterLevel){crash(u,next,waterLevel,true);return;}
       if(wall){crash(u,next,-Infinity,false);return;}
@@ -209,7 +210,7 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
         u.signs.visible=themed;u.beam.material=themed?u.jokerBeam:u.policeBeam;u.nav[0].material=themed?u.pinkNav:u.blueNav;
       }
       const {mesh,hub}=u,p=mesh.position;
-      if(u.playerControl){u.engaged=false;u.beam.visible=false;continue;}
+      if(u.playerControl&&u.state==='patrol'){u.engaged=false;u.beam.visible=false;if(u.health<=3&&(u.trailTime+=dt)>.12){u.trailTime=0;effects.trail(p);}continue;}
       if(u.state!=='patrol'){u.engaged=false;u.beam.visible=false;updateCrash(u,dt);continue;}
       const aiding=u.friendly&&active&&(level>0||support)&&(u.id===patrolCenters.length||level>=3);
       const engaging=!u.friendly&&level>0&&response.has(u);
@@ -227,7 +228,7 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
         u.beam.position.y=-length/2;u.beam.scale.set(1,length/80,1);
       }
       u.nav[0].visible=Math.floor(elapsed*4+u.id)%2===0;u.nav[1].visible=!u.nav[0].visible;
-      mesh.visible=true;hub.rotation.y=(hub.rotation.y+dt*33)%(2*Math.PI);
+      mesh.visible=true;u.rotorSpeed=33;hub.rotation.y=(hub.rotation.y+dt*33)%(2*Math.PI);
       if(engaging){
         const x=avenue(trackPosition.x),z=avenue(trackPosition.z);
         const side=slot%2?1:-1,offset=(30+Math.floor(slot/2)*25)*side;

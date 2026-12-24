@@ -1,10 +1,17 @@
+import {playFlightSound} from './gameAudio.js';
 // Reuse one of the active faction's support aircraft for pickup and flight.
-export function createPlayerHelicopter(scene,{nearby,pads,fleet,cars,aircraft,waterLevel,islandHalf,mainlandEdge,mainlandOuter,step}){
+export function createPlayerHelicopter(scene,{nearby,pads,fleet,cars,aircraft,waterLevel,islandHalf,mainlandEdge,mainlandOuter,step,onImpact}){
   const marker=new THREE.Group();scene.add(marker);marker.visible=false;
   const ring=new THREE.Mesh(new THREE.TorusGeometry(5.7,.10,6,48),new THREE.MeshBasicMaterial({color:0x8cffbc}));ring.rotation.x=-Math.PI/2;marker.add(ring);
   for(let i=0;i<4;i++){const lamp=new THREE.Mesh(new THREE.BoxGeometry(.26,.14,.26),ring.material);lamp.position.set(Math.sin(i*Math.PI/2)*5.5,.15,Math.cos(i*Math.PI/2)*5.5);marker.add(lamp);}
   const target=new THREE.Vector3(),trial=new THREE.Vector3(),velocity=new THREE.Vector3(),delta=new THREE.Vector3();
   let unit=null,phase='idle',landing=null,yaw=0,age=0,proxy=null,groundWait=0;
+  let rotor=12,takeoff=0,airborne=false,fireCooldown=0,flash=0,bailed=false;
+  const muzzle=new THREE.Mesh(new THREE.SphereGeometry(.32,8,6),new THREE.MeshBasicMaterial({color:0xffcf68}));muzzle.visible=false;scene.add(muzzle);
+  const dustGeo=new THREE.BufferGeometry(),dustPositions=new Float32Array(72*3);dustGeo.setAttribute('position',new THREE.BufferAttribute(dustPositions,3).setUsage(THREE.DynamicDrawUsage));
+  const dustMat=new THREE.PointsMaterial({color:0xd3c5ad,size:.34,transparent:true,opacity:0,depthWrite:false});
+  const dust=new THREE.Points(dustGeo,dustMat);dust.frustumCulled=false;dust.visible=false;scene.add(dust);
+  const muzzlePos=new THREE.Vector3(),shotDir=new THREE.Vector3();
   const radius=4.8,ceiling=485;
   const land=(x,z)=>{const r=Math.max(Math.abs(x),Math.abs(z));return r<islandHalf-5||r>mainlandEdge+5&&r<mainlandOuter-5;};
   function blocked(p,r=radius){
@@ -48,13 +55,13 @@ export function createPlayerHelicopter(scene,{nearby,pads,fleet,cars,aircraft,wa
   }
   function removeProxy(){if(proxy){const i=fleet.indexOf(proxy);if(i>=0)fleet.splice(i,1);proxy=null;}}
   function addProxy(){if(proxy||!unit||unit.mesh.position.y>3)return;proxy={mesh:unit.mesh,model:'Support helicopter',halfW:4.7,halfD:4.7,height:3.5,lights:[],serviceOnly:true,emergency:'aircraft',aircraftProxy:true,incidentResponse:true,accidentHold:300};fleet.push(proxy);}
-  function release(){removeProxy();if(unit){unit.playerControl=false;unit.engaged=false;unit.mesh.rotation.x=unit.mesh.rotation.z=0;}unit=null;phase='idle';landing=null;marker.visible=false;velocity.set(0,0,0);age=0;}
+  function release(){removeProxy();if(unit){unit.playerControl=false;unit.engaged=false;if(unit.state==='patrol')unit.mesh.rotation.x=unit.mesh.rotation.z=0;}dust.visible=muzzle.visible=false;takeoff=fireCooldown=flash=0;unit=null;phase='idle';landing=null;marker.visible=false;velocity.set(0,0,0);age=0;}
   function call(player){
     if(phase==='piloting')return false;
-    if(unit){if(phase==='landed'){removeProxy();phase='departing';target.copy(unit.mesh.position);target.y+=16;marker.visible=false;return true;}release();return true;}
+    if(unit){if(phase==='landed'){removeProxy();playFlightSound('takeoff');phase='departing';target.copy(unit.mesh.position);target.y+=16;marker.visible=false;return true;}release();return true;}
     const available=aircraft().filter(a=>a.friendly&&a.state==='patrol'&&!a.playerControl);available.sort((a,b)=>a.mesh.position.distanceToSquared(player)-b.mesh.position.distanceToSquared(player));
     const site=pickupSite(player);if(!available.length||!site)return false;
-    unit=available[0];unit.playerControl=true;unit.engaged=false;unit.light.visible=unit.beam.visible=false;landing=site;phase='approach';age=groundWait=0;
+    unit=available[0];unit.health=unit.maxHealth=6;unit.playerControl=true;rotor=34;airborne=true;takeoff=0;unit.engaged=false;unit.light.visible=unit.beam.visible=false;landing=site;phase='approach';age=groundWait=0;
     marker.position.copy(site);marker.position.y+=.12;marker.visible=true;
     const p=unit.mesh.position;
     if(p.distanceToSquared(site)>300**2){p.set(site.x+135,Math.max(site.y+65,175),site.z+95);while(blocked(p)&&p.y<ceiling-10)p.y+=10;}
@@ -62,15 +69,28 @@ export function createPlayerHelicopter(scene,{nearby,pads,fleet,cars,aircraft,wa
   }
   function board(player){
     if(phase!=='landed'||!unit||player.distanceToSquared(unit.mesh.position)>8**2)return false;
-    phase='piloting';marker.visible=false;velocity.set(0,0,0);yaw=unit.mesh.rotation.y;player.copy(unit.mesh.position);return true;
+    phase='piloting';marker.visible=false;velocity.set(0,0,0);yaw=unit.mesh.rotation.y;rotor=12;takeoff=0;airborne=false;bailed=false;player.copy(unit.mesh.position);return true;
   }
   function exit(player){
+    if(unit&&(phase==='crashing'||unit.state==='falling')){const p=unit.mesh.position;player.copy(p).add(new THREE.Vector3(Math.cos(yaw)*6.5,1,-Math.sin(yaw)*6.5));bailed=true;release();return true;}
+    bailed=false;
     if(phase!=='piloting'||velocity.length()>2.2)return false;
     const p=unit.mesh.position,y=surface(p,p.y+.25);if(y===null||Math.abs(p.y-y)>.6)return false;
     // Exit alongside the skid onto the same roof/road, never through a wall.
     for(const sign of [-1,1]){trial.set(p.x+Math.cos(yaw)*sign*5.35,y,p.z-Math.sin(yaw)*sign*5.35);const floor=surface(trial,p.y+.25,.55);
-      if(floor===null||Math.abs(floor-y)>1.1||blocked(trial,.6))continue;trial.y=floor;player.copy(trial);phase='landed';landing=p.clone();marker.position.copy(p);marker.position.y+=.12;marker.visible=true;addProxy();return true;}
+      if(floor===null||Math.abs(floor-y)>1.1||blocked(trial,.6))continue;trial.y=floor;player.copy(trial);phase='landed';rotor=12;airborne=false;takeoff=0;landing=p.clone();marker.position.copy(p);marker.position.y+=.12;marker.visible=true;addProxy();return true;}
     return false;
+  }
+  function wash(p,strength){
+    dust.visible=strength>.03;dustMat.opacity=strength*.30;if(!dust.visible)return;
+    for(let i=0;i<72;i++){const t=(age*1.5+i/72)%1,a=i*2.399+age*.8,r=1+t*7,k=i*3;dustPositions[k]=p.x+Math.cos(a)*r;dustPositions[k+1]=p.y+.13+Math.sin(t*Math.PI)*.7;dustPositions[k+2]=p.z+Math.sin(a)*r;}
+    dustGeo.attributes.position.needsUpdate=true;
+  }
+  function fire(attack){
+    if(phase!=='piloting'||!unit||unit.state!=='patrol'||fireCooldown>0)return false;
+    fireCooldown=.36;flash=.08;shotDir.set(Math.sin(yaw),0,Math.cos(yaw));
+    muzzlePos.copy(unit.mesh.position).addScaledVector(shotDir,4.2);muzzlePos.y+=1.1;
+    muzzle.position.copy(muzzlePos);muzzle.visible=true;playFlightSound('gun');attack(muzzlePos.clone(),shotDir.clone());return true;
   }
   function fly(dt,keys,player){
     const p=unit.mesh.position,turn=Number(keys.has('KeyA'))-Number(keys.has('KeyD'));
@@ -81,7 +101,9 @@ export function createPlayerHelicopter(scene,{nearby,pads,fleet,cars,aircraft,wa
     const speed=keys.has('ShiftLeft')||keys.has('ShiftRight')?74:46,hover=keys.has('Space');
     target.set(Math.sin(yaw)*throttle*speed,climb*18,Math.cos(yaw)*throttle*speed);
     const floor=surface(p,p.y+.3),onGround=floor!==null&&p.y<=floor+.35;
-    if(onGround&&climb<=0){target.set(0,0,0);velocity.set(0,0,0);}
+    if(onGround&&climb<=0){target.set(0,0,0);velocity.set(0,0,0);takeoff=0;}
+    if(onGround&&climb>0){if(takeoff===0)playFlightSound('takeoff');takeoff=Math.min(1,takeoff+dt/.85);target.x=target.z=0;target.y*=THREE.MathUtils.smoothstep(takeoff,.55,1);}
+    rotor=THREE.MathUtils.damp(rotor,onGround?12+takeoff*22:34,5,dt);
     if(hover)target.set(0,0,0);
     velocity.lerp(target,1-Math.exp(-(hover?7:2.7)*dt));
     const steps=Math.max(1,Math.ceil(velocity.length()*dt/1.0));
@@ -94,15 +116,21 @@ export function createPlayerHelicopter(scene,{nearby,pads,fleet,cars,aircraft,wa
       if(blocked(trial)){velocity.set(0,0,0);break;}p.copy(trial);
     }
     const settled=surface(p,p.y+.3),landed=settled!==null&&Math.abs(p.y-settled)<.35;
-    if(landed)addProxy();else removeProxy();
+    if(landed){addProxy();if(airborne){playFlightSound('touchdown');airborne=false;takeoff=0;}wash(p,takeoff);}else{removeProxy();airborne=true;takeoff=1;wash(p,Math.max(0,1-(p.y-(settled??p.y-15))/5)*.7);}
+    unit.velocity.copy(velocity);unit.rotorSpeed=rotor;
     unit.mesh.rotation.set(landed?0:THREE.MathUtils.damp(unit.mesh.rotation.x,-throttle*.14,5,dt),yaw,landed?0:THREE.MathUtils.damp(unit.mesh.rotation.z,-turn*.17,5,dt),'YXZ');player.copy(p);
   }
   function update(dt,keys,player){
-    if(!unit)return;if(!unit.playerControl){release();return;}
-    age+=dt;const p=unit.mesh.position;unit.hub.rotation.y=(unit.hub.rotation.y+dt*34)%(2*Math.PI);
+    if(!unit)return;
+    if(unit.state==='falling'){if(phase!=='crashing'){phase='crashing';unit.playerControl=false;removeProxy();dust.visible=muzzle.visible=false;marker.visible=false;}player.copy(unit.mesh.position);return;}
+    if(unit.state==='wreck'){if(phase==='crashing'||phase==='piloting'){player.copy(unit.mesh.position);onImpact?.();}release();return;}
+    if(!unit.playerControl){release();return;}
+    age+=dt;const p=unit.mesh.position;fireCooldown=Math.max(0,fireCooldown-dt);flash=Math.max(0,flash-dt);muzzle.visible=flash>0;if(muzzle.visible){muzzle.position.copy(p).addScaledVector(shotDir,4.2);muzzle.position.y+=1.1;}
+    if(phase!=='piloting')rotor=THREE.MathUtils.damp(rotor,phase==='landed'?12:34,5,dt);
+    unit.rotorSpeed=rotor;unit.hub.rotation.y=(unit.hub.rotation.y+dt*rotor)%(2*Math.PI);
     if(phase==='piloting'){fly(dt,keys,player);return;}
-    if(phase==='landed')return;
-    if(phase==='departing'){p.y=Math.min(target.y,p.y+dt*15);if(p.y>=target.y-.1)release();return;}
+    if(phase==='landed'){wash(p,.08);return;}
+    if(phase==='departing'){wash(p,Math.max(0,1-(p.y-landing.y)/6));p.y=Math.min(target.y,p.y+dt*15);if(p.y>=target.y-.1)release();return;}
     const horizontal=Math.hypot(p.x-landing.x,p.z-landing.z);
     if(phase==='approach'){
       target.set(landing.x,Math.max(p.y,landing.y+42),landing.z);
@@ -115,9 +143,9 @@ export function createPlayerHelicopter(scene,{nearby,pads,fleet,cars,aircraft,wa
       trial.copy(landing);trial.y=Math.max(landing.y,p.y-dt*20);
       if(trial.y<landing.y+3&&!groundClear(landing)){trial.y=landing.y+3;groundWait+=dt;if(groundWait>8){const site=pickupSite(player);if(site&&site.distanceToSquared(landing)>9){landing=site;marker.position.copy(site);marker.position.y+=.12;phase='approach';groundWait=0;return;}}}else groundWait=0;
       if(!blocked(trial))p.copy(trial);
-      if(Math.abs(p.y-landing.y)<.3){p.copy(landing);phase='landed';addProxy();}
+      if(Math.abs(p.y-landing.y)<.3){p.copy(landing);phase='landed';rotor=12;airborne=false;playFlightSound('touchdown');addProxy();}
     }
     if(age>100&&phase!=='landed')release();
   }
-  return {call,board,exit,update,reset:release,get phase(){return phase;},get unit(){return unit;},get riding(){return phase==='piloting';},get landing(){return landing;},get speed(){return velocity.length();},get yaw(){return yaw;},get marker(){return marker;},get status(){return phase==='idle'?'':phase==='landed'?'G · BOARD HELICOPTER':phase==='piloting'?'HELICOPTER · '+Math.round(velocity.length()*3.6)+' KM/H · ALT '+Math.round(unit.mesh.position.y)+' M':phase==='descending'?'HELICOPTER DESCENDING':phase==='departing'?'HELICOPTER DEPARTING':'HELICOPTER EN ROUTE';}};
+  return {call,board,exit,update,fire,reset:release,get bailed(){return bailed;},get phase(){return phase;},get unit(){return unit;},get riding(){return phase==='piloting'||phase==='crashing';},get landing(){return landing;},get speed(){return velocity.length();},get yaw(){return yaw;},get marker(){return marker;},get status(){return phase==='idle'?'':phase==='landed'?'G · BOARD HELICOPTER':phase==='crashing'?'HELICOPTER DOWN · G BAIL OUT':phase==='piloting'?'HELICOPTER · '+Math.round(velocity.length()*3.6)+' KM/H · ALT '+Math.round(unit.mesh.position.y)+' M · HULL '+unit.health+'/'+unit.maxHealth:phase==='descending'?'HELICOPTER DESCENDING':phase==='departing'?'HELICOPTER DEPARTING':'HELICOPTER EN ROUTE';}};
 }

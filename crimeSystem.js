@@ -1,9 +1,9 @@
 import {enterPuzzle,puzzleHint} from './missionPuzzles.js?v=45';
 import {createHackTerminal} from './hackTerminal.js?v=47';
 import {batTypes,jokerTypes,createMissionPlan,currentTask,taskProgress,nextTask,inTimingWindow} from './missionObjectives.js?v=46';
-import {playCrimeSound} from './gameAudio.js';
+import {playCrimeSound,playFlightSound} from './gameAudio.js';
 import {recordDamage} from './vehicleDamage.js';
-import {interceptors} from './interceptors.js?v=50';
+import {interceptors} from './interceptors.js?v=51';
 import {createRecovery} from './recovery.js';
 import {createDispatch} from './dispatch.js?v=49';
 
@@ -17,7 +17,7 @@ export function createCrimeSystem(world) {
     const accepted=dispatch.reportAircraftCrash(position,water,aircraft,surface);
     if(accepted)say('Aircraft crash · police, fire and EMS dispatched');
     return accepted;
-  }),gear=world.gear;
+  },(x,z)=>{const r=Math.max(Math.abs(x),Math.abs(z));return r<world.islandHalf||r>world.mainlandEdge&&r<world.mainlandOuter?0:null;}),gear=world.gear;
   let speedingTime=0,arrestGrace=0,policeShotAt=0,searchDelay=0,hiddenNow=false,escapeDuration=0;
   let stolen=new WeakSet(),credits=2;
   const panel=document.getElementById('dispatch');
@@ -624,6 +624,27 @@ export function createCrimeSystem(world) {
       }else say('Joker helicopter disabled · watch for debris');
     }else say('Helicopter hull · '+result.health+'/4');
   }
+  function attackAircraft(start,direction){
+    if(!role||failed)return false;
+    const sight=new THREE.Ray(start,direction),range=210;
+    let selected=helis.targetAt(sight,start,range,clear);
+    if(!selected){
+      let score=.64;
+      for(const aircraft of helis.units){
+        if(!helis.isTarget(aircraft))continue;
+        const p=aircraft.mesh.position.clone().add(new THREE.Vector3(0,1.45,0)),v=p.clone().sub(start);
+        if(v.length()>range||!clear(start,p))continue;
+        const aim=v.normalize().dot(direction);if(aim>score){score=aim;selected={unit:aircraft,point:p};}
+      }
+    }
+    const end=selected?selected.point:sight.at(range,new THREE.Vector3());
+    trace(tracers[officers.length+1],start,end);
+    if(joker&&!wanted)raise('Airborne weapons fired');
+    else if(!joker&&!batHeat){batHeat=1;batSearchDelay=8;batLastSeen.copy(player);playCrimeSound('doom');}
+    if(selected)hitAircraft(selected.unit,1,end);
+    return Boolean(selected);
+  }
+  function crashPilot(){fail('Your helicopter was destroyed. Bail out before impact next time.','eliminated');}
   function fireWeapon(){
     const sniper=gear.mode===2;
     if(!gear.fire()){say(sniper?'Empty · Y at an AUTO depot':'Reloading');return;}
@@ -1022,7 +1043,7 @@ export function createCrimeSystem(world) {
       return clear(p.clone().add(new THREE.Vector3(0,1,0)),player.clone().add(new THREE.Vector3(0,1,0)));
     });
     const radius=90+wanted*18+(violentHeat>0?35:0);
-    const aerial=blind<=0 && !world.protectedTraversal() && helis.units.some(u=>
+    const aerial=blind<=0 && (!world.protectedTraversal()||world.playerAircraft?.()) && helis.units.some(u=>
       helis.isTarget(u) && u.engaged && u.mesh.position.distanceToSquared(player)<115**2 &&
         clear(u.mesh.position,sightPoint));
     airTracking=aerial;
@@ -1064,7 +1085,7 @@ export function createCrimeSystem(world) {
     }
     if(!batHeat){batHidden=false;return;}
     batSearchDelay=Math.max(0,batSearchDelay-dt);
-    const exposed=blind<=0 && !world.protectedTraversal() && helis.units.some(u=>
+    const exposed=blind<=0 && (!world.protectedTraversal()||world.playerAircraft?.()) && helis.units.some(u=>
       helis.isTarget(u) && u.engaged && u.mesh.position.distanceToSquared(player)<115**2 &&
         clear(u.mesh.position,player.clone().add(new THREE.Vector3(0,1,0))));
     if(exposed){batLastSeen.copy(player);batEscape=0;}
@@ -1214,9 +1235,11 @@ export function createCrimeSystem(world) {
         if(joker&&wanted){const cop=dispatch.cops.find(c=>c.mesh.visible&&c.siren&&c.mesh.position.distanceToSquared(player)<50**2);if(cop){cop.disabled=Math.max(cop.disabled||0,7);arrestGrace=Math.max(arrestGrace,3.5);say('Joker air support · pursuit interrupted');return true;}}
         if(target){say('Friendly air support · enemies suppressed');return true;}return false;
       },
-      protected:blind>0 || arrestGrace>0 || world.protectedTraversal() || hitGrace>0,
+      protected:!world.playerAircraft?.()&&(blind>0 || arrestGrace>0 || world.protectedTraversal() || hitGrace>0),
       trackPosition:joker&&wanted?lastSeen:batHeat&&!joker?batLastSeen:player},clear,(start,end,source)=>{
       trace(tracers[officers.length],start,end);playCrimeSound('gun',.7);
+      const pilot=world.playerAircraft?.();
+      if(pilot){const hit=helis.damage(pilot,1,end,true);if(hit){playCrimeSound('metal');if(hit.health<=3)playFlightSound('warning');world.hit();if(hit.down){playCrimeSound('fall');say('HELICOPTER DOWN · G to bail out');}else say('Aircraft hull · '+hit.health+'/'+pilot.maxHealth); }return;}
       if(damagePlayer(source)){
         burst.position.copy(end);flash=0.3;
         world.hit();
@@ -1250,7 +1273,7 @@ export function createCrimeSystem(world) {
     }
     display();
   }
-  return {update,attack,reset,interact,codeInput,assist,get hacking(){return hackTerminal;},get activity(){return missionActivity();},reportAccident(pos,other,source){
+  return {update,attack,attackAircraft,crashPilot,reset,interact,codeInput,assist,get hacking(){return hackTerminal;},get activity(){return missionActivity();},reportAccident(pos,other,source){
       dispatch.reportAccident(pos,other,source);
       if(other?.onFire || source?.onFire)say("Vehicle fire reported · fire and recovery units responding");
       else if(other)say("Accident reported · police, EMS and recovery responding");
