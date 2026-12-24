@@ -176,7 +176,7 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
         if(job.work>=7)finish(true);
       }else{
         mesh.rotation.y=Math.atan2(p.z-mesh.position.z,mesh.position.x-p.x);
-        tow.siren=true;tow.recoveryPass=null;job.phase='hook';job.work=0;job.origin.copy(p);car.towedBy=tow;tow.towing=car;
+        tow.siren=false;tow.recoveryPass=null;job.phase='hook';job.work=0;job.origin.copy(p);car.towedBy=tow;tow.towing=car;
       }
       if(tow.modelRoot)spin(tow.modelRoot,before.distanceTo(mesh.position));
     }else if(job.phase==='hook'){
@@ -187,7 +187,7 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
         job.shop=nearestShop(job.origin);job.destination=job.shop.clone();job.destination.z+=10;
         const pickup=playerRecoveries.get(car);
         if(pickup)pickup.point=job.shop;
-        job.phase='deliver';job.age=0;tow.goal=tow.curb=null;
+        job.phase='deliver';job.age=0;tow.siren=true;tow.goal=tow.curb=null;
       }
     }else if(job.phase==='deliver'){
       const before=mesh.position.clone();

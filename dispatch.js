@@ -1,5 +1,5 @@
 import {createCustodyTransport} from './custodyTransport.js?v=49';
-import {createVehicleRescue} from './vehicleRescue.js?v=61';
+import {createVehicleRescue} from './vehicleRescue.js?v=62';
 import {createAccidentScene} from './accidentScene.js?v=49';
 import {ambulanceModel,spin} from './fleetModels.js?v=41';
 import {unlockAudio} from './gameAudio.js';

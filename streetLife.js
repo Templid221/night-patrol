@@ -1,5 +1,5 @@
 import {fleetViews} from './fleetModels.js?v=41';
-import { junctions, trafficGrid } from './junctions.js?v=61';
+import { junctions, trafficGrid } from './junctions.js?v=62';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
 // Almost everything is drawn as instanced batches (one draw call per kind of object).
@@ -493,14 +493,16 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   function collectPriorityLanes(observer,freeRoam){
     priorityLanes.length=0;
     for(const unit of fleet){
-      if(!freeRoam&&unit.emergency!=='medical')continue;
+      if(!freeRoam&&unit.emergency!=='medical'&&unit.emergency!=='tow')continue;
       if(!unit.siren||!unit.goal||!unit.mesh.visible||unit.claimed||unit.mesh.position.distanceToSquared(observer)>455**2)continue;
       const p=unit.mesh.position,dx=unit.goal.x-p.x,dz=unit.goal.z-p.z;
       const axis=Math.abs(dx)>=Math.abs(dz)?'x':'z',cross=axis==='x'?'z':'x';
       const length=Math.abs(unit.goal[axis]-p[axis]);
       if(length<1)continue;
       const direction=Math.sign(unit.goal[axis]-p[axis]);
-      priorityLanes.push({axis,cross,offset:p[cross],start:p[axis]-direction*5,end:p[axis]+direction*Math.min(58,length)});
+      const towed=unit.towing;
+      const tail=towed?Math.max(5,(p[axis]-towed.mesh.position[axis])*direction+towed.halfW):5;
+      priorityLanes.push({axis,cross,offset:p[cross],start:p[axis]-direction*tail,end:p[axis]+direction*Math.min(58,length)});
     }
   }
   function yieldToResponder(car){

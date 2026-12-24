@@ -3,7 +3,7 @@
 const PERIOD=32;
 const WALK_START=21;
 const WALK_END=31;
-const SIGNAL_PRIORITY=new Set(['police','fire','medical']);
+const SIGNAL_PRIORITY=new Set(['police','fire','medical','tow']);
 function phase(axis,time) {
   const t=time%PERIOD-(axis==='x'?0:10);
   return t>=0 && t<6.5 ? 2 : t>=6.5 && t<8.5 ? 1 : 0;
@@ -52,7 +52,9 @@ export function junctions(scene,spacing,land) {
   function advancePriority(time){
     for(const [id,request] of priority){
       const p=request.unit.mesh.position;
-      const nearCenter=Math.abs(p.x-request.x)<15&&Math.abs(p.z-request.z)<15;
+      const atJunction=position=>Math.abs(position.x-request.x)<15&&Math.abs(position.z-request.z)<15;
+      const towed=request.unit.towing?.mesh.position;
+      const nearCenter=atJunction(p)||(towed&&atJunction(towed));
       const stillApproaching=request.unit.siren&&request.unit.mesh.visible&&time-request.seenAt<.4;
       if(!stillApproaching&&!nearCenter&&!request.releaseAt)request.releaseAt=time+1.1;
       if(request.releaseAt&&time>=request.releaseAt){
@@ -70,7 +72,8 @@ export function junctions(scene,spacing,land) {
   function responderMayProceed(unit,goal,time){
     if(!unit.siren||!SIGNAL_PRIORITY.has(unit.emergency))return true;
     const p=unit.mesh.position;
-    const axis=Math.abs(goal.x-p.x)>=Math.abs(goal.z-p.z)?'x':'z',cross=opposite(axis);
+    const pass=unit.recoveryPass;
+    const axis=pass?.axis||(Math.abs(goal.x-p.x)>=Math.abs(goal.z-p.z)?'x':'z'),cross=opposite(axis);
     const direction=Math.sign(goal[axis]-p[axis]);
     if(!direction)return true;
     const index=(p[axis]-spacing/2)/spacing;
@@ -78,7 +81,7 @@ export function junctions(scene,spacing,land) {
     const across=Math.round((p[cross]-spacing/2)/spacing)*spacing+spacing/2;
     const distance=(along-p[axis])*direction;
     const x=axis==='x'?along:across,z=axis==='x'?across:along;
-    if(distance>42||distance<10||Math.abs(p[cross]-across)>3||!valid(x,z)||(goal[axis]-along)*direction<-.1)return true;
+    if(distance>42||distance<10||Math.abs(p[cross]-across)>(pass?6:3)||!valid(x,z)||(goal[axis]-along)*direction<-.1)return true;
     const id=junctionKey(x,z);
     let request=priority.get(id);
     if(!request){
