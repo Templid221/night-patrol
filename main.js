@@ -2,19 +2,19 @@ import {applyVehicleDamage} from './vehicleDamage.js';
 import {createEngineAudio,createCityAudio,createSirenAudio,createHelicopterAudio,playFlightSound,unlockAudio,setVolume,pauseAudio,setMenuMusic,setMusicVolume,playVehicleCrash,playTireSkid} from './gameAudio.js';
 import {createImpactEffects} from './aircraftEffects.js';
 import {createHackingDevice} from './hackingDevice.js?v=47';
-import {createPlayerHelicopter} from './playerHelicopter.js?v=51';
+import {createPlayerHelicopter} from './playerHelicopter.js?v=52';
 import {createCallPhone} from './callPhone.js?v=50';
 import {poseMissionAction} from './missionActions.js?v=48';
 import {equipment} from './equipment.js?v=38';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=38';
-import {createCrimeSystem} from './crimeSystem.js?v=51';
+import {createCrimeSystem} from './crimeSystem.js?v=52';
 import { createDriving } from './driving.js?v=50';
 import { createMinimap } from './minimap.js?v=50';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
-import { buildGothamCity, landmarks } from './city.js?v=50';
+import { buildGothamCity, landmarks } from './city.js?v=52';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=50';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=28';
@@ -71,7 +71,13 @@ const crime=createCrimeSystem({scene,camera,nearby,driving,fleet,cars,ranRed,sab
   protectedTraversal:()=>playerHeli.riding || grappleActive || zipline.riding || (!grounded && !driving.car && playerVel.y<-5),
   interacting:()=>keys.has('KeyX'),canInteract:()=>grounded&&!driving.car&&!playerHeli.riding&&!grappleActive&&!zipline.riding,heading:()=>facing,
   playerAircraft:()=>playerHeli.phase==='piloting'&&playerHeli.unit?.state==='patrol'?playerHeli.unit:null,hand:handPosition});
-const playerHeli=createPlayerHelicopter(scene,{nearby,pads:helipads,fleet,cars,aircraft:()=>crime.aircraft,waterLevel,islandHalf,mainlandEdge,mainlandOuter,step:blockSpacing,onImpact:()=>crime.crashPilot()});
+const playerHeli=createPlayerHelicopter(scene,{nearby,pads:helipads,fleet,cars,aircraft:()=>crime.aircraft,waterLevel,islandHalf,mainlandEdge,mainlandOuter,step:blockSpacing,onImpact:()=>crime.crashPilot(),onCollision:(unit,other,speed)=>{
+  const strength=THREE.MathUtils.clamp(speed/27,.25,2.8);
+  roadEffects.roadImpact(unit.mesh.position,strength);
+  playFlightSound('collision',Math.min(1,strength));
+  impactShake=Math.max(impactShake,strength);
+  crime.collideAircraft(unit,other,Math.max(1,Math.round(speed/16)));
+}});
 let heliNotice=0;
 function handPosition(){
     if(selectedCharacter==='joker' && jokerRig) return jokerRig.bones.rightHand.getWorldPosition(jokerRig.muzzle);
@@ -350,7 +356,8 @@ const PLAYER_RADIUS = 0.45 * HERO_SCALE;
 const PLAYER_HEIGHT = 1.9 * HERO_SCALE;
 const STEP_HEIGHT = 0.5;      // ledges and curbs lower than this are stepped onto instead of blocking
 let grounded = false;
-let flipAge=-1,flipDuration=.7,flipLanding=false;
+let flipAge=-1,flipDuration=.7,flipLanding=false,flipStyle=0;
+let vehicleLookYaw=0;
 let gliding = false;
 let yaw = 0;
 let pitch = 0.12;
@@ -554,7 +561,28 @@ function openMenu() {
   }
 }
 
+const modeOverlay=document.getElementById('modeOverlay');
+let selectedMode='patrol';
+function openModeSelection(){
+  loadoutOverlay.classList.add('hidden');
+  modeOverlay.hidden=false;
+  modeOverlay.querySelector(`[data-mode="${selectedMode}"]`).focus();
+}
+document.getElementById('changeMode').addEventListener('click',openModeSelection);
+for(const button of modeOverlay.querySelectorAll('[data-mode]')){
+  button.addEventListener('click',()=>{
+    if(button.dataset.mode!==selectedMode){
+      selectedMode=button.dataset.mode;
+      crime.setFreeRoam(selectedMode==='roam');
+      if(hasDeployed)restartRun(true);
+    }
+    modeOverlay.hidden=true;
+    openMenu();
+    loadoutOverlay.querySelector('button').focus();
+  });
+}
 function closeMenuAndLock() {
+  if(!modeOverlay.hidden)return;
   if(!gameOver.hidden)return;
   if (!selectedGear || !characterReady()) return;
   loadoutOverlay.classList.add('hidden');
@@ -598,10 +626,11 @@ function restartRun(toMenu){
   zipline.stop();
   playerPos.set(0,spawnY,10);
   playerVel.set(0,0,0);
-  grounded=gliding=grappleActive=shockSlamPending=false;flipAge=-1;flipLanding=false;rig.proceduralGroup.rotation.x=rig.proceduralGroup.position.y=rig.proceduralGroup.position.z=0;
+  grounded=gliding=grappleActive=shockSlamPending=false;flipAge=-1;flipLanding=false;
+  rig.proceduralGroup.rotation.set(0,0,0);rig.proceduralGroup.position.set(0,0,0);
   fallAge=shockCooldown=smokeCooldown=grappleCooldown=0;rig.root.rotation.x=0;
   maxFall=landKick=0;
-  yaw=0;pitch=0.12;facing=Math.PI;smoothedCamDist=CAM_DIST;
+  yaw=vehicleLookYaw=0;pitch=0.12;facing=Math.PI;smoothedCamDist=CAM_DIST;
   keys.clear();
   syncCharacterVisibility();
   resetCivilians();
@@ -638,9 +667,10 @@ renderer.domElement.addEventListener('mousedown',e=>{
 
 window.addEventListener('mouseup',e=>{if(e.button===0)keys.delete('MouseFire');});
 window.addEventListener('mousemove', (e) => {
-  if (!deployed || paused || driving.car || playerHeli.riding || document.pointerLockElement !== renderer.domElement) return;
+  if (!deployed || paused || document.pointerLockElement !== renderer.domElement) return;
   const sensitivity = 0.0022*settings.sensitivity/100;
-  yaw -= e.movementX * sensitivity;
+  if(driving.car||playerHeli.riding)vehicleLookYaw-=e.movementX*sensitivity;
+  else yaw-=e.movementX*sensitivity;
   pitch = THREE.MathUtils.clamp(pitch + e.movementY * sensitivity, -1.25, 1.25);
 });
 
@@ -663,7 +693,7 @@ window.addEventListener('keydown', (e) => {
     else if(deployed)openPause();
     return;
   }
-  if(paused)return;
+  if(paused||!modeOverlay.hidden)return;
   if (e.code === 'Tab' && deployed) {
     e.preventDefault();
     openMenu();
@@ -685,13 +715,14 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyM' && !e.repeat) { minimap.toggle(); return; }
   if(e.code==='KeyT'&&!e.repeat&&!driving.car&&!playerHeli.riding&&grounded&&!zipline.riding&&!grappleActive){callPhone.start();return;}
   if(playerHeli.riding){
-    if(e.code==='KeyG'&&!e.repeat&&playerHeli.exit(playerPos)){grounded=!playerHeli.bailed;playerVel.set(0,playerHeli.bailed?4:0,0);gliding=playerHeli.bailed;keys.delete('MouseFire');syncCharacterVisibility();reticle.classList.remove('hidden');}
+    if(e.code==='KeyG'&&!e.repeat&&playerHeli.exit(playerPos)){yaw+=vehicleLookYaw;vehicleLookYaw=0;grounded=!playerHeli.bailed;playerVel.set(0,playerHeli.bailed?4:0,0);gliding=playerHeli.bailed;keys.delete('MouseFire');syncCharacterVisibility();reticle.classList.remove('hidden');}
     if(e.code==='Space')e.preventDefault();return;
   }
   if (e.code === 'KeyG' && !e.repeat) {
-    if(!driving.car&&grounded&&playerHeli.board(playerPos)){playerVel.set(0,0,0);grounded=gliding=false;flipAge=-1;flipLanding=false;syncCharacterVisibility();reticle.classList.remove('hidden');yaw=playerHeli.yaw+Math.PI;pitch=.24;return;}
+    if(!driving.car&&grounded&&playerHeli.board(playerPos)){playerVel.set(0,0,0);grounded=gliding=false;flipAge=-1;flipLanding=false;syncCharacterVisibility();reticle.classList.remove('hidden');yaw=playerHeli.yaw+Math.PI;vehicleLookYaw=0;pitch=.24;return;}
     if (driving.car) {
       if (driving.leave(playerPos)) {
+        yaw+=vehicleLookYaw;vehicleLookYaw=0;
         grounded = false;
         playerVel.set(0,0,0);
         maxFall = 0;
@@ -699,6 +730,7 @@ window.addEventListener('keydown', (e) => {
         reticle.classList.remove('hidden');
       }
     } else if (!zipline.riding && !grappleActive && !shockSlamPending && grounded && driving.enter(playerPos,selectedCharacter)) {
+      vehicleLookYaw=0;
       playerVel.set(0,0,0);
       gliding = false;
       syncCharacterVisibility();
@@ -739,7 +771,9 @@ window.addEventListener('keydown', (e) => {
     if (grappleActive) return;
     if (grounded) {
       playerVel.y=11.5*crime.movementFactor;
-      flipAge=0;flipDuration=THREE.MathUtils.clamp(playerVel.y*2/26*.78,.36,.72);flipLanding=true;playFlightSound('flip');
+      const batman=selectedCharacter==='batman';
+      flipStyle=batman?Math.floor(Math.random()*3)-1:0;
+      flipAge=0;flipDuration=THREE.MathUtils.clamp(playerVel.y*2/26*(batman?.94:.78),.36,batman?.86:.72);flipLanding=true;playFlightSound('flip');
       grounded = false;
       gliding = false;
     } else if (!gliding && flipAge<0 && playerVel.y < 2) {
@@ -1076,7 +1110,10 @@ hook.visible = false;
 scene.add(hook);
 let grappleAge = 0;
 function pullGrapple(dt) {
-  grappleAge += dt;
+  const previousAge=grappleAge;
+  grappleAge+=dt;
+  if(previousAge<releaseTime&&grappleAge>=releaseTime)playFlightSound('grapple');
+  if(previousAge<latchTime&&grappleAge>=latchTime)playFlightSound('latch');
   direction.subVectors(grappleTarget,playerPos);
   const distance = direction.length();
   if (distance < 0.5 || grappleAge > 5) {
@@ -1135,7 +1172,12 @@ function updateSimulation(dt) {
       zipline.stop();playerPos.copy(beforeRide);playerVel.set(0,-1,0);
     }
   }
-  if(deployed){playerHeli.update(dt,keys,playerPos);if(keys.has('MouseFire'))playerHeli.fire(crime.attackAircraft);}
+  if(deployed){
+    const wasFlying=playerHeli.riding;
+    playerHeli.update(dt,keys,playerPos);
+    if(wasFlying&&!playerHeli.riding){yaw+=vehicleLookYaw;vehicleLookYaw=0;keys.delete('MouseFire');syncCharacterVisibility();}
+    if(keys.has('MouseFire'))playerHeli.fire(crime.attackAircraft);
+  }
   if(playerHeli.riding){grounded=false;playerVel.set(0,0,0);}
   if (driving.car && deployed) driving.update(dt,keys,playerPos,crime.movementFactor);
   updateTraffic(dt,playerPos);
@@ -1248,12 +1290,13 @@ function updateSimulation(dt) {
   }
   if(flipLanding&&grounded){playFlightSound('landJump');flipLanding=false;landKick=Math.max(landKick,.42);}
   if(grappleActive||playerHeli.riding||driving.car)flipLanding=false;
-  rig.proceduralGroup.rotation.x=0;rig.proceduralGroup.position.y=rig.proceduralGroup.position.z=0;
+  rig.proceduralGroup.rotation.set(0,0,0);rig.proceduralGroup.position.set(0,0,0);
   if(flipAge>=0){
     const progress=flipAge/flipDuration,tuck=Math.sin(Math.PI*progress),angle=2*Math.PI*THREE.MathUtils.smoothstep(progress,0,1);
     const j=selectedCharacter==='joker'?jokerRig?.bones:null,b=selectedCharacter==='batman'&&useGLB?batRig:null;
-    if(useGLB){visual.rotation.x=angle;visual.position.y=playerPos.y+HIP+.14*tuck;}
-    else{rig.proceduralGroup.rotation.x=angle;rig.proceduralGroup.position.y=1-Math.cos(angle);rig.proceduralGroup.position.z=-Math.sin(angle);}
+    const roll=flipStyle*angle,front=flipStyle?0:angle;
+    if(useGLB){visual.rotation.x=front;visual.rotation.z=roll;visual.position.y=playerPos.y+HIP+.14*tuck;}
+    else{rig.proceduralGroup.rotation.set(front,0,roll);rig.proceduralGroup.position.set(Math.sin(roll),1-Math.cos(angle),-Math.sin(front));}
     const legs=j?[j.rightThigh,j.leftThigh,j.rightShin,j.leftShin]:b?[b.thP,b.thN,b.shP,b.shN]:[rig.rightLeg.hip,rig.leftLeg.hip,rig.rightLeg.knee,rig.leftLeg.knee];
     const arms=j?[j.rightArm,j.leftArm,j.rightElbow,j.leftElbow]:b?[b.uaP,b.uaN,b.faP,b.faN]:[rig.rightArm.shoulder,rig.leftArm.shoulder,rig.rightArm.elbow,rig.leftArm.elbow];
     for(let i=0;i<2;i++){
@@ -1306,7 +1349,7 @@ function updateSimulation(dt) {
   const cameraDistance = playerHeli.riding ? 14 : driving.car ? 10.5 : gliding ? 8.8 : CAM_DIST-.75*hackView;
   flightView=THREE.MathUtils.damp(flightView,gliding?1:0,6,dt);
   const viewPitch=THREE.MathUtils.clamp(pitch+flightView*0.35+hackView*.14,-1.25,1.25);
-  const viewYaw=yaw+hackView*.94*(phonePosed?-1:1);
+  const viewYaw=yaw+(driving.car||playerHeli.riding?vehicleLookYaw:0)+hackView*.94*(phonePosed?-1:1);
   const camOffset = new THREE.Vector3(
     Math.sin(viewYaw) * Math.cos(viewPitch),
     Math.sin(viewPitch),
@@ -1366,7 +1409,7 @@ function updateSimulation(dt) {
     status=car.emergency==='medical'?'MERCY AMBULANCE · EMS RESPONDING':car.owner && car.owner!==selectedCharacter?'RESTRICTED · '+car.owner.toUpperCase()+' ONLY':car.emergency && selectedCharacter==='joker'
       ? 'RESTRICTED VEHICLE · BATMAN ONLY' : 'G · ENTER '+driving.closest(playerPos).model.toUpperCase();
   } else {
-    status = 'PATROL ACTIVE';
+    status = selectedMode==='roam'?'GOTHAM FREE ROAM':'PATROL ACTIVE';
   }
   if (stateReadout.textContent !== status) stateReadout.textContent = status;
   if(deployed){
@@ -1434,7 +1477,7 @@ const intro=createIntro(scene,camera,introRole,introCar,poseIntroHero,()=>{
   camera.updateProjectionMatrix();
   hud.style.visibility='';
   keys.clear();
-  loadoutOverlay.classList.remove('hidden');
+  openModeSelection();
   updateLoadoutUI();
 });
 

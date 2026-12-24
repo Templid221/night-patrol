@@ -101,7 +101,7 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash,groundAt=()=>n
       clear(position,u.mesh.position.clone().add(new THREE.Vector3(0,1.5,0))));
   }
   function damage(unit,amount,position,allowPilot=false){
-    if(!isTarget(unit)&&!(allowPilot&&unit.friendly&&unit.playerControl&&unit.state==='patrol'))return null;
+    if(!isTarget(unit)&&!(allowPilot&&unit.friendly&&unit.mesh.visible&&unit.state==='patrol'))return null;
     effects.hit(position);
     unit.health=Math.max(0,unit.health-amount);
     if(unit.health===0){
@@ -188,7 +188,7 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash,groundAt=()=>n
     const t=(u.phase*55+elapsed*23)%(8*r),side=Math.floor(t/(2*r)),d=t%(2*r)-r;
     target.set(x+[d,r,-d,-r][side],125+u.slot*25,z+[-r,d,r,-d][side]);
   }
-  function update(dt,player,{active=false,joker=true,threat=0,protected:protectedPlayer=false,trackPosition=player,support=false,onSupport=null}={},clear,shoot,warn){
+  function update(dt,player,{active=false,joker=true,hostiles=true,threat=0,protected:protectedPlayer=false,trackPosition=player,support=false,onSupport=null}={},clear,shoot,warn){
     elapsed+=dt;
     const level=active?threat:0;
     if(elapsed>=selectionAt || level!==lastThreat){
@@ -203,6 +203,7 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash,groundAt=()=>n
     }
     let ordinal=0;
     for(const u of units){
+      if(!hostiles&&!u.friendly){u.mesh.visible=u.beam.visible=false;u.engaged=false;continue;}
       const themed=u.friendly?joker:!joker;
       if(u.themed!==themed){
         u.themed=themed;u.color=u.friendly&&!joker?0x242932:themed?pink:policeColor;
@@ -272,7 +273,9 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash,groundAt=()=>n
     }
     effects.update(dt);
   }
-  return {units,update,damage,isTarget,targetAt,nearbyTarget,reset(){
+  return {units,update,damage,isTarget,targetAt,nearbyTarget,setHostiles(visible){
+    for(const unit of units)if(!unit.friendly)unit.mesh.visible=visible;
+  },reset(){
     fireAt=elapsed+5;supportAt=elapsed+2;selectionAt=0;lastThreat=0;response.clear();effects.reset();
     for(const u of units)restore(u);
   }};

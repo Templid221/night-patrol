@@ -83,7 +83,7 @@ function signTexture(text, color) {
   return t;
 }
 
-export function buildStreetLife(scene, { fleet, batmobile, jokermobile, districts, blocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes = [], outerGridRadius, inland, coast,benchSeats=[] }) {
+export function buildStreetLife(scene, { fleet, batmobile, jokermobile, districts, blocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes = [], outerGridRadius, inland, coast,waterfront=[],benchSeats=[] }) {
   const rand = seeded(2024);
   const pick = (arr) => arr[Math.floor(rand() * arr.length)];
   const box = new THREE.BoxGeometry(1, 1, 1), plane = new THREE.PlaneGeometry(1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
@@ -676,6 +676,34 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       stamp(limbs,x+c*side*0.24+s*swing,y+0.99,z-s*side*0.24+c*swing,yaw,coat,-tilt);
     }
   }
+  const riverWalks=[];
+  for(const [bank,radius] of waterfront.entries())for(const axis of ['x','z'])for(const side of [-1,1]){
+    const depth=side*(radius+(bank?8:-4));
+    const gaps=bridgeRoutes.filter(b=>b.axis===axis&&b.sign===side).sort((a,b)=>a.offset-b.offset);
+    let start=-radius+12;
+    for(const gap of [...gaps,{offset:radius,width:16}]){
+      const end=gap.offset-gap.width/2-4;
+      if(end-start>20)riverWalks.push({axis,depth,start,end,y:bank?.08:.05});
+      start=gap.offset+gap.width/2+4;
+    }
+  }
+  function riverPedestrians(observer){
+    for(const [index,route] of riverWalks.entries()){
+      const across=route.axis==='x'?observer.x:observer.z;
+      const along=route.axis==='x'?observer.z:observer.x;
+      if(Math.abs(across-route.depth)>180||along<route.start-180||along>route.end+180)continue;
+      const length=route.end-route.start,loop=length*2,count=Math.ceil(loop/42);
+      for(let i=0;i<count;i++){
+        const distance=(time*(1.3+(i%3)*.11)+i*loop/count+index*11)%loop;
+        const returning=distance>=length;
+        const position=route.start+(returning?loop-distance:distance);
+        if(Math.hypot(along-position,across-route.depth)>180)continue;
+        const lane=route.depth+(returning?.45:-.45);
+        const heading=(route.axis==='x'?0:Math.PI/2)+(returning?Math.PI:0);
+        walk(route.axis==='x'?lane:position,route.y,route.axis==='x'?position:lane,heading,time*5+i,index+i,'river:'+index+':'+i);
+      }
+    }
+  }
   function bridgePedestrians(observer) {
     for(const [index,bridge] of bridgeRoutes.entries()){
       const midpoint=(bridge.start+bridge.end)/2;
@@ -789,6 +817,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       if(i%3===2 || Math.hypot(seat.x-observer.x,seat.z-observer.z)>235)continue;
       walk(seat.x,seat.y,seat.z,seat.yaw,0,i,'bench:'+i,true);
     }
+    riverPedestrians(observer);
     bridgePedestrians(observer);
     for (const mesh of [torsos,heads,limbs,hair,hands,shoes,shoulders,collars]) upload(mesh);
   }

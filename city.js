@@ -3,9 +3,9 @@ import {personalCars} from './fleetModels.js?v=41';
 import {createBatmobile} from './batmobile.js';
 import {brickPaving} from './paving.js';
 export { landmarks };
-import {buildCivic, landmarks, districtSites} from './civic.js?v=49';
+import {buildCivic, landmarks, districtSites} from './civic.js?v=52';
 import { createDistricts } from './spatial.js';
-import { buildStreetLife } from './streetLife.js?v=42';
+import { buildStreetLife } from './streetLife.js?v=52';
 import { buildHarborTraffic, BRIDGE_LAYOUT, BRIDGE_DECK_WIDTH, shoreSegments } from './harborTraffic.js?v=fleet32';
 
 function createSeededRandom(seed) {
@@ -1500,7 +1500,7 @@ export function buildGothamCity(scene) {
 
   const batmobile=createBatmobile(scene,envMap);
   const jokermobile=personalCars(scene,batmobile);
-  const street = buildStreetLife(scene, { fleet, batmobile, jokermobile, districts, blocks: shopBlocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes, outerGridRadius, inland, coast,benchSeats:benches.seats });
+  const street = buildStreetLife(scene, { fleet, batmobile, jokermobile, districts, blocks: shopBlocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes, outerGridRadius, inland, coast,waterfront:[islandHalf,mainlandEdge],benchSeats:benches.seats });
   buildRoofProps();
 
   // Traffic (moving cars on every street) comes from streetLife.js

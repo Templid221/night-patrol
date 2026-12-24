@@ -303,7 +303,7 @@ export function createDispatch(world) {
     if(!car?.emergency)return;
     unlockAudio();car.siren=!car.siren;
   }
-  function update(dt,player,driven,pursuit,backup,fire,level,blind) {
+  function update(dt,player,driven,pursuit,backup,fire,level,blind,enforceTraffic=true) {
     time+=dt;scan-=dt;startAccident();
     for(const unit of cops)if(unit.claimed && unit.stop)release(unit);
     const desired=pursuit?Math.min(cops.length,5,1+level):backup?2:1;
@@ -330,7 +330,7 @@ export function createDispatch(world) {
       const responding=response.has(unit);
       unit.siren=responding;
       if(responding)release(unit);
-      else if(trafficStop(unit,dt))continue;
+      else if(enforceTraffic&&trafficStop(unit,dt))continue;
       if(pursuit&&blind&&responding)continue;
       let target=responding?objective:unit.district?unit.route[unit.routeIndex]:circuit[(index+i)%circuit.length];
       if(!responding && Math.hypot(target.x-unit.mesh.position.x,target.z-unit.mesh.position.z)<3){

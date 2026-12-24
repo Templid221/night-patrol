@@ -361,11 +361,11 @@ export function createSirenAudio(){
 
 // Recorded rotor and aircraft/action cues share the game's world audio bus.
 let flightBuffer,flightLoad;
-const flightCues={"takeoff":[7.13,2.38],"touchdown":[9.54,3.1],"gun":[12.67,0.91],"flip":[13.61,1.24],"landJump":[14.88,1.02],"warning":[15.93,1.05]};
+const flightCues={"takeoff":[7.13,2.38],"touchdown":[9.54,3.1],"gun":[12.67,0.91],"flip":[13.61,1.24],"landJump":[14.88,1.02],"warning":[15.93,1.05],"grapple":[17.04, 0.31],"latch":[17.38, 0.63],"collision":[18.04, 0.64],"pickup":[18.71, 3.0]};
 const rotorLoop=[0,7.1];
 function loadFlightSounds(){
   if(!context||flightLoad)return;
-  flightLoad=fetch('assets/audio/helicopter-flight.wav').then(response=>{
+  flightLoad=fetch('assets/audio/helicopter-flight.wav?v=52').then(response=>{
     if(!response.ok)throw Error('Flight audio unavailable');return response.arrayBuffer();
   }).then(bytes=>context.decodeAudioData(bytes)).then(buffer=>{flightBuffer=buffer;}).catch(console.warn);
 }
