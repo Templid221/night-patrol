@@ -73,10 +73,10 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
     const node=nearest({x:sites[0][0],z:sites[0][1]});
     unit.home.set(node.x,0,node.z);unit.mesh.position.copy(unit.home);
     unit.goal=node;unit.curb=unit.avoid=unit.recoveryPass=null;
-    unit.mesh.visible=true;unit.siren=true;unit.incidentResponse=true;
+    unit.mesh.visible=true;unit.siren=true;unit.incidentResponse=true;unit.parkedForResponse=false;
   }
   function deactivate(unit){
-    unit.siren=false;unit.mesh.visible=false;unit.incidentResponse=false;unit.goal=unit.curb=unit.recoveryPass=null;
+    unit.siren=false;unit.mesh.visible=false;unit.incidentResponse=false;unit.parkedForResponse=false;unit.goal=unit.curb=unit.recoveryPass=null;
   }
   function finish(repaired=false){
     if(job){
@@ -150,9 +150,9 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
     if(!car.damage){finish();return;}
     if(job.phase==='fire'){
       if(!car.onFire&&!car.needsFireResponse){deactivate(tender);firefighter.visible=spray.visible=mist.visible=false;queue.push(car);job=null;return;}
-      if(tender.mesh.position.distanceTo(p)>15)drive(tender,p,dt,23);
+      if(tender.mesh.position.distanceTo(p)>15){tender.parkedForResponse=false;drive(tender,p,dt,23);}
       else{
-        job.work+=dt;if(car.onFire)extinguish(dt,target.copy(p).add(new THREE.Vector3(0,car.height*.5,0)));
+        tender.parkedForResponse=true;job.work+=dt;if(car.onFire)extinguish(dt,target.copy(p).add(new THREE.Vector3(0,car.height*.5,0)));
         const nearbyFires=[car,...queue.filter(c=>c.onFire && c.mesh.position.distanceToSquared(p)<18**2)];
         for(const burning of nearbyFires)burning.fireIntensity=Math.max(.08,1-job.work/8);
         if(job.work>=8){

@@ -55,8 +55,8 @@ export function junctions(scene,spacing,land) {
       const atJunction=position=>Math.abs(position.x-request.x)<15&&Math.abs(position.z-request.z)<15;
       const towed=request.unit.towing?.mesh.position;
       const nearCenter=atJunction(p)||(towed&&atJunction(towed));
-      const stillApproaching=request.unit.siren&&request.unit.mesh.visible&&time-request.seenAt<.4;
-      if(!stillApproaching&&!nearCenter&&!request.releaseAt)request.releaseAt=time+1.1;
+      const stillApproaching=request.unit.siren&&request.unit.mesh.visible&&!request.unit.parkedForResponse&&time-request.seenAt<.4;
+      if(!stillApproaching&&(!nearCenter||request.unit.parkedForResponse)&&!request.releaseAt)request.releaseAt=time+1.1;
       if(request.releaseAt&&time>=request.releaseAt){
         priority.delete(id);lastPhase=-1;continue;
       }
@@ -81,7 +81,7 @@ export function junctions(scene,spacing,land) {
     const across=Math.round((p[cross]-spacing/2)/spacing)*spacing+spacing/2;
     const distance=(along-p[axis])*direction;
     const x=axis==='x'?along:across,z=axis==='x'?across:along;
-    if(distance>42||distance<10||Math.abs(p[cross]-across)>(pass?6:3)||!valid(x,z)||(goal[axis]-along)*direction<-.1)return true;
+    if(distance>42||distance<10||Math.abs(p[cross]-across)>(unit.claimed?8:pass?6:3)||!valid(x,z)||(goal[axis]-along)*direction<-.1)return true;
     const id=junctionKey(x,z);
     let request=priority.get(id);
     if(!request){

@@ -1,5 +1,5 @@
 import {createCustodyTransport} from './custodyTransport.js?v=49';
-import {createVehicleRescue} from './vehicleRescue.js?v=62';
+import {createVehicleRescue} from './vehicleRescue.js?v=63';
 import {createAccidentScene} from './accidentScene.js?v=49';
 import {ambulanceModel,spin} from './fleetModels.js?v=41';
 import {unlockAudio} from './gameAudio.js';
@@ -191,7 +191,7 @@ export function createDispatch(world) {
     staging.sort((a,b)=>(a.x-p.x)**2+(a.z-p.z)**2-(b.x-p.x)**2-(b.z-p.z)**2);
     const node=nearest(staging[0]);
     ambulance.home.set(node.x,0,node.z);ambulance.mesh.position.copy(ambulance.home);
-    ambulance.goal=node;ambulance.curb=null;ambulance.mesh.visible=true;ambulance.siren=true;ambulance.incidentResponse=true;
+    ambulance.goal=node;ambulance.curb=null;ambulance.parkedForResponse=false;ambulance.mesh.visible=true;ambulance.siren=true;ambulance.incidentResponse=true;
   }
   function finishAccident(){
     if(accident?.other && !accident.other.recoveryPending)accident.other.accidentHold=0;
@@ -205,9 +205,10 @@ export function createDispatch(world) {
     if(!fleet.includes(unit))fleet.push(unit);
   }
   const circuit=[[-3,1],[-3,-3],[3,-3],[3,1]].map(([x,z])=>nearest({x:x*step,z:z*step}));
-  let index=0,freeRoam=false;
+  let index=0;
   const point=new THREE.Vector3(),bypassPoint=new THREE.Vector3();
   const streetBlocked={};
+  const responderPriority={medical:4,fire:3,police:2,tow:1};
   function setRoadPosition(unit,out,x,z){
     out.set(x,0,z);
     out.y=z<unit.home.z+8&&Math.abs(x-unit.home.x)<.1&&z>=unit.home.z ? .42 : roadY(x,z);
@@ -230,11 +231,26 @@ export function createDispatch(world) {
     }
     return null;
   }
-  function passPolice(unit,dt,speed){
-    const pass=unit.recoveryPass,p=unit.mesh.position,q=pass.police.mesh.position;
+  function parkResponder(unit,dt){
+    unit.parkedForResponse=true;
+    const p=unit.mesh.position,yaw=unit.mesh.rotation.y;
+    const dx=Math.cos(yaw),dz=-Math.sin(yaw);
+    const axis=Math.abs(dx)>Math.abs(dz)?'x':'z',cross=axis==='x'?'z':'x';
+    const center=Math.round((p[cross]-half)/step)*step+half;
+    if(Math.abs(p[cross]-center)>6)return;
+    const side=axis==='x'?Math.sign(dx):-Math.sign(dz);
+    const target=center+side*4.8;
+    const offset=THREE.MathUtils.clamp(target-p[cross],-dt*3,dt*3);
+    if(Math.abs(offset)<.02)return;
+    bypassPoint.copy(p);bypassPoint[cross]+=offset;
+    setRoadPosition(unit,bypassPoint,bypassPoint.x,bypassPoint.z);
+    if(!blockerAt(unit,bypassPoint,axis==='x'))p.copy(bypassPoint);
+  }
+  function passResponder(unit,dt,speed){
+    const pass=unit.recoveryPass,p=unit.mesh.position,q=pass.blocker.mesh.position;
     const {axis,cross,direction,lane,offset}=pass;
-    const clearDistance=unit.halfW+pass.police.halfW+1;
-    if(!pass.police.mesh.visible||(p[axis]-q[axis])*direction>clearDistance||Math.abs(q[cross]-lane)>5){
+    const clearDistance=unit.halfW+pass.blocker.halfW+1;
+    if(!pass.blocker.mesh.visible||(p[axis]-q[axis])*direction>clearDistance||Math.abs(q[cross]-lane)>5){
       unit.recoveryPass=null;return false;
     }
     const approach=(q[axis]-p[axis])*direction;
@@ -243,7 +259,9 @@ export function createDispatch(world) {
     bypassPoint.copy(p);bypassPoint[axis]+=forward;bypassPoint[cross]+=sideStep;
     setRoadPosition(unit,bypassPoint,bypassPoint.x,bypassPoint.z);
     if(blockerAt(unit,bypassPoint,axis==='x'))return false;
-    unit.mesh.rotation.y=Math.atan2(p.z-bypassPoint.z,bypassPoint.x-p.x);
+    const desiredYaw=axis==='x'?(direction>0?0:Math.PI):direction>0?-Math.PI/2:Math.PI/2;
+    const angle=Math.atan2(p.z-bypassPoint.z,bypassPoint.x-p.x)-desiredYaw;
+    unit.mesh.rotation.y=desiredYaw+THREE.MathUtils.clamp(Math.atan2(Math.sin(angle),Math.cos(angle)),-.52,.52);
     p.copy(bypassPoint);unit.trafficWait=0;return true;
   }
   function drive(unit,target,dt,speed) {
@@ -274,20 +292,31 @@ export function createDispatch(world) {
       }
     }
     if(world.responderMayProceed&&!world.responderMayProceed(unit,unit.goal))return;
-    if(unit.recoveryPass&&passPolice(unit,dt,speed))return;
+    if(unit.recoveryPass&&passResponder(unit,dt,speed))return;
     const dx=unit.goal.x-p.x,dz=unit.goal.z-p.z;
     const distance=Math.hypot(dx,dz);
     if(distance<0.001) return;
     const fraction=Math.min(1,speed*dt/distance);
-    setRoadPosition(unit,point,p.x+dx*fraction,p.z+dz*fraction);
-    const alongX=Math.abs(dx)>Math.abs(dz);
+    const alongX=Math.abs(dx)>Math.abs(dz),axis=alongX?'x':'z',cross=alongX?'z':'x';
+    const direction=Math.sign(unit.goal[axis]-p[axis]),longitudinal=Math.abs(unit.goal[axis]-p[axis]);
+    const offset=unit.siren?1.9:3.2;
+    const right=alongX?direction:-direction;
+    if(unit.goal.links&&Math.abs(unit.goal[cross]-p[cross])<6&&longitudinal>4){
+      point.copy(p);
+      point[axis]+=Math.min(longitudinal,speed*dt)*direction;
+      const lane=unit.goal[cross]+right*offset*THREE.MathUtils.smoothstep(longitudinal,4,13);
+      point[cross]+=THREE.MathUtils.clamp(lane-p[cross],-speed*dt*.45,speed*dt*.45);
+      setRoadPosition(unit,point,point.x,point.z);
+    }else setRoadPosition(unit,point,p.x+dx*fraction,p.z+dz*fraction);
     const other=blockerAt(unit,point,alongX);
     if(other){
       if(other===streetBlocked)return;
       const q=other.mesh.position;
-      if(unit.emergency==='tow'&&!unit.towing&&other.emergency==='police'){
-        const axis=alongX?'x':'z',cross=alongX?'z':'x';
-        const direction=Math.sign(unit.goal[axis]-p[axis]);
+      const incidentBlocker=other.emergency||other.accidentHold>0||other.recoveryPending;
+      if(unit.siren&&incidentBlocker&&!unit.towing){
+        // Prefer the right side of a stationary responder or wreck. A
+        // second lane is considered only after checking its entire footprint.
+
         const lane=unit.goal[cross];
         const side=alongX?direction:-direction;
         for(const offset of [4.6*side,-4.6*side]){
@@ -298,19 +327,21 @@ export function createDispatch(world) {
             if(blockerAt(unit,bypassPoint,alongX)){clear=false;break;}
           }
           if(!clear)continue;
-          unit.recoveryPass={police:other,axis,cross,direction,lane,offset};
-          if(passPolice(unit,dt,speed))return;
+          unit.recoveryPass={blocker:other,axis,cross,direction,lane,offset};
+          if(passResponder(unit,dt,speed))return;
         }
         unit.recoveryPass=null;
       }
       // Two responders sharing the centre lane can retreat to the previous junction.
-      if(other.emergency&&other.goal&&!other.claimed&&unit.goal.links&&
+      const myPriority=responderPriority[unit.emergency]||0,otherPriority=responderPriority[other.emergency]||0;
+      const yields=myPriority<otherPriority||(myPriority===otherPriority&&fleet.indexOf(unit)>fleet.indexOf(other));
+      if(other.emergency&&other.goal&&!other.claimed&&unit.goal.links&&yields&&
         (other.goal.x-q.x)*dx+(other.goal.z-q.z)*dz<0){
         const back=nodes.get(key(unit.goal.x-Math.sign(dx)*(alongX?step:0),
           unit.goal.z-Math.sign(dz)*(alongX?0:step)));
         if(back){unit.avoid=unit.goal;unit.goal=back;}
       }
-      if((freeRoam||unit.emergency==='medical')&&unit.siren&&unit.goal.links){
+      if(unit.siren&&unit.goal.links&&(!other.emergency||yields||other.parkedForResponse)){
         unit.trafficWait=(unit.trafficWait||0)+dt;
         if(unit.trafficWait>=1.8){
           const ahead=unit.goal,axis=alongX?'x':'z',cross=alongX?'z':'x';
@@ -322,7 +353,7 @@ export function createDispatch(world) {
       return;
     }
     unit.trafficWait=0;
-    unit.mesh.rotation.set(0,Math.atan2(-dz,dx),Math.atan2(point.y-p.y,Math.min(distance,speed*dt)),'YXZ');
+    unit.mesh.rotation.set(0,Math.atan2(p.z-point.z,point.x-p.x),Math.atan2(point.y-p.y,Math.min(distance,speed*dt)),'YXZ');
     p.copy(point);
   }
 
@@ -363,7 +394,6 @@ export function createDispatch(world) {
     unlockAudio();car.siren=!car.siren;
   }
   function update(dt,player,driven,pursuit,backup,fire,level,blind,enforceTraffic=true) {
-    freeRoam=!enforceTraffic;
     time+=dt;scan-=dt;startAccident();
     for(const unit of cops)if(unit.claimed && unit.stop)release(unit);
     const desired=pursuit?Math.min(cops.length,5,1+level):backup?2:1;
@@ -409,12 +439,13 @@ export function createDispatch(world) {
       if(!unit.mesh.visible || unit===driven || unit.claimed)continue;
       const aircraftCall=crashUnits.get(unit);
       const incident=aircraftCall||(unit===accidentCop?accident:null);
-      unit.accident=Boolean(incident);
+      const wasParked=unit.parkedForResponse;
+      unit.accident=Boolean(incident);unit.parkedForResponse=false;
       if(incident){
         unit.siren=true;release(unit);
         const p=unit.mesh.position;
-        if(Math.hypot(p.x-incident.pos.x,p.z-incident.pos.z)>17)drive(unit,incident.pos,dt,aircraftCall?25:20);
-        else if(aircraftCall)aircraftCall.policeOnScene+=dt;
+        if(Math.hypot(p.x-incident.pos.x,p.z-incident.pos.z)>(wasParked?20:17))drive(unit,incident.pos,dt,aircraftCall?25:20);
+        else{parkResponder(unit,dt);if(aircraftCall)aircraftCall.policeOnScene+=dt;}
         continue;
       }
       const responding=response.has(unit);
@@ -427,13 +458,14 @@ export function createDispatch(world) {
         if(unit.district){unit.routeIndex=(unit.routeIndex+1)%unit.route.length;target=unit.route[unit.routeIndex];}
         else index=(index+1)%circuit.length;
       }
-      if(responding && Math.hypot(unit.mesh.position.x-target.x,unit.mesh.position.z-target.z)<13)continue;
+      if(responding && Math.hypot(unit.mesh.position.x-target.x,unit.mesh.position.z-target.z)<(wasParked?16:13)){parkResponder(unit,dt);continue;}
       drive(unit,target,dt,responding?29+level*2:12);
     }
     if(engine.mesh.visible && engine!==driven && !engine.claimed) {
-      engine.siren=Boolean(fire);
+      engine.siren=Boolean(fire);engine.parkedForResponse=Boolean(fire&&engine.mesh.position.distanceTo(fire)<=(engine.parkedForResponse?19:16));
       if(fire) {
-        if(engine.mesh.position.distanceTo(fire)>16) drive(engine,fire,dt,25);
+        if(!engine.parkedForResponse)drive(engine,fire,dt,25);
+        else parkResponder(engine,dt);
       } else if(engine.goal) drive(engine,engine.home,dt,12);
     }
     if(accident){
@@ -441,11 +473,11 @@ export function createDispatch(world) {
       const before=ambulance.mesh.position.clone();
       if(accident.phase==='respond'){
         if(ambulance.mesh.position.distanceTo(accident.pos)>17)drive(ambulance,accident.pos,dt,23);
-        else{accident.phase='treat';accident.onScene=0;ambulance.siren=false;}
+        else{accident.phase='treat';accident.onScene=0;ambulance.siren=false;ambulance.parkedForResponse=true;}
       }else if(accident.phase==='treat'){
-        accident.onScene+=dt;
+        accident.onScene+=dt;parkResponder(ambulance,dt);
         if(accident.onScene>=15){
-          accident.phase='transport';accident.age=0;ambulance.siren=true;
+          accident.phase='transport';accident.age=0;ambulance.siren=true;ambulance.parkedForResponse=false;
           ambulance.goal=nearest(ambulance.mesh.position);ambulance.curb=null;
           if(accident.other && !accident.other.recoveryPending)accident.other.accidentHold=0;
         }
@@ -471,7 +503,7 @@ export function createDispatch(world) {
   function reset(){
     index=0;for(const call of calls)if(call.patient)world.scene.remove(call.patient.root);calls.length=aircraftCalls.length=0;finishAccident();custody.reset();rescue.reset();
     for(const unit of [...cops,engine]){
-      release(unit);unit.siren=false;unit.accident=false;unit.disabled=0;unit.goal=unit.curb=unit.avoid=null;
+      release(unit);unit.siren=false;unit.accident=false;unit.parkedForResponse=false;unit.recoveryPass=null;unit.disabled=0;unit.goal=unit.curb=unit.avoid=null;
       if(unit.claimed)continue;
       unit.mesh.position.copy(unit.home);
       unit.mesh.rotation.set(0,-Math.PI/2,0,'YXZ');
