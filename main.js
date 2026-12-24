@@ -1,17 +1,18 @@
 import {applyVehicleDamage} from './vehicleDamage.js';
 import {createEngineAudio,createCityAudio,unlockAudio,setVolume,pauseAudio,setMenuMusic,setMusicVolume,playVehicleCrash,playTireSkid} from './gameAudio.js';
 import {createImpactEffects} from './aircraftEffects.js';
+import {createHackingDevice} from './hackingDevice.js?v=47';
 import {equipment} from './equipment.js?v=38';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=38';
-import {createCrimeSystem} from './crimeSystem.js?v=46';
+import {createCrimeSystem} from './crimeSystem.js?v=47';
 import { createDriving } from './driving.js?v=41';
 import { createMinimap } from './minimap.js?v=43';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
 import { buildGothamCity, landmarks } from './city.js?v=42';
-import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=streets-26';
+import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=47';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=28';
 
@@ -37,6 +38,7 @@ const {
   mainlandEdge, mainlandOuter, waterLevel, spawnY
 } = buildGothamCity(scene);
 const rig = createVigilanteRig(scene);
+const hackingDevice=createHackingDevice(scene);
 scene.add(camera);
 const rush = createRush(camera);
 const up = new THREE.Vector3(0,1,0);
@@ -310,8 +312,9 @@ function animateBones(dt, speed, run, sprint, t, cinematic=false) {
     ease(R.uaP,'z',-adduct);
     ease(R.faP,'x',elP);
   }
-  ease(R.uaN,'x',swN);
-  ease(R.faN,'x',elN);
+  ease(R.uaN,'x',swN);ease(R.uaN,'y',0);
+  ease(R.faN,'x',elN);ease(R.faN,'y',0);ease(R.faN,'z',0);
+  ease(R.faP,'y',0);ease(R.faP,'z',0);
   ease(R.uaN,'z',adduct);
 }
 
@@ -344,6 +347,7 @@ let pitch = 0.12;
 let smoothedCamDist = CAM_DIST;
 let shoulderOffset = 0;
 let flightView = 0;
+let hackView = 0;
 
 let selectedGear = null;
 let deployed = false;
@@ -525,7 +529,7 @@ characterCards.forEach(card => {
 });
 
 function openMenu() {
-  deployed = false;setMenuMusic(true);
+  deployed = false;hackingDevice.hide();setMenuMusic(true);
   engineAudio.update(1,driving,cars,playerPos,keys,false);
   keys.clear();
   grappleActive = false;
@@ -553,7 +557,7 @@ function closeMenuAndLock() {
 
 function showFailure(failure){
   if(!gameOver.hidden)return;
-  deployed=false;setMenuMusic(true);
+  deployed=false;hackingDevice.hide();setMenuMusic(true);
   keys.clear();
   grappleActive=false;
   grappleCable.visible=hook.visible=anchorMarker.visible=false;
@@ -579,7 +583,7 @@ function showFailure(failure){
   retryRun.focus();
 }
 function restartRun(toMenu){
-  driving.reset();
+  hackingDevice.hide();hackView=0;driving.reset();
   zipline.stop();
   playerPos.set(0,spawnY,10);
   playerVel.set(0,0,0);
@@ -615,7 +619,7 @@ renderer.domElement.addEventListener('mousedown',e=>{
   if (!deployed || paused || driving.car || zipline.riding || grappleActive || shockSlamPending) return;
   if (e.button!==0 && e.button!==2) return;
   if(e.button===0 && gear.mode && (diving() || gliding))return;
-  facing=yaw+Math.PI;
+  facing=yaw+hackView*.94+Math.PI;
   crime.attack(e.button===2);
 });
 
@@ -1209,10 +1213,14 @@ function updateSimulation(dt) {
   }
 
   const arm=selectedCharacter==='joker'?jokerRig?.bones.rightArm:useGLB?batRig?.uaP:rig.rightArm.shoulder;
+  const gadgetBusy=gadgetPose&&clock.elapsedTime-gadgetPoseStart<(gadgetPose==='shock'?.6:.45);
+  const terminal=crime.hacking;
+  hackingDevice.update(dt,{active:terminal.active,interrupted:!deployed||!grounded||(selectedCharacter==='batman'&&useGLB&&!batRig)||Boolean(driving.car)||grappleActive||zipline.riding||shockSlamPending||gadgetBusy||crime.action>0,
+    joker:selectedCharacter==='joker',batRig:useGLB?batRig:null,jokerRig,fallback:rig,tap:terminal.tap,progress:terminal.progress});
   if (!grappleActive && !zipline.riding) combatPose(arm,crime.action);
   updateCableVisual(dt);
   rush(dt,grappleActive ? Math.min(1,playerVel.length()/66) : zipline.riding ? 0.32 : diving()?Math.min(1,-playerVel.y/44):0);
-  const armed=deployed && !driving.car && !zipline.riding && !grappleActive && !gliding && !diving() && !shockSlamPending && !crime.action;
+  const armed=deployed && !driving.car && !zipline.riding && !grappleActive && !gliding && !diving() && !shockSlamPending && !crime.action && !hackingDevice.pose;
   if(armed && gear.mode && arm){
     arm.rotation.x=-1.47+pitch;
     arm.rotation.z=0;
@@ -1228,7 +1236,8 @@ function updateSimulation(dt) {
   }
   const pivot = new THREE.Vector3(playerPos.x, playerPos.y + (driving.car ? 1.4 : deployed ? 1.85 * HERO_SCALE : MODEL_HEIGHT * 0.53), playerPos.z);
   // Slide beside the firing shoulder, keeping the gauntlet clear of the cape.
-  shoulderOffset += ((grappleActive ? -1.65 : armed && gear.mode?1.25:0) - shoulderOffset) * (1-Math.exp(-dt*14));
+  hackView=THREE.MathUtils.damp(hackView,hackingDevice.pose*(1-Math.min(1,horizSpeed/3)),8,dt);
+  shoulderOffset += ((grappleActive ? -1.65 : hackingDevice.pose ? .60*hackView : armed && gear.mode ? 1.25 : 0) - shoulderOffset) * (1-Math.exp(-dt*14));
   pivot.addScaledVector(right,shoulderOffset);
   // Leave the left side of the live city view open for loadout cards.
   const previewOffset = !deployed && gameOver.hidden && window.innerWidth > 650 ? -camera.getFilmWidth() * 0.23 : 0;
@@ -1236,13 +1245,14 @@ function updateSimulation(dt) {
     camera.filmOffset = previewOffset;
     camera.updateProjectionMatrix();
   }
-  const cameraDistance = driving.car ? 10.5 : gliding ? 8.8 : CAM_DIST;
+  const cameraDistance = driving.car ? 10.5 : gliding ? 8.8 : CAM_DIST-.75*hackView;
   flightView=THREE.MathUtils.damp(flightView,gliding?1:0,6,dt);
-  const viewPitch=THREE.MathUtils.clamp(pitch+flightView*0.35,-1.25,1.25);
+  const viewPitch=THREE.MathUtils.clamp(pitch+flightView*0.35+hackView*.14,-1.25,1.25);
+  const viewYaw=yaw+hackView*.94;
   const camOffset = new THREE.Vector3(
-    Math.sin(yaw) * Math.cos(viewPitch),
+    Math.sin(viewYaw) * Math.cos(viewPitch),
     Math.sin(viewPitch),
-    Math.cos(yaw) * Math.cos(viewPitch)
+    Math.cos(viewYaw) * Math.cos(viewPitch)
   ).multiplyScalar(cameraDistance);
 
   let targetDist = cameraDistance;

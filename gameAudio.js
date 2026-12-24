@@ -18,6 +18,7 @@ export function audioOutput(){
 export function unlockAudio(){
   const audio=audioOutput();
   if(audio?.context.state==='suspended')audio.context.resume().then(updateMusic).catch(()=>{});
+  if(audio)loadHackSounds();
   if(audio && !musicLoad){
     musicLoad=fetch('assets/audio/night-patrol-menu.wav').then(r=>{
       if(!r.ok)throw Error('Menu audio unavailable');
@@ -278,4 +279,29 @@ export function playTireSkid(strength){
   source.buffer=impactNoise;filter.type='bandpass';filter.frequency.value=2200;filter.Q.value=2;
   gain.gain.setValueAtTime(.035*strength,t);gain.gain.exponentialRampToValueAtTime(.001,t+.24);
   source.connect(filter).connect(gain).connect(worldGain);source.start(t);source.stop(t+.26);
+}
+
+// The seven isolated Sound-generated cues share one small decoded audio
+// buffer and the same master/pause routing as the rest of the city audio.
+let hackBuffer,hackLoad;
+const hackCues={connect:[0,.65],key:[.68,.36],error:[1.07,.55],success:[1.65,.61],
+  hint:[2.29,1.06],scan:[3.38,.23],disconnect:[3.64,.69]};
+function loadHackSounds(){
+  if(!context||hackLoad)return;
+  hackLoad=fetch('assets/audio/hacking-cues.wav').then(response=>{
+    if(!response.ok)throw Error('Hacking effects unavailable');
+    return response.arrayBuffer();
+  }).then(bytes=>context.decodeAudioData(bytes)).then(buffer=>{hackBuffer=buffer;}).catch(console.warn);
+}
+export function playHackSound(event,joker=false){
+  if(!context||context.state!=='running'||suspended)return;
+  const cue=hackCues[event];
+  if(!hackBuffer){loadHackSounds();return;}
+  if(!cue)return;
+  const source=context.createBufferSource(),gain=context.createGain();
+  source.buffer=hackBuffer;source.playbackRate.value=joker?1.10:1;
+  gain.gain.value=event==='scan' ? .16 : .24;
+  source.connect(gain).connect(worldGain);
+  source.onended=()=>{source.disconnect();gain.disconnect();};
+  source.start(context.currentTime,cue[0],cue[1]);
 }

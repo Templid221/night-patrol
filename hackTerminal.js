@@ -1,3 +1,4 @@
+import {playHackSound} from './gameAudio.js';
 import {PUZZLE_KEYS,puzzleView,puzzleProgress} from './missionPuzzles.js?v=45';
 import {inTimingWindow,timingWindow} from './missionObjectives.js?v=46';
 
@@ -56,13 +57,17 @@ export function createHackTerminal(){
   const progressLabel=document.getElementById('hackProgressLabel'),fill=document.getElementById('hackProgressFill');
   const status=document.getElementById('hackFeedback'),hintLabel=document.getElementById('hackHint'),threat=document.getElementById('hackThreat');
   let previousTask=null,signature='',lastWounds=0,notice=null,until=0,lastKey=null;
+  let tap=0,progressValue=0,jokerTheme=false,scanStep=0;
   const now=()=>performance.now();
-  function hide(){
+  function hide(silent=false){
     if(root.hidden&&previousTask===null)return;
+    if(!silent&&!root.hidden)playHackSound('disconnect',jokerTheme);
+    progressValue=0;scanStep=0;
     root.hidden=true;previousTask=null;signature='';notice=null;until=0;lastKey=null;delete root.dataset.tone;
   }
-  function feedback(tone,text,key=null){
+  function feedback(tone,text,key=null,sound=null){
     if(root.hidden)return;
+    if(sound){tap++;playHackSound(sound,jokerTheme);}
     notice={tone,text};until=now()+(tone==='solved'?750:1150);lastKey=key;signature='';
     // Restart the brief animation for consecutive key presses of the same kind.
     root.classList.remove('hack-react');root.dataset.tone=tone;
@@ -72,11 +77,13 @@ export function createHackTerminal(){
     const active=task&&(task.clue||['puzzle','code','timing'].includes(task.kind));
     const timestamp=now();
     if(!root.hidden&&notice?.tone==='solved'&&timestamp<until&&task!==previousTask){
-      setText(status,notice.text);fill.style.width='100%';setText(progressLabel,'ACCESS GRANTED');return;
+      setText(status,notice.text);fill.style.width='100%';setText(progressLabel,'ACCESS GRANTED');progressValue=1;return;
     }
     if(!active||!near){hide();return;}
     if(previousTask!==task||root.hidden){
-      root.hidden=false;signature='';previousTask=task;lastWounds=wounds;notice=null;until=0;lastKey=null;
+      const connecting=root.hidden;
+      root.hidden=false;signature='';previousTask=task;lastWounds=wounds;notice=null;until=0;lastKey=null;scanStep=0;
+      jokerTheme=joker;if(connecting)playHackSound('connect',joker);
       delete root.dataset.tone;
     }
     if(wounds>lastWounds)feedback('error','UNDER ATTACK · MOVE TO COVER');
@@ -98,12 +105,14 @@ export function createHackTerminal(){
     }else if(kind==='code'||kind==='clue'){
       description=kind==='clue'?'Hold X to acquire the security clue. Remember the sequence and the decoding rule.':`${plan.codeRule}. Use 7, 8, 9 or 0 to enter each digit.`;
       progress=kind==='clue'?Math.min(1,plan.progress/task.seconds):plan.input/plan.code.length;
+      if(kind==='clue'){const scan=Math.floor(progress*4);if(scan>scanStep){tap++;playHackSound('scan',joker);}scanStep=scan;}
       progressText=kind==='clue'?'SCANNING SECURITY RECORD':`CIPHER ${plan.input}/${plan.code.length}`;
       keyHint=kind==='clue'?'X · HOLD TO SCAN':`Y · REVIEW CLUE −${2+plan.round}s`;
     }else{
       description='Wait until the moving marker enters the green band, then press X. Repeat for every override.';
       progress=plan.successes/task.cycles;progressText=`OVERRIDES ${plan.successes}/${task.cycles}`;keyHint='X · EXECUTE IN GREEN';
     }
+    progressValue=progress;
     setText(instruction,description);setText(progressLabel,progressText);fill.style.width=`${progress*100}%`;
     setText(hintLabel,keyHint);setText(threat,blocked?'GUARDS BLOCKING ACCESS':wanted||heat?'PURSUIT ACTIVE':'EXPOSED · STAY ALERT');
     threat.classList.toggle('danger',Boolean(blocked||wanted||heat||wounds>0&&notice?.tone==='error'));
@@ -131,5 +140,5 @@ export function createHackTerminal(){
       timing.classList.toggle('ready',timingReady);
     }
   }
-  return {update,feedback,hide};
+  return {update,feedback,hide,get active(){return !root.hidden;},get tap(){return tap;},get progress(){return progressValue;}};
 }

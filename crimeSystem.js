@@ -1,5 +1,5 @@
 import {enterPuzzle,puzzleHint} from './missionPuzzles.js?v=45';
-import {createHackTerminal} from './hackTerminal.js?v=46';
+import {createHackTerminal} from './hackTerminal.js?v=47';
 import {batTypes,jokerTypes,createMissionPlan,currentTask,taskProgress,nextTask,inTimingWindow} from './missionObjectives.js?v=46';
 import {playAircraftCrash} from './gameAudio.js';
 import {interceptors} from './interceptors.js?v=45';
@@ -200,7 +200,7 @@ export function createCrimeSystem(world) {
   function fail(reason,kind='quota') {
     if(failed)return;
     failed={reason,kind,role,round,progress:roundProgress,quota:roundQuota};
-    dispatch.mute();hackTerminal.hide();
+    dispatch.mute();hackTerminal.hide(true);
     panel.hidden=marker.hidden=taskPanel.hidden=true;
   }
   function creditIncident(count=1) {
@@ -344,7 +344,7 @@ export function createCrimeSystem(world) {
     if(!mission)return;
     const plan=mission.plan,task=currentTask(plan);
     if(task.kind==='code'||task.kind==='puzzle')plan.puzzleSolved=true;
-    if(['code','puzzle','timing'].includes(task.kind))hackTerminal.feedback('solved','ACCESS GRANTED · OBJECTIVE UPDATED');
+    if(['code','puzzle','timing'].includes(task.kind))hackTerminal.feedback('solved','ACCESS GRANTED · OBJECTIVE UPDATED',null,'success');
     if(task.carry){plan.carrying=true;if(joker)objectiveAlarm('Theft reported · get to the escape point');}
     if(task.rescue){
       plan.rescued=true;hostage.root.visible=true;hostage.root.rotation.set(0,0,0);
@@ -399,11 +399,11 @@ export function createCrimeSystem(world) {
       if(inTimingWindow(plan)){
         plan.successes++;plan.phase=0;
         if(plan.successes>=task.cycles)advanceTask();
-        else{say('Override step accepted');hackTerminal.feedback('accepted','SIGNAL ACCEPTED · NEXT OVERRIDE');}
+        else{say('Override step accepted');hackTerminal.feedback('accepted','SIGNAL ACCEPTED · NEXT OVERRIDE',null,'key');}
       }else{
         plan.phase=0;mission.remaining=Math.max(1,mission.remaining-3);
         if(joker)objectiveAlarm('Mistimed override · security alert');
-        say('Too early or late · wait for the green window');hackTerminal.feedback('error','MISSED WINDOW · −3s');
+        say('Too early or late · wait for the green window');hackTerminal.feedback('error','MISSED WINDOW · −3s',null,'error');
       }
     }
   }
@@ -412,7 +412,7 @@ export function createCrimeSystem(world) {
     const plan=mission.plan,task=currentTask(plan);
     if(!nearbyTask(task))return;
     if(task.kind==='puzzle'){
-      if((task.guardSafe&&guardDanger())||(task.stealth&&policeDanger())){say('Use smoke or clear the guards first');hackTerminal.feedback('error','ACCESS BLOCKED · GUARDS NEARBY');return;}
+      if((task.guardSafe&&guardDanger())||(task.stealth&&policeDanger())){say('Use smoke or clear the guards first');hackTerminal.feedback('error','ACCESS BLOCKED · GUARDS NEARBY',null,'error');return;}
       const result=enterPuzzle(plan.puzzle,number);
       if(result==='ignored')return;
       if(joker)objectiveAlarm('Terminal intrusion detected');
@@ -421,8 +421,8 @@ export function createCrimeSystem(world) {
         mission.remaining=Math.max(1,mission.remaining-(3+round));
         say('Incorrect input · terminal reset');
         if(joker)objectiveAlarm('Security alert · incorrect terminal input');
-        hackTerminal.feedback('error','INVALID INPUT · RESET · −'+(3+round)+'s',number);
-      }else hackTerminal.feedback('accepted','INPUT REGISTERED',number);
+        hackTerminal.feedback('error','INVALID INPUT · RESET · −'+(3+round)+'s',number,'error');
+      }else hackTerminal.feedback('accepted','INPUT REGISTERED',number,'key');
       return;
     }
     if(task.kind!=='code')return;
@@ -430,12 +430,12 @@ export function createCrimeSystem(world) {
     if(plan.code[plan.input]===number){
       plan.input++;
       if(plan.input===plan.code.length)advanceTask();
-      else hackTerminal.feedback('accepted','DIGIT ACCEPTED',number);
+      else hackTerminal.feedback('accepted','DIGIT ACCEPTED',number,'key');
     }else{
       plan.input=0;plan.hint=2.5;
       mission.remaining=Math.max(1,mission.remaining-(3+round));
       if(joker)objectiveAlarm('Wrong code · security alert');
-      say('Incorrect sequence · try again');hackTerminal.feedback('error','INVALID CIPHER · RESET · −'+(3+round)+'s',number);
+      say('Incorrect sequence · try again');hackTerminal.feedback('error','INVALID CIPHER · RESET · −'+(3+round)+'s',number,'error');
     }
   }
   function assist(){
@@ -445,9 +445,9 @@ export function createCrimeSystem(world) {
       if(task.kind==='puzzle'){
         plan.puzzle.hint=puzzleHint(plan.puzzle);plan.hint=4;
         mission.remaining=Math.max(1,mission.remaining-penalty);
-        say('Terminal hint · time penalty '+penalty+'s');hackTerminal.feedback('accepted','HINT AVAILABLE · −'+penalty+'s');return;
+        say('Terminal hint · time penalty '+penalty+'s');hackTerminal.feedback('accepted','HINT AVAILABLE · −'+penalty+'s',null,'hint');return;
       }
-      if(task.kind==='code'){plan.hint=4;mission.remaining=Math.max(1,mission.remaining-penalty);say('Security clue reviewed · time penalty '+penalty+'s');hackTerminal.feedback('accepted','CLUE DECRYPTED · −'+penalty+'s');return;}
+      if(task.kind==='code'){plan.hint=4;mission.remaining=Math.max(1,mission.remaining-penalty);say('Security clue reviewed · time penalty '+penalty+'s');hackTerminal.feedback('accepted','CLUE DECRYPTED · −'+penalty+'s',null,'hint');return;}
     }
     if(joker && atBay()){gear.refill();say('Sniper ammunition replenished');return;}
     if(task)say('Next objective · '+task.title+' · '+Math.round(task.point.distanceTo(player))+' m');
@@ -664,7 +664,7 @@ export function createCrimeSystem(world) {
     }
   }
   function reset(newRole) {
-    hackTerminal.hide();
+    hackTerminal.hide(true);
     credits=2;stolen=new WeakSet();gear.reset();speedingTime=arrestGrace=policeShotAt=searchDelay=escapeDuration=0;hiddenNow=false;
     role=newRole;missionDeck=[];loot.visible=false;
     joker=role==='joker';
@@ -1068,9 +1068,9 @@ export function createCrimeSystem(world) {
   }
   function update(dt,pos,selected,deployed) {
     panel.hidden=!deployed;
-    if(!deployed) {marker.hidden=true;taskPanel.hidden=true;loot.visible=false;hackTerminal.hide();dispatch.mute();return;}
+    if(!deployed) {marker.hidden=true;taskPanel.hidden=true;loot.visible=false;hackTerminal.hide(true);dispatch.mute();return;}
     if(role!==selected) reset(selected);
-    if(failed){panel.hidden=marker.hidden=taskPanel.hidden=true;hackTerminal.hide();return;}
+    if(failed){panel.hidden=marker.hidden=taskPanel.hidden=true;hackTerminal.hide(true);return;}
     player.copy(pos);
     if(!wanted && pos.y<12) lastSeen.copy(pos);
     time+=dt;
@@ -1144,7 +1144,7 @@ export function createCrimeSystem(world) {
     }
     display();
   }
-  return {update,attack,reset,interact,codeInput,assist,reportAccident(pos,other,source){
+  return {update,attack,reset,interact,codeInput,assist,get hacking(){return hackTerminal;},reportAccident(pos,other,source){
       dispatch.reportAccident(pos,other,source);
       if(other?.onFire || source?.onFire)say("Vehicle fire reported · fire and recovery units responding");
       else if(other)say("Accident reported · police, EMS and recovery responding");

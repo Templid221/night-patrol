@@ -262,6 +262,7 @@ export function createVigilanteRig(scene) {
     mixer: null,
     actions: {},
     activeAction: null,
+    head:headGroup,
     leftArm,
     rightArm,
     leftLeg,
@@ -290,6 +291,10 @@ export function animateVigilante(rig, { speed, grounded, gliding, grappleActive 
     return;
   }
 
+  rig.head.rotation.x=THREE.MathUtils.damp(rig.head.rotation.x,0,14,dt);
+  for(const arm of [rig.leftArm,rig.rightArm]){
+    arm.shoulder.rotation.y=0;arm.elbow.rotation.y=0;arm.elbow.rotation.z=0;
+  }
   if (gliding) {
     rig.leftArm.shoulder.rotation.set(-0.3, 0, -1.35);
     rig.rightArm.shoulder.rotation.set(-0.3, 0, 1.35);
