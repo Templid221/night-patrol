@@ -72,11 +72,11 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
     sites.sort((a,b)=>(a[0]-p.x)**2+(a[1]-p.z)**2-(b[0]-p.x)**2-(b[1]-p.z)**2);
     const node=nearest({x:sites[0][0],z:sites[0][1]});
     unit.home.set(node.x,0,node.z);unit.mesh.position.copy(unit.home);
-    unit.goal=node;unit.curb=unit.avoid=null;
+    unit.goal=node;unit.curb=unit.avoid=unit.recoveryPass=null;
     unit.mesh.visible=true;unit.siren=true;unit.incidentResponse=true;
   }
   function deactivate(unit){
-    unit.siren=false;unit.mesh.visible=false;unit.incidentResponse=false;unit.goal=unit.curb=null;
+    unit.siren=false;unit.mesh.visible=false;unit.incidentResponse=false;unit.goal=unit.curb=unit.recoveryPass=null;
   }
   function finish(repaired=false){
     if(job){
@@ -176,7 +176,7 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
         if(job.work>=7)finish(true);
       }else{
         mesh.rotation.y=Math.atan2(p.z-mesh.position.z,mesh.position.x-p.x);
-        tow.siren=true;job.phase='hook';job.work=0;job.origin.copy(p);car.towedBy=tow;tow.towing=car;
+        tow.siren=true;tow.recoveryPass=null;job.phase='hook';job.work=0;job.origin.copy(p);car.towedBy=tow;tow.towing=car;
       }
       if(tow.modelRoot)spin(tow.modelRoot,before.distanceTo(mesh.position));
     }else if(job.phase==='hook'){

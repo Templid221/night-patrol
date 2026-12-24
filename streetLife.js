@@ -1,5 +1,5 @@
 import {fleetViews} from './fleetModels.js?v=41';
-import { junctions, trafficGrid } from './junctions.js?v=60';
+import { junctions, trafficGrid } from './junctions.js?v=61';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
 // Almost everything is drawn as instanced batches (one draw call per kind of object).
@@ -490,9 +490,10 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   }
 
   const priorityLanes=[];
-  function collectPriorityLanes(observer){
+  function collectPriorityLanes(observer,freeRoam){
     priorityLanes.length=0;
     for(const unit of fleet){
+      if(!freeRoam&&unit.emergency!=='medical')continue;
       if(!unit.siren||!unit.goal||!unit.mesh.visible||unit.claimed||unit.mesh.position.distanceToSquared(observer)>455**2)continue;
       const p=unit.mesh.position,dx=unit.goal.x-p.x,dz=unit.goal.z-p.z;
       const axis=Math.abs(dx)>=Math.abs(dz)?'x':'z',cross=axis==='x'?'z':'x';
@@ -519,8 +520,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   }
   let spawnClock=0;
   function updateTraffic(dt, observer,freeRoam=false) {
-    if(freeRoam)collectPriorityLanes(observer);
-    else priorityLanes.length=0;
+    collectPriorityLanes(observer,freeRoam);
     time += dt;
     refreshBlocks(Math.round(observer.x/blockSpacing), Math.round(observer.z/blockSpacing));
     views.begin();

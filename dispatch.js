@@ -1,5 +1,5 @@
 import {createCustodyTransport} from './custodyTransport.js?v=49';
-import {createVehicleRescue} from './vehicleRescue.js?v=56';
+import {createVehicleRescue} from './vehicleRescue.js?v=61';
 import {createAccidentScene} from './accidentScene.js?v=49';
 import {ambulanceModel,spin} from './fleetModels.js?v=41';
 import {unlockAudio} from './gameAudio.js';
@@ -206,7 +206,46 @@ export function createDispatch(world) {
   }
   const circuit=[[-3,1],[-3,-3],[3,-3],[3,1]].map(([x,z])=>nearest({x:x*step,z:z*step}));
   let index=0,freeRoam=false;
-  const point=new THREE.Vector3();
+  const point=new THREE.Vector3(),bypassPoint=new THREE.Vector3();
+  const streetBlocked={};
+  function setRoadPosition(unit,out,x,z){
+    out.set(x,0,z);
+    out.y=z<unit.home.z+8&&Math.abs(x-unit.home.x)<.1&&z>=unit.home.z ? .42 : roadY(x,z);
+  }
+  function blockerAt(unit,position,alongX){
+    const p=unit.mesh.position;
+    for(const b of nearby(position,4)){
+      if(b.bridgeDeck||b.max.y<=position.y+.5||b.min.y>=position.y+unit.height)continue;
+      if(position.x>b.min.x-1&&position.x<b.max.x+1&&position.z>b.min.z-1&&position.z<b.max.z+1)return streetBlocked;
+    }
+    for(const other of cars){
+      if(other===unit||other.towedBy===unit)continue;
+      const q=other.mesh.position;
+      if(Math.abs(q.x-position.x)>8||Math.abs(q.z-position.z)>8||Math.abs(q.y-position.y)>1.7)continue;
+      const clearance=unit.halfW+other.halfW+.15;
+      const lateral=Math.abs(alongX?q.z-position.z:q.x-position.x);
+      const across=Math.abs(Math.sin(other.mesh.rotation.y+(alongX?0:Math.PI/2)));
+      if(lateral<unit.halfD+other.halfD+across*(other.halfW-other.halfD)&&
+        q.distanceToSquared(position)<clearance**2&&q.distanceToSquared(position)<q.distanceToSquared(p))return other;
+    }
+    return null;
+  }
+  function passPolice(unit,dt,speed){
+    const pass=unit.recoveryPass,p=unit.mesh.position,q=pass.police.mesh.position;
+    const {axis,cross,direction,lane,offset}=pass;
+    const clearDistance=unit.halfW+pass.police.halfW+1;
+    if(!pass.police.mesh.visible||(p[axis]-q[axis])*direction>clearDistance||Math.abs(q[cross]-lane)>5){
+      unit.recoveryPass=null;return false;
+    }
+    const approach=(q[axis]-p[axis])*direction;
+    const sideStep=THREE.MathUtils.clamp(lane+offset-p[cross],-dt*8,dt*8);
+    const forward=approach>0&&approach<clearDistance&&Math.abs(sideStep)>.001?0:Math.min(speed,10)*dt*direction;
+    bypassPoint.copy(p);bypassPoint[axis]+=forward;bypassPoint[cross]+=sideStep;
+    setRoadPosition(unit,bypassPoint,bypassPoint.x,bypassPoint.z);
+    if(blockerAt(unit,bypassPoint,axis==='x'))return false;
+    unit.mesh.rotation.y=Math.atan2(p.z-bypassPoint.z,bypassPoint.x-p.x);
+    p.copy(bypassPoint);unit.trafficWait=0;return true;
+  }
   function drive(unit,target,dt,speed) {
     const p=unit.mesh.position;
     if(unit.disabled>0 || unit.onFire || unit.towedBy) return;
@@ -235,49 +274,52 @@ export function createDispatch(world) {
       }
     }
     if(world.responderMayProceed&&!world.responderMayProceed(unit,unit.goal))return;
+    if(unit.recoveryPass&&passPolice(unit,dt,speed))return;
     const dx=unit.goal.x-p.x,dz=unit.goal.z-p.z;
     const distance=Math.hypot(dx,dz);
     if(distance<0.001) return;
     const fraction=Math.min(1,speed*dt/distance);
-    point.set(p.x+dx*fraction,0,p.z+dz*fraction);
-    point.y=point.z<unit.home.z+8 && Math.abs(point.x-unit.home.x)<0.1 && point.z>=unit.home.z
-      ?0.42:roadY(point.x,point.z);
-    for (const b of nearby(point,4)) {
-      if(b.bridgeDeck || b.max.y<=point.y+0.5 || b.min.y>=point.y+unit.height) continue;
-      if(point.x>b.min.x-1 && point.x<b.max.x+1 && point.z>b.min.z-1 && point.z<b.max.z+1) return;
-    }
-    for (const other of cars) {
-      if(other===unit || other.towedBy===unit) continue;
+    setRoadPosition(unit,point,p.x+dx*fraction,p.z+dz*fraction);
+    const alongX=Math.abs(dx)>Math.abs(dz);
+    const other=blockerAt(unit,point,alongX);
+    if(other){
+      if(other===streetBlocked)return;
       const q=other.mesh.position;
-      if(Math.abs(q.x-point.x)>8 || Math.abs(q.z-point.z)>8) continue;
-      const clearance=unit.halfW+other.halfW+0.15;
-      const alongX=Math.abs(dx)>Math.abs(dz);
-      const lateral=Math.abs(alongX?q.z-point.z:q.x-point.x);
-      const across=Math.abs(Math.sin(other.mesh.rotation.y+(alongX?0:Math.PI/2)));
-      if(lateral<unit.halfD+other.halfD+across*(other.halfW-other.halfD) &&
-        q.distanceToSquared(point)<clearance**2 && q.distanceToSquared(point)<q.distanceToSquared(p)) {
-        // Two responders share the centre lane. Divert one via the next
-        // parallel avenue when their assignments put them head-on.
-        if(other.emergency && other.goal && !other.claimed && unit.goal.links &&
-           (other.goal.x-q.x)*dx+(other.goal.z-q.z)*dz<0) {
-          const back=nodes.get(key(unit.goal.x-Math.sign(dx)*(alongX?step:0),
-            unit.goal.z-Math.sign(dz)*(alongX?0:step)));
-          if(back) {
-            unit.avoid=unit.goal;
-            unit.goal=back;
+      if(unit.emergency==='tow'&&!unit.towing&&other.emergency==='police'){
+        const axis=alongX?'x':'z',cross=alongX?'z':'x';
+        const direction=Math.sign(unit.goal[axis]-p[axis]);
+        const lane=unit.goal[cross];
+        const side=alongX?direction:-direction;
+        for(const offset of [4.6*side,-4.6*side]){
+          let clear=true;
+          for(const distance of [-5,0,5]){
+            bypassPoint.copy(q);bypassPoint[axis]+=distance;bypassPoint[cross]=lane+offset;
+            setRoadPosition(unit,bypassPoint,bypassPoint.x,bypassPoint.z);
+            if(blockerAt(unit,bypassPoint,alongX)){clear=false;break;}
           }
+          if(!clear)continue;
+          unit.recoveryPass={police:other,axis,cross,direction,lane,offset};
+          if(passPolice(unit,dt,speed))return;
         }
-        if(freeRoam&&unit.siren&&unit.goal.links){
-          unit.trafficWait=(unit.trafficWait||0)+dt;
-          if(unit.trafficWait>=1.8){
-            const ahead=unit.goal,axis=alongX?'x':'z',cross=alongX?'z':'x';
-            const previous=ahead.links.find(link=>link[cross]===ahead[cross]&&(link[axis]-p[axis])*(ahead[axis]-p[axis])<=0);
-            if(previous){unit.goal=previous;unit.avoid=ahead;}
-            unit.trafficWait=0;
-          }
-        }
-        return;
+        unit.recoveryPass=null;
       }
+      // Two responders sharing the centre lane can retreat to the previous junction.
+      if(other.emergency&&other.goal&&!other.claimed&&unit.goal.links&&
+        (other.goal.x-q.x)*dx+(other.goal.z-q.z)*dz<0){
+        const back=nodes.get(key(unit.goal.x-Math.sign(dx)*(alongX?step:0),
+          unit.goal.z-Math.sign(dz)*(alongX?0:step)));
+        if(back){unit.avoid=unit.goal;unit.goal=back;}
+      }
+      if((freeRoam||unit.emergency==='medical')&&unit.siren&&unit.goal.links){
+        unit.trafficWait=(unit.trafficWait||0)+dt;
+        if(unit.trafficWait>=1.8){
+          const ahead=unit.goal,axis=alongX?'x':'z',cross=alongX?'z':'x';
+          const previous=ahead.links.find(link=>link[cross]===ahead[cross]&&(link[axis]-p[axis])*(ahead[axis]-p[axis])<=0);
+          if(previous){unit.goal=previous;unit.avoid=ahead;}
+          unit.trafficWait=0;
+        }
+      }
+      return;
     }
     unit.trafficWait=0;
     unit.mesh.rotation.set(0,Math.atan2(-dz,dx),Math.atan2(point.y-p.y,Math.min(distance,speed*dt)),'YXZ');
@@ -399,17 +441,17 @@ export function createDispatch(world) {
       const before=ambulance.mesh.position.clone();
       if(accident.phase==='respond'){
         if(ambulance.mesh.position.distanceTo(accident.pos)>17)drive(ambulance,accident.pos,dt,23);
-        else{accident.phase='treat';accident.onScene=0;}
+        else{accident.phase='treat';accident.onScene=0;ambulance.siren=false;}
       }else if(accident.phase==='treat'){
         accident.onScene+=dt;
         if(accident.onScene>=15){
-          accident.phase='transport';accident.age=0;
+          accident.phase='transport';accident.age=0;ambulance.siren=true;
           ambulance.goal=nearest(ambulance.mesh.position);ambulance.curb=null;
           if(accident.other && !accident.other.recoveryPending)accident.other.accidentHold=0;
         }
       }else if(accident.phase==='transport'){
         if(ambulance.mesh.position.distanceTo(hospitalRoad)>15)drive(ambulance,hospitalRoad,dt,25);
-        else{accident.phase='unload';accident.unloadTime=0;}
+        else{accident.phase='unload';accident.unloadTime=0;ambulance.siren=false;}
       }else{
         accident.unloadTime+=dt;ambulance.siren=false;
       }

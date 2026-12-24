@@ -3,6 +3,7 @@
 const PERIOD=32;
 const WALK_START=21;
 const WALK_END=31;
+const SIGNAL_PRIORITY=new Set(['police','fire','medical']);
 function phase(axis,time) {
   const t=time%PERIOD-(axis==='x'?0:10);
   return t>=0 && t<6.5 ? 2 : t>=6.5 && t<8.5 ? 1 : 0;
@@ -67,7 +68,7 @@ export function junctions(scene,spacing,land) {
     }
   }
   function responderMayProceed(unit,goal,time){
-    if(!unit.siren||(unit.emergency!=='police'&&unit.emergency!=='fire'))return true;
+    if(!unit.siren||!SIGNAL_PRIORITY.has(unit.emergency))return true;
     const p=unit.mesh.position;
     const axis=Math.abs(goal.x-p.x)>=Math.abs(goal.z-p.z)?'x':'z',cross=opposite(axis);
     const direction=Math.sign(goal[axis]-p[axis]);
