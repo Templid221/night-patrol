@@ -1,5 +1,5 @@
 import {landmarks,districtSites} from './civic.js?v=49';
-export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSpacing, outerGridRadius, inland, coast, bridgeRoutes, ziplineRoutes, batmobile,jokermobile,depots }) {
+export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSpacing, outerGridRadius, inland, coast, bridgeRoutes, ziplineRoutes, batmobile,jokermobile,depots,helipads=[] }) {
   const panel = document.getElementById('minimap');
   const canvas = document.getElementById('mapCanvas');
   const location = document.getElementById('mapLocation');
@@ -211,7 +211,7 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
       z:mapZ+dx*Math.sin(rotation)+dz*Math.cos(rotation)
     });
   });
-  function update(dt,pos,heading,visible,driving,crime,repairTarget) {
+  function update(dt,pos,heading,visible,driving,crime,repairTarget,playerHeli) {
     panel.hidden = !visible;
     if (!visible) return;
     elapsed += dt;
@@ -443,6 +443,12 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
       ctx.strokeText('REPAIR',0,y>size-45?-24:28);ctx.fillText('REPAIR',0,y>size-45?-24:28);
       ctx.restore();
     }
+    for(const [index,pad] of helipads.entries()){
+      if(!local&&index%8!==0&&pad.distanceToSquared(pos)>220**2)continue;
+      const [x,y]=point(pad.x,pad.z);if(x<12||x>size-12||y<12||y>size-12)continue;
+      ctx.fillStyle='#173c3c';ctx.strokeStyle='#83e6ce';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(x,y,10,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.font='bold 13px Arial';ctx.textAlign='center';ctx.fillStyle='#e5fff5';ctx.fillText('H',x,y+4);
+    }
+    if(playerHeli?.landing&&!playerHeli.riding){const [wx,wy]=point(playerHeli.landing.x,playerHeli.landing.z),x=Math.max(13,Math.min(size-13,wx)),y=Math.max(13,Math.min(size-13,wy));ctx.strokeStyle='#91ffbd';ctx.lineWidth=3;ctx.beginPath();ctx.arc(x,y,15+pulse*4,0,Math.PI*2);ctx.stroke();ctx.fillStyle='#aaffcc';ctx.font='bold 11px Arial';ctx.textAlign='center';ctx.fillText('PICKUP',x,y-19);}
     for(const unit of crime.airUnits||[]){
       if(!unit.mesh.visible || unit.state==='wreck')continue;
       const [x,y]=point(unit.mesh.position.x,unit.mesh.position.z);

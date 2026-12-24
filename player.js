@@ -291,7 +291,7 @@ export function animateVigilante(rig, { speed, grounded, gliding, grappleActive 
     return;
   }
 
-  rig.head.rotation.x=THREE.MathUtils.damp(rig.head.rotation.x,0,14,dt);
+  rig.head.rotation.x=THREE.MathUtils.damp(rig.head.rotation.x,0,14,dt);rig.head.rotation.z=THREE.MathUtils.damp(rig.head.rotation.z,0,14,dt);
   for(const arm of [rig.leftArm,rig.rightArm]){
     arm.shoulder.rotation.y=0;arm.elbow.rotation.y=0;arm.elbow.rotation.z=0;
   }

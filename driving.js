@@ -5,14 +5,9 @@ import {spin} from './fleetModels.js?v=41';
 // used by AI traffic supports the player across the suspension bridge ramps.
 export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, blockSpacing, islandHalf, mainlandEdge, mainlandOuter,civilians=[],onCrash,onSkid }) {
   let current = null, hitCar=null;
-  let speed=0,flying=false,role,repair=0,impact=0,crashRecovery=0,crashAge=1,crashStrength=0,crashDirection=1,crashRoll=1,pitch=0,roll=0,skidClock=0;
+  let speed=0,role,repair=0,impact=0,crashRecovery=0,crashAge=1,crashStrength=0,crashDirection=1,crashRoll=1,pitch=0,roll=0,skidClock=0;
   const victims=new Map();
-  function toggleFlight(){
-    if(current?.owner!=='batman')return;
-    if(!flying)flying=true;
-    else if(surface(current.mesh.position.x,current.mesh.position.z)!==null &&
-      current.mesh.position.y<=surface(current.mesh.position.x,current.mesh.position.z)+0.1)flying=false;
-  }
+
   function crash(){
     const velocity=Math.abs(speed),direction=Math.sign(speed)||1;
     if(velocity>4.5){
@@ -120,11 +115,11 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
   function canDrive(x, z, yaw, y, boxes, localCars, localPeople) {
     const c = Math.cos(yaw), s = Math.sin(yaw);
     // Keep all four tyres on a road or the bridge deck.
-    if(!flying)for (const a of [-length, length]) for (const b of [-width, width]) {
+    for (const a of [-length, length]) for (const b of [-width, width]) {
       if (surface(x + a*c + b*s, z - a*s + b*c) === null) return false;
     }
     for (const box of boxes) {
-      if ((!flying && box.bridgeDeck) || box.max.y <= y + 0.48 || box.min.y >= y + current.height) continue;
+      if (box.bridgeDeck || box.max.y <= y + 0.48 || box.min.y >= y + current.height) continue;
       if (overlaps(x,z,yaw,(box.min.x+box.max.x)/2,(box.min.z+box.max.z)/2,
         (box.max.x-box.min.x)/2,(box.max.z-box.min.z)/2)) return false;
     }
@@ -137,7 +132,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
       const hx = other.halfW*oc + other.halfD*os, hz = other.halfW*os + other.halfD*oc;
       if (overlaps(x,z,yaw,p.x,p.z,hx,hz)) {
         // If traffic bumps into a stationary car, allow the player to move away.
-        if (Math.hypot(p.x-x,p.z-z) <= Math.hypot(p.x-current.mesh.position.x,p.z-current.mesh.position.z)+0.0001){hitCar=other;return false;}
+        if (Math.hypot(p.x-x,p.z-z) <= Math.hypot(p.x-current.mesh.position.x,p.z-current.mesh.position.z)+0.0001){hitCar=other.aircraftProxy?null:other;return false;}
       }
     }
     for(const person of localPeople){
@@ -162,7 +157,6 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     crashRecovery=Math.max(0,crashRecovery-dt);
     crashAge+=dt;
     const locked=repair>0 || crashRecovery>0 || current.onFire;
-    const lift=flying?(Number(keys.has('KeyZ'))-Number(keys.has('KeyX')))*23:0;
     const forward = keys.has('KeyW'), reverse = keys.has('KeyS');
     const throttle = Number(forward) - Number(reverse);
     const handbrake = locked || keys.has('Space');
@@ -174,12 +168,12 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     // A badly damaged vehicle can limp to the repair shop.
     if(current.damage>=95)speed=Math.sign(speed)*Math.min(6,Math.abs(speed));
     skidClock-=dt;
-    if(handbrake && Math.abs(oldSpeed)>12 && skidClock<=0 && !flying){
+    if(handbrake && Math.abs(oldSpeed)>12 && skidClock<=0){
       skidClock=.12;
       onSkid?.(current,Math.min(1,Math.abs(oldSpeed)/30));
     }
     const steer = Number(keys.has('KeyA')) - Number(keys.has('KeyD'));
-    const steps = Math.max(1, Math.ceil(Math.hypot(lift,speed)*dt/0.45));
+    const steps = Math.max(1, Math.ceil(Math.abs(speed)*dt/0.45));
     const step = dt / steps;
     const reach=Math.abs(speed)*dt+10;
     const obstacles=nearby(mesh.position,reach);
@@ -193,14 +187,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
       candidate.x += Math.cos(angle) * speed * step;
       candidate.z -= Math.sin(angle) * speed * step;
       const ground=surface(candidate.x,candidate.z);
-      let height=ground;
-      if(flying){
-        const floor=ground??1;
-        height=THREE.MathUtils.clamp(mesh.position.y+lift*step,floor,460);
-        if(Math.abs(height-mesh.position.y)>1 || Math.max(Math.abs(candidate.x),Math.abs(candidate.z))>mainlandOuter+150){
-          crash();break;
-        }
-      }
+      const height=ground;
       if (height === null || !canDrive(candidate.x,candidate.z,angle,height,obstacles,localCars,localPeople)) {
         crash();
         break;
@@ -211,7 +198,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
       mesh.position.copy(candidate);
       const front = surface(candidate.x+Math.cos(angle)*length*0.67,candidate.z-Math.sin(angle)*length*0.67);
       const rear = surface(candidate.x-Math.cos(angle)*length*0.67,candidate.z+Math.sin(angle)*length*0.67);
-      current.roadPitch=flying?0:front!==null && rear!==null?Math.atan2(front-rear,length*1.34):0;
+      current.roadPitch=front!==null && rear!==null?Math.atan2(front-rear,length*1.34):0;
       mesh.rotation.set(0,angle,current.roadPitch,'YXZ');
     }
     // Chassis weight transfer under acceleration and braking, followed by
@@ -228,7 +215,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
   }
 
   function leave(pos) {
-    if (!current || flying || repair>0 || Math.abs(speed) > 3) return false;
+    if (!current || repair>0 || Math.abs(speed) > 3) return false;
     const mesh = current.mesh, yaw = mesh.rotation.y;
     length=current.halfW;width=current.halfD;
     for (const side of [1,-1,2,-2]) {
@@ -264,11 +251,11 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
 
   function reset(){
     if(current){settle();leaveCar();}
-    current=null;speed=repair=impact=0;flying=false;victims.clear();
+    current=null;speed=repair=impact=0;victims.clear();
   }
 
-  return { closest, enter, update, leave, reset,toggleFlight,victims,
-    get flying(){return flying;},get impact(){return impact;},get repair(){return repair;},
+  return { closest, enter, update, leave, reset,victims,
+get impact(){return impact;},get repair(){return repair;},
     service(){if(current){clearDamage(current);repair=0;}},
     call(){if(current?.damage && !repair && Math.abs(speed)<1)repair=5;}, get car() { return current; }, get speed() { return speed; } };
 }

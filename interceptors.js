@@ -209,6 +209,7 @@ export function interceptors(scene,nearby,waterLevel=-1.8,onCrash){
         u.signs.visible=themed;u.beam.material=themed?u.jokerBeam:u.policeBeam;u.nav[0].material=themed?u.pinkNav:u.blueNav;
       }
       const {mesh,hub}=u,p=mesh.position;
+      if(u.playerControl){u.engaged=false;u.beam.visible=false;continue;}
       if(u.state!=='patrol'){u.engaged=false;u.beam.visible=false;updateCrash(u,dt);continue;}
       const aiding=u.friendly&&active&&(level>0||support)&&(u.id===patrolCenters.length||level>=3);
       const engaging=!u.friendly&&level>0&&response.has(u);

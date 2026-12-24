@@ -2,18 +2,20 @@ import {applyVehicleDamage} from './vehicleDamage.js';
 import {createEngineAudio,createCityAudio,createSirenAudio,unlockAudio,setVolume,pauseAudio,setMenuMusic,setMusicVolume,playVehicleCrash,playTireSkid} from './gameAudio.js';
 import {createImpactEffects} from './aircraftEffects.js';
 import {createHackingDevice} from './hackingDevice.js?v=47';
+import {createPlayerHelicopter} from './playerHelicopter.js?v=50';
+import {createCallPhone} from './callPhone.js?v=50';
 import {poseMissionAction} from './missionActions.js?v=48';
 import {equipment} from './equipment.js?v=38';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=38';
-import {createCrimeSystem} from './crimeSystem.js?v=49';
-import { createDriving } from './driving.js?v=41';
-import { createMinimap } from './minimap.js?v=49';
+import {createCrimeSystem} from './crimeSystem.js?v=50';
+import { createDriving } from './driving.js?v=50';
+import { createMinimap } from './minimap.js?v=50';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
-import { buildGothamCity, landmarks } from './city.js?v=49';
-import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=47';
+import { buildGothamCity, landmarks } from './city.js?v=50';
+import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=50';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=28';
 
@@ -34,12 +36,13 @@ renderer.shadowMap.autoUpdate = false;
 document.body.appendChild(renderer.domElement);
 
 const {
-  fleet, batmobile, jokermobile, ranRed, sabotageSignals, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, preserveCar, terminalX, terminalY, colliders, roofPerches, cars,
+  fleet, batmobile, jokermobile, ranRed, sabotageSignals, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
   updateTraffic, updatePedestrians, civilians,hitCivilian,resetCivilians,updateHarbor, updateLighting,boatBounds, islandHalf,
   mainlandEdge, mainlandOuter, waterLevel, spawnY
 } = buildGothamCity(scene);
 const rig = createVigilanteRig(scene);
 const hackingDevice=createHackingDevice(scene);
+const callPhone=createCallPhone(scene);
 scene.add(camera);
 const rush = createRush(camera);
 const up = new THREE.Vector3(0,1,0);
@@ -65,9 +68,11 @@ function speedLimit(pos) {
 }
 const crime=createCrimeSystem({scene,camera,nearby,driving,fleet,cars,ranRed,sabotageSignals,speedLimit,gear,hit:()=>impactShake=0.45,
   bridgeRoutes,blockSpacing,outerGridRadius,inland,coast,stations:landmarks,civilians,hitCivilian,airPatrol,waterLevel,islandHalf,preserveCar,
-  protectedTraversal:()=>grappleActive || zipline.riding || (!grounded && !driving.car && playerVel.y<-5),
-  interacting:()=>keys.has('KeyX'),canInteract:()=>grounded&&!driving.car&&!grappleActive&&!zipline.riding,heading:()=>facing,
+  protectedTraversal:()=>playerHeli.riding || grappleActive || zipline.riding || (!grounded && !driving.car && playerVel.y<-5),
+  interacting:()=>keys.has('KeyX'),canInteract:()=>grounded&&!driving.car&&!playerHeli.riding&&!grappleActive&&!zipline.riding,heading:()=>facing,
   hand:handPosition});
+const playerHeli=createPlayerHelicopter(scene,{nearby,pads:helipads,fleet,cars,aircraft:()=>crime.aircraft,waterLevel,islandHalf,mainlandEdge,mainlandOuter,step:blockSpacing});
+let heliNotice=0;
 function handPosition(){
     if(selectedCharacter==='joker' && jokerRig) return jokerRig.bones.rightHand.getWorldPosition(jokerRig.muzzle);
     if(useGLB && batRig) return batRig.faP.localToWorld(new THREE.Vector3(0.27,-0.23,0.07));
@@ -75,6 +80,7 @@ function handPosition(){
 }
 const controlHints = document.getElementById('controlHints');
 const walkingControls = controlHints.textContent;
+const helicopterControls='W/S Fly · A/D Turn · Z Rise · X Descend · Space Hover · Shift Boost · G Exit when landed · M Map · K Controls';
 const engineAudio=createEngineAudio();
 const cityAudio=createCityAudio();
 const sirenAudio=createSirenAudio();
@@ -82,7 +88,7 @@ document.addEventListener('pointerdown',unlockAudio,{once:true});
 document.addEventListener('click',unlockAudio,{once:true});
 document.addEventListener('keydown',unlockAudio,{once:true});
 const drivingControls = 'B Favorite · WASD Drive · Space Brake · Shift Boost · G Exit · C Police repair · N Trade at AUTO · M Map · K Controls · Esc Settings';
-const minimap = createMinimap({islandHalf,mainlandEdge,mainlandOuter,blockSpacing,outerGridRadius,inland,coast,bridgeRoutes,ziplineRoutes:zipline.routes,batmobile,jokermobile,depots:gear.depots});
+const minimap = createMinimap({islandHalf,mainlandEdge,mainlandOuter,blockSpacing,outerGridRadius,inland,coast,bridgeRoutes,ziplineRoutes:zipline.routes,batmobile,jokermobile,depots:gear.depots,helipads});
 
 // ---- Batman GLB model: one static mesh (no skeleton), so the whole body is animated as a single piece ----
 const visual = new THREE.Group();               // pivots at the hips so leaning looks natural
@@ -115,8 +121,8 @@ function setModelMode(glb) {
 function syncCharacterVisibility() {
   const isBatman = selectedCharacter === 'batman';
   useGLB = isBatman ? preferBatmanGLB && Boolean(batModel) : Boolean(jokerModel);
-  rig.root.visible = !driving.car && isBatman && !useGLB;
-  visual.visible = !driving.car && useGLB;
+  rig.root.visible = !driving.car && !playerHeli.riding && isBatman && !useGLB;
+  visual.visible = !driving.car && !playerHeli.riding && useGLB;
   if (batModel) batModel.visible = isBatman && useGLB;
   if (jokerModel) jokerModel.visible = !isBatman && useGLB;
 }
@@ -305,7 +311,7 @@ function animateBones(dt, speed, run, sprint, t, cinematic=false) {
   ease(R.chest,'y',-s*run*0.16 + windup*0.55);
   swN -= windup*0.85;
   ease(R.head,'y',s*run*0.08);
-  ease(R.head,'x',-wind.z*0.68);
+  ease(R.head,'x',-wind.z*0.68);ease(R.head,'z',0);
   ease(R.chest,'z',wind.z*0.075*Math.sin(t*2.2));
   ease(R.thP, 'x', thP); ease(R.thN, 'x', thN); ease(R.shP, 'x', knP); ease(R.shN, 'x', knN);
   if (!grappleActive && !zipline.riding) {
@@ -519,10 +525,11 @@ cards.forEach(card => {
 
 characterCards.forEach(card => {
   card.addEventListener('click', () => {
-    if(driving.car && card.dataset.character!==selectedCharacter) {
-      selectionStatus.textContent='Exit the vehicle with G before switching to Joker.';
+    if((driving.car||playerHeli.riding) && card.dataset.character!==selectedCharacter) {
+      selectionStatus.textContent='Land and exit your vehicle with G before switching characters.';
       return;
     }
+    if(card.dataset.character!==selectedCharacter){playerHeli.reset();callPhone.cancel();}
     selectedCharacter = card.dataset.character;
     syncCharacterVisibility();
     if (selectedCharacter === 'joker') loadJoker();
@@ -531,7 +538,7 @@ characterCards.forEach(card => {
 });
 
 function openMenu() {
-  deployed = false;hackingDevice.hide();sirenAudio.update(1,playerPos,fleet,crime.aircraft,null,false);setMenuMusic(true);
+  deployed = false;hackingDevice.hide();callPhone.cancel();sirenAudio.update(1,playerPos,fleet,crime.aircraft,null,false);setMenuMusic(true);
   engineAudio.update(1,driving,cars,playerPos,keys,false);
   keys.clear();
   grappleActive = false;
@@ -549,7 +556,7 @@ function closeMenuAndLock() {
   if(!gameOver.hidden)return;
   if (!selectedGear || !characterReady()) return;
   loadoutOverlay.classList.add('hidden');
-  reticle.classList.toggle('hidden', Boolean(driving.car));
+  reticle.classList.toggle('hidden', Boolean(driving.car)||playerHeli.riding);
   hud.classList.remove('menu-open');
   deployed = true;
   unlockAudio();pauseAudio(false);setMenuMusic(false);
@@ -559,7 +566,7 @@ function closeMenuAndLock() {
 
 function showFailure(failure){
   if(!gameOver.hidden)return;
-  deployed=false;hackingDevice.hide();sirenAudio.update(1,playerPos,fleet,crime.aircraft,null,false);setMenuMusic(true);
+  deployed=false;hackingDevice.hide();callPhone.cancel();playerHeli.reset();syncCharacterVisibility();sirenAudio.update(1,playerPos,fleet,crime.aircraft,null,false);setMenuMusic(true);
   keys.clear();
   grappleActive=false;
   grappleCable.visible=hook.visible=anchorMarker.visible=false;
@@ -585,7 +592,7 @@ function showFailure(failure){
   retryRun.focus();
 }
 function restartRun(toMenu){
-  hackingDevice.hide();hackView=missionPoseBlend=0;driving.reset();
+  hackingDevice.hide();callPhone.cancel();playerHeli.reset();hackView=missionPoseBlend=0;driving.reset();
   zipline.stop();
   playerPos.set(0,spawnY,10);
   playerVel.set(0,0,0);
@@ -618,7 +625,7 @@ renderer.domElement.addEventListener('click', () => {
 
 renderer.domElement.addEventListener('contextmenu',e=>e.preventDefault());
 renderer.domElement.addEventListener('mousedown',e=>{
-  if (!deployed || paused || driving.car || zipline.riding || grappleActive || shockSlamPending) return;
+  if (!deployed || paused || driving.car || playerHeli.riding || zipline.riding || grappleActive || shockSlamPending) return;
   if (e.button!==0 && e.button!==2) return;
   if(e.button===0 && gear.mode && (diving() || gliding))return;
   facing=yaw+hackView*.94+Math.PI;
@@ -626,7 +633,7 @@ renderer.domElement.addEventListener('mousedown',e=>{
 });
 
 window.addEventListener('mousemove', (e) => {
-  if (!deployed || paused || driving.car || document.pointerLockElement !== renderer.domElement) return;
+  if (!deployed || paused || driving.car || playerHeli.riding || document.pointerLockElement !== renderer.domElement) return;
   const sensitivity = 0.0022*settings.sensitivity/100;
   yaw -= e.movementX * sensitivity;
   pitch = THREE.MathUtils.clamp(pitch + e.movementY * sensitivity, -1.25, 1.25);
@@ -671,7 +678,13 @@ window.addEventListener('keydown', (e) => {
 
   if (e.code === 'KeyB' && !e.repeat) { minimap.favorite(playerPos); return; }
   if (e.code === 'KeyM' && !e.repeat) { minimap.toggle(); return; }
+  if(e.code==='KeyT'&&!e.repeat&&!driving.car&&!playerHeli.riding&&grounded&&!zipline.riding&&!grappleActive){callPhone.start();return;}
+  if(playerHeli.riding){
+    if(e.code==='KeyG'&&!e.repeat&&playerHeli.exit(playerPos)){grounded=true;playerVel.set(0,0,0);syncCharacterVisibility();reticle.classList.remove('hidden');}
+    if(e.code==='Space')e.preventDefault();return;
+  }
   if (e.code === 'KeyG' && !e.repeat) {
+    if(!driving.car&&grounded&&playerHeli.board(playerPos)){playerVel.set(0,0,0);grounded=gliding=false;syncCharacterVisibility();reticle.classList.add('hidden');yaw=playerHeli.yaw+Math.PI;pitch=.24;return;}
     if (driving.car) {
       if (driving.leave(playerPos)) {
         grounded = false;
@@ -692,7 +705,6 @@ window.addEventListener('keydown', (e) => {
   }
   if(e.code==='KeyY' && !e.repeat){crime.assist();return;}
   if (driving.car) {
-    if(e.code==='KeyT' && !e.repeat)driving.toggleFlight();
     if(e.code==='KeyN' && !e.repeat)crime.buy();
     if(e.code==='KeyC' && !e.repeat)driving.call();
     if (e.code==='KeyH' && !e.repeat && selectedCharacter==='batman') crime.toggle();
@@ -903,7 +915,7 @@ function getDynamicColliders() {
   const dynamicBoxes=nearby(playerPos,16).filter(b=>b.max.y>=playerPos.y-8 && b.min.y<=playerPos.y+13);
   for (let c = 0; c < cars.length; c++) {
     const car = cars[c];
-    if (car === driving.car) continue;
+    if (car === driving.car || (playerHeli.riding&&car.mesh===playerHeli.unit.mesh)) continue;
     const { x: cx, y: cy, z: cz } = car.mesh.position;
     if (Math.abs(cx-playerPos.x)>14 || Math.abs(cz-playerPos.z)>14) continue;
     const yaw = car.mesh.rotation.y;
@@ -929,7 +941,7 @@ function getDynamicColliders() {
   if(crime.objectiveSolid)dynamicBoxes.push(crime.objectiveSolid);
   dynamicBoxes.push(...boatBounds(playerPos));
   for(const u of crime.airUnits){
-    if(!u.mesh.visible)continue;
+    if(!u.mesh.visible||(playerHeli.riding&&u===playerHeli.unit))continue;
     const p=u.mesh.position;
     if(Math.abs(p.x-playerPos.x)<12&&Math.abs(p.z-playerPos.z)<12&&Math.abs(p.y-playerPos.y)<8)
       dynamicBoxes.push(new THREE.Box3(new THREE.Vector3(p.x-4,p.y-1.3,p.z-4),new THREE.Vector3(p.x+4,p.y+2.4,p.z+4)));
@@ -1117,6 +1129,8 @@ function updateSimulation(dt) {
       zipline.stop();playerPos.copy(beforeRide);playerVel.set(0,-1,0);
     }
   }
+  if(deployed)playerHeli.update(dt,keys,playerPos);
+  if(playerHeli.riding){grounded=false;playerVel.set(0,0,0);}
   if (driving.car && deployed) driving.update(dt,keys,playerPos,crime.movementFactor);
   updateTraffic(dt,playerPos);
   if (grappleActive) pullGrapple(dt);
@@ -1125,7 +1139,7 @@ function updateSimulation(dt) {
   const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
   const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
 
-  if (deployed && !riding && !driving.car) {
+  if (deployed && !riding && !driving.car && !playerHeli.riding) {
     let moveF = 0;
     let moveR = 0;
     if (keys.has('KeyW')) moveF += 1;
@@ -1156,7 +1170,7 @@ function updateSimulation(dt) {
     }
   }
 
-  if (deployed && !riding && !driving.car) {
+  if (deployed && !riding && !driving.car && !playerHeli.riding) {
     const steps=Math.max(1,Math.ceil(playerVel.length()*dt/0.28));
     for(let i=0;i<steps;i++)resolveCollisions(playerPos,playerVel,activeColliders,dt/steps);
     if(grappleActive && grappleAge>latchTime+0.45 && playerVel.length()<0.8 &&
@@ -1203,14 +1217,15 @@ function updateSimulation(dt) {
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
     facing += diff * Math.min(1, 14 * dt);
   }
-  const missionAction=deployed?crime.activity:null;
+  const missionAction=deployed&&!playerHeli.riding?crime.activity:null;
   if(missionAction?.point&&grounded&&horizSpeed<1.2&&!grappleActive&&!driving.car&&missionAction.point.distanceToSquared(playerPos)>.05){
     const turn=Math.atan2(missionAction.point.x-playerPos.x,missionAction.point.z-playerPos.z)-facing;
     facing+=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.min(1,dt*10);
   }
   rig.root.position.copy(playerPos);
   rig.root.rotation.y = deployed ? facing : yaw;
-  if (driving.car) {
+  if(playerHeli.riding){const desiredYaw=playerHeli.yaw+Math.PI;yaw+=Math.atan2(Math.sin(desiredYaw-yaw),Math.cos(desiredYaw-yaw))*(1-Math.exp(-dt*7));}
+  else if (driving.car) {
     const desiredYaw = driving.car.mesh.rotation.y - Math.PI/2;
     yaw += Math.atan2(Math.sin(desiredYaw-yaw), Math.cos(desiredYaw-yaw)) * (1-Math.exp(-dt*9));
   } else if (useGLB) {
@@ -1221,16 +1236,17 @@ function updateSimulation(dt) {
 
   const arm=selectedCharacter==='joker'?jokerRig?.bones.rightArm:useGLB?batRig?.uaP:rig.rightArm.shoulder;
   const gadgetBusy=gadgetPose&&clock.elapsedTime-gadgetPoseStart<(gadgetPose==='shock'?.6:.45);
+  const phonePosed=callPhone.update(dt,{joker:selectedCharacter==='joker',batRig:useGLB?batRig:null,jokerRig,fallback:rig,interrupted:!deployed||(!grounded&&Math.abs(playerVel.y)>3)||Boolean(driving.car)||playerHeli.riding||grappleActive||crime.action>0||gadgetBusy,onCall:()=>{if(!playerHeli.call(playerPos))heliNotice=performance.now()+3500;}});
   const terminal=crime.hacking;
-  hackingDevice.update(dt,{active:terminal.active,interrupted:!deployed||!grounded||(selectedCharacter==='batman'&&useGLB&&!batRig)||Boolean(driving.car)||grappleActive||zipline.riding||shockSlamPending||gadgetBusy||crime.action>0||Boolean(missionAction&&missionAction.kind!=='carry'),
+  hackingDevice.update(dt,{active:terminal.active,interrupted:!deployed||!grounded||phonePosed||playerHeli.riding||(selectedCharacter==='batman'&&useGLB&&!batRig)||Boolean(driving.car)||grappleActive||zipline.riding||shockSlamPending||gadgetBusy||crime.action>0||Boolean(missionAction&&missionAction.kind!=='carry'),
     joker:selectedCharacter==='joker',batRig:useGLB?batRig:null,jokerRig,fallback:rig,tap:terminal.tap,progress:terminal.progress});
   missionPoseBlend=THREE.MathUtils.damp(missionPoseBlend,missionAction?1:0,12,dt);
-  const missionPosed=Boolean(missionAction&&!hackingDevice.pose&&!crime.action&&!gadgetBusy&&!grappleActive&&!zipline.riding&&!driving.car&&
+  const missionPosed=Boolean(missionAction&&!phonePosed&&!playerHeli.riding&&!hackingDevice.pose&&!crime.action&&!gadgetBusy&&!grappleActive&&!zipline.riding&&!driving.car&&
     poseMissionAction(missionAction,{blend:missionPoseBlend,joker:selectedCharacter==='joker',batRig:useGLB?batRig:null,jokerRig,fallback:rig,visual,grounded,speed:horizSpeed}));
   if (!grappleActive && !zipline.riding) combatPose(arm,crime.action);
   updateCableVisual(dt);
   rush(dt,grappleActive ? Math.min(1,playerVel.length()/66) : zipline.riding ? 0.32 : diving()?Math.min(1,-playerVel.y/44):0);
-  const armed=deployed && !driving.car && !zipline.riding && !grappleActive && !gliding && !diving() && !shockSlamPending && !crime.action && !hackingDevice.pose && !missionPosed;
+  const armed=deployed && !phonePosed && !playerHeli.riding && !driving.car && !zipline.riding && !grappleActive && !gliding && !diving() && !shockSlamPending && !crime.action && !hackingDevice.pose && !missionPosed;
   if(armed && gear.mode && arm){
     arm.rotation.x=-1.47+pitch;
     arm.rotation.z=0;
@@ -1244,11 +1260,11 @@ function updateSimulation(dt) {
     visual.position.y=playerPos.y+HIP*(1-0.78*k);
     rig.root.rotation.x=k*1.49;
   }
-  const pivot = new THREE.Vector3(playerPos.x, playerPos.y + (driving.car ? 1.4 : deployed ? 1.85 * HERO_SCALE : MODEL_HEIGHT * 0.53), playerPos.z);
+  const pivot = new THREE.Vector3(playerPos.x, playerPos.y + (playerHeli.riding ? 2.5 : driving.car ? 1.4 : deployed ? 1.85 * HERO_SCALE : MODEL_HEIGHT * 0.53), playerPos.z);
   // Slide beside the firing shoulder, keeping the gauntlet clear of the cape.
-  const interactionView=Math.max(hackingDevice.pose,missionPosed?(missionAction.kind==='carry' ? .40 : .78):0);
+  const interactionView=Math.max(phonePosed ? .7 : 0,hackingDevice.pose,missionPosed?(missionAction.kind==='carry' ? .40 : .78):0);
   hackView=THREE.MathUtils.damp(hackView,interactionView*(1-Math.min(1,horizSpeed/3)),8,dt);
-  shoulderOffset += ((grappleActive ? -1.65 : (hackingDevice.pose||missionPosed) ? .60*hackView : armed && gear.mode ? 1.25 : 0) - shoulderOffset) * (1-Math.exp(-dt*14));
+  shoulderOffset += ((grappleActive ? -1.65 : (hackingDevice.pose||missionPosed||phonePosed) ? (phonePosed?-.60:.60)*hackView : armed && gear.mode ? 1.25 : 0) - shoulderOffset) * (1-Math.exp(-dt*14));
   pivot.addScaledVector(right,shoulderOffset);
   // Leave the left side of the live city view open for loadout cards.
   const previewOffset = !deployed && gameOver.hidden && window.innerWidth > 650 ? -camera.getFilmWidth() * 0.23 : 0;
@@ -1256,10 +1272,10 @@ function updateSimulation(dt) {
     camera.filmOffset = previewOffset;
     camera.updateProjectionMatrix();
   }
-  const cameraDistance = driving.car ? 10.5 : gliding ? 8.8 : CAM_DIST-.75*hackView;
+  const cameraDistance = playerHeli.riding ? 14 : driving.car ? 10.5 : gliding ? 8.8 : CAM_DIST-.75*hackView;
   flightView=THREE.MathUtils.damp(flightView,gliding?1:0,6,dt);
   const viewPitch=THREE.MathUtils.clamp(pitch+flightView*0.35+hackView*.14,-1.25,1.25);
-  const viewYaw=yaw+hackView*.94;
+  const viewYaw=yaw+hackView*.94*(phonePosed?-1:1);
   const camOffset = new THREE.Vector3(
     Math.sin(viewYaw) * Math.cos(viewPitch),
     Math.sin(viewPitch),
@@ -1284,14 +1300,15 @@ function updateSimulation(dt) {
   if (settings.shake && impactShake > 0) { camera.position.x += (Math.random() - 0.5) * impactShake; camera.position.y += (Math.random() - 0.5) * impactShake * 0.7; }
   camera.lookAt(pivot);
 
-  const canGrapple = grappleCooldown<=0 && crime.wounds<4 && deployed && !driving.car && !zipline.riding && !grappleActive && Boolean(findGrappleDestination());
+  const canGrapple = grappleCooldown<=0 && crime.wounds<4 && deployed && !driving.car && !playerHeli.riding && !zipline.riding && !grappleActive && Boolean(findGrappleDestination());
   grappleBadge.classList.toggle('active', canGrapple);
 
   if (!driving.car) stateReadout.classList.remove('speeding');
   let status;
   if (!deployed) {
     status = 'LOADOUT STANDBY';
-  } else if (driving.car) {
+  } else if(playerHeli.riding){status=playerHeli.status;}
+  else if (driving.car) {
     const speed = Math.round(Math.abs(driving.speed)*3.6);
     const limit = speedLimit(playerPos);
     if(driving.impact)impactShake=driving.impact;
@@ -1302,7 +1319,10 @@ function updateSimulation(dt) {
     stateReadout.classList.toggle('speeding', speed > limit);
   } else if (zipline.riding) {
     status = 'ZIPLINE TO '+zipline.destination.toUpperCase()+' · SPACE TO DROP';
-  } else if (!grappleActive && zipline.nearby(playerPos) >= 0) {
+  } else if(playerHeli.phase!=='idle'){status=playerHeli.status+(playerHeli.landing?' · '+Math.round(playerHeli.landing.distanceTo(playerPos))+' M':'');}
+  else if(callPhone.active){status='CALLING AIR SUPPORT';}
+  else if(performance.now()<heliNotice){status='NO SAFE PICKUP · MOVE TO A HELIPAD OR OPEN STREET';}
+  else if (!grappleActive && zipline.nearby(playerPos) >= 0) {
     status=zipline.nearby(playerPos)===0?'ZIPLINE HUB · 1 EAST · 2 BRISTOL · 3 COVENTRY · 4 DOCKS':'R · RETURN TO CENTRAL HUB';
   } else if (grappleActive) {
     status = 'GRAPPLING TO ROOFTOP';
@@ -1327,9 +1347,8 @@ function updateSimulation(dt) {
     }
     if(gadgetReadout.textContent!==readout)gadgetReadout.textContent=readout;
   }
-  let hints = driving.car ? drivingControls : walkingControls;
-  if(driving.car?.owner==='batman')hints+=driving.flying?' · Z Rise · X Descend · T Land on road':' · T Flight';
-  if(!driving.car)hints+=' · X Interact · Y Analyze · J Weapon'+(selectedCharacter==='joker'?' · Y Refill · G Steal':'');
+  let hints = playerHeli.riding ? helicopterControls : driving.car ? drivingControls : walkingControls;
+  if(!driving.car&&!playerHeli.riding)hints+=' · X Interact · T Call helicopter · Y Analyze · J Weapon'+(selectedCharacter==='joker'?' · Y Refill · G Steal':'');
   if (driving.car?.emergency) hints+=' · H Siren '+(driving.car.siren?'ON':'OFF');
   if (controlHints.textContent !== hints) controlHints.textContent = hints;
 }
@@ -1470,7 +1489,7 @@ function animate() {
     deployed,waterProximity,minimap.region(playerPos));
   // Personal and service vehicles render directly, while civilian traffic
   // uses the same appearance system through its pooled detailed views.
-  for(const car of [batmobile,jokermobile,...fleet])if(!car.isAircraftWreck)applyVehicleDamage(car.mesh,car);
+  for(const car of [batmobile,jokermobile,...fleet])if(!car.isAircraftWreck&&!car.aircraftProxy)applyVehicleDamage(car.mesh,car);
   let smoking=0;
   for(const car of cars){
     if(car.damage<18 || !car.damage || smoking>=8 ||
@@ -1488,7 +1507,7 @@ function animate() {
   }
   roadEffects.update(dt);
   const repairTarget=updateRepairMarker();
-  minimap.update(dt, playerPos, driving.car ? Math.PI/2-driving.car.mesh.rotation.y : Math.PI-facing, deployed, Boolean(driving.car),crime,repairTarget);
+  minimap.update(dt, playerPos, playerHeli.riding ? Math.PI-playerHeli.yaw : driving.car ? Math.PI/2-driving.car.mesh.rotation.y : Math.PI-facing, deployed, Boolean(driving.car)||playerHeli.riding,crime,repairTarget,playerHeli);
   updateDistricts(camera);
   if (updateLighting(playerPos)) renderer.shadowMap.needsUpdate = true;
   renderer.render(scene, camera);

@@ -452,7 +452,7 @@ export function buildGothamCity(scene) {
   const rand = createSeededRandom(4099);
   const colliders = [];
   const benches=createBenches(scene,colliders);
-  const roofPerches = [];
+  const roofPerches = [],helipads=[];
   const blockSpacing = 58;
   const districts = createDistricts(scene);
   const outerGridRadius = 16;
@@ -867,6 +867,22 @@ export function buildGothamCity(scene) {
       addLobby(cx, cz, baseW, baseD, groundY, detailed);
     }
 
+    const padRadius=Math.min(w,d)/2-1.0;
+    const hasPad=!tall&&padRadius>=6.0&&Math.abs(Math.round(cx/blockSpacing)*17+Math.round(cz/blockSpacing)*31)%7===0;
+    if(hasPad){
+      const size=padRadius*2;
+      archBox('deck',cx,y+.06,cz,size,.12,size);
+      solidBounds(cx,cz,size,size,y,y+.12);
+      for(const side of [-1,1]){
+        archBox('crownGlow',cx+side*padRadius*.80,y+.14,cz,.12,.035,size*.79);
+        archBox('crownGlow',cx,y+.14,cz+side*padRadius*.80,size*.79,.035,.12);
+        archBox('crownGlow',cx+side*1.3,y+.15,cz,.36,.04,3.9);
+        for(const z of [-1,1])archBox('crownGlow',cx+side*padRadius*.86,y+.22,cz+z*padRadius*.86,.25,.19,.25);
+      }
+      archBox('crownGlow',cx,y+.15,cz,2.65,.04,.37);
+      const pad=new THREE.Vector3(cx,y+.12,cz);pad.radius=padRadius;helipads.push(pad);roofPerches.push(pad.clone());
+    }
+
     // Capped rooftop lantern and a tapered spire mark the highest towers.
     // Grounding bounds match the solid crown so rooftop landings stay valid.
     if (tall) {
@@ -889,11 +905,11 @@ export function buildGothamCity(scene) {
       if (w > 11 && d > 11 && random() > 0.60) {
         addWaterTower(cx - w * 0.35, cz + d * 0.35, y - crownH, 0.72);
       }
-    } else if (detailed || random() > 0.48) {
+    } else if (!hasPad&&(detailed || random() > 0.48)) {
       decorateRoof(cx, cz, w, d, y, true);
     }
 
-    if (detailed && !tall) {
+    if (detailed && !tall&&!hasPad) {
       // Leave the center clear for traversal; the small perch sits near an edge.
       addRooftopGargoyle(cx, cz + d * 0.33, y);
     }
@@ -1491,7 +1507,7 @@ export function buildGothamCity(scene) {
   const cars = street.cars;
 
   return {
-    fleet, batmobile, jokermobile, ranRed: street.ranRed, sabotageSignals:street.sabotageSignals, updateDistricts: districts.update, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar: street.takeCar, leaveCar: street.leaveCar, preserveCar: street.preserveCar, terminalX, terminalY, colliders, roofPerches, cars,
+    fleet, batmobile, jokermobile, ranRed: street.ranRed, sabotageSignals:street.sabotageSignals, updateDistricts: districts.update, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar: street.takeCar, leaveCar: street.leaveCar, preserveCar: street.preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
     updatePedestrians: street.updatePedestrians, updateTraffic: street.updateTraffic, civilians:street.civilians, hitCivilian:street.hitCivilian, resetCivilians:street.resetCivilians,
     updateHarbor, updateLighting, boatBounds, islandHalf, mainlandEdge, mainlandOuter, waterLevel, spawnY: ctY + 2
   };

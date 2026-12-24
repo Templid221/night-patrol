@@ -3,7 +3,7 @@ import {createHackTerminal} from './hackTerminal.js?v=47';
 import {batTypes,jokerTypes,createMissionPlan,currentTask,taskProgress,nextTask,inTimingWindow} from './missionObjectives.js?v=46';
 import {playCrimeSound} from './gameAudio.js';
 import {recordDamage} from './vehicleDamage.js';
-import {interceptors} from './interceptors.js?v=49';
+import {interceptors} from './interceptors.js?v=50';
 import {createRecovery} from './recovery.js';
 import {createDispatch} from './dispatch.js?v=49';
 
@@ -1034,7 +1034,7 @@ export function createCrimeSystem(world) {
     hiddenNow=!seen && !searchDelay;
     escape=hiddenNow?escape+dt:seen?0:escape;
     escapeDuration=(outside?16:23)+wanted*2.6+(violentHeat>0?6:0);
-    const detained=arrestGrace<=0 && blind<=0 && adjacent && (!car || Math.abs(driving.speed)<1);
+    const detained=arrestGrace<=0 && blind<=0 && !world.protectedTraversal() && adjacent && (!car || Math.abs(driving.speed)<1);
     caught=detained?caught+dt:0;
     if(escape>=escapeDuration || caught>=detentionTime) {
       const escaped=escape>=escapeDuration;
