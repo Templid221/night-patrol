@@ -1,3 +1,5 @@
+import {flightPose} from './flightPose.js';
+
 export function createVigilanteRig(scene) {
   const root = new THREE.Group();
   scene.add(root);
@@ -274,7 +276,8 @@ export function createVigilanteRig(scene) {
   return rig;
 }
 
-export function animateVigilante(rig, { speed, grounded, gliding, grappleActive = false, grappleThrowElapsed = 1, time, dt = 0.016 }) {
+const fallbackFlight={};
+export function animateVigilante(rig, { speed, grounded, gliding, land=0, verticalSpeed=0, grappleActive = false, grappleThrowElapsed = 1, time, dt = 0.016 }) {
   if (rig.gltfModel) {
     if (rig.mixer) {
       rig.mixer.update(dt);
@@ -295,19 +298,28 @@ export function animateVigilante(rig, { speed, grounded, gliding, grappleActive 
   for(const arm of [rig.leftArm,rig.rightArm]){
     arm.shoulder.rotation.y=0;arm.elbow.rotation.y=0;arm.elbow.rotation.z=0;
   }
+  const smooth=(current,target)=>THREE.MathUtils.damp(current,target,15,dt);
+  // Clear the somersault pivot before posing the next frame.
+  rig.proceduralGroup.rotation.x=rig.proceduralGroup.rotation.z=0;
+  rig.proceduralGroup.position.set(0,-land*.15,0);
+  rig.root.rotation.x=smooth(rig.root.rotation.x,gliding?1.29:land*.24);
+  if(!grappleActive)rig.proceduralGroup.rotation.y=smooth(rig.proceduralGroup.rotation.y,0);
   if (gliding) {
-    rig.leftArm.shoulder.rotation.set(-0.3, 0, -1.35);
-    rig.rightArm.shoulder.rotation.set(-0.3, 0, 1.35);
-    rig.leftArm.elbow.rotation.x = -0.2;
-    rig.rightArm.elbow.rotation.x = -0.2;
-
-    rig.leftLeg.hip.rotation.x = 0.22;
-    rig.rightLeg.hip.rotation.x = 0.12;
-    rig.leftLeg.knee.rotation.x = 0.15;
-    rig.rightLeg.knee.rotation.x = 0.28;
-
-    rig.capePivot.rotation.x = 1.25 + Math.sin(time * 14) * 0.06;
-    for (const p of rig.capePanels) { p.group.rotation.z = THREE.MathUtils.damp(p.group.rotation.z, p.spreadFactor * 0.72, 7, dt); deformCape(p, time, speed, true, dt); }
+    const pose=flightPose(fallbackFlight,time);
+    const right=rig.rightArm,left=rig.leftArm;
+    right.shoulder.rotation.x=smooth(right.shoulder.rotation.x,pose.rightArm);
+    left.shoulder.rotation.x=smooth(left.shoulder.rotation.x,pose.leftArm);
+    right.shoulder.rotation.z=smooth(right.shoulder.rotation.z,1.32+pose.bank);
+    left.shoulder.rotation.z=smooth(left.shoulder.rotation.z,-1.32+pose.bank);
+    right.elbow.rotation.x=smooth(right.elbow.rotation.x,pose.elbow);
+    left.elbow.rotation.x=smooth(left.elbow.rotation.x,pose.elbow);
+    rig.rightLeg.hip.rotation.x=smooth(rig.rightLeg.hip.rotation.x,pose.rightHip);
+    rig.leftLeg.hip.rotation.x=smooth(rig.leftLeg.hip.rotation.x,pose.leftHip);
+    rig.rightLeg.knee.rotation.x=smooth(rig.rightLeg.knee.rotation.x,pose.rightKnee);
+    rig.leftLeg.knee.rotation.x=smooth(rig.leftLeg.knee.rotation.x,pose.leftKnee);
+    const airSpeed=Math.hypot(speed,verticalSpeed);
+    rig.capePivot.rotation.x=smooth(rig.capePivot.rotation.x,.42+Math.sin(time*14)*.06);
+    for (const p of rig.capePanels) { p.group.rotation.z = THREE.MathUtils.damp(p.group.rotation.z, p.spreadFactor * 0.72, 7, dt); deformCape(p, time, airSpeed, true, dt); }
     return;
   }
 
@@ -357,20 +369,23 @@ export function animateVigilante(rig, { speed, grounded, gliding, grappleActive 
   }
 
   const stride = Math.min(speed / 12, 1.45);
-  const phase = time * (7 + stride * 6);
+  rig.walkPhase=(rig.walkPhase??0)+dt*Math.min(speed*1.88,12.8);
+  const phase = rig.walkPhase;
   const swing = Math.sin(phase) * 0.78 * stride;
 
-  rig.leftLeg.hip.rotation.x = swing;
-  rig.rightLeg.hip.rotation.x = -swing;
-  rig.leftLeg.knee.rotation.x = Math.max(0, -swing * 0.95);
-  rig.rightLeg.knee.rotation.x = Math.max(0, swing * 0.95) + Math.max(0, Math.cos(phase) * 0.12 * stride);
+  rig.leftLeg.hip.rotation.x = smooth(rig.leftLeg.hip.rotation.x,swing-land*.7);
+  rig.rightLeg.hip.rotation.x = smooth(rig.rightLeg.hip.rotation.x,-swing-land*.7);
+  rig.leftLeg.knee.rotation.x = smooth(rig.leftLeg.knee.rotation.x,Math.max(0,-swing*.95)+land*1.3);
+  rig.rightLeg.knee.rotation.x = smooth(rig.rightLeg.knee.rotation.x,Math.max(0,swing*.95)+land*1.3);
 
-  rig.leftArm.shoulder.rotation.set(-swing * 0.85, 0, -0.1);
-  rig.rightArm.shoulder.rotation.set(swing * 0.85, 0, 0.1);
+  rig.leftArm.shoulder.rotation.x=smooth(rig.leftArm.shoulder.rotation.x,-swing*.85-land*.25);
+  rig.rightArm.shoulder.rotation.x=smooth(rig.rightArm.shoulder.rotation.x,swing*.85-land*.25);
+  rig.leftArm.shoulder.rotation.z=smooth(rig.leftArm.shoulder.rotation.z,-.1);
+  rig.rightArm.shoulder.rotation.z=smooth(rig.rightArm.shoulder.rotation.z,.1);
   rig.leftArm.elbow.rotation.x = -0.35 - Math.max(0, swing * 0.4);
   rig.rightArm.elbow.rotation.x = -0.35 - Math.max(0, -swing * 0.4);
 
-  rig.capePivot.rotation.x = 0.18 + stride * 0.42 + Math.sin(time * 9) * 0.04;
+  rig.capePivot.rotation.x=smooth(rig.capePivot.rotation.x,.18+stride*.42+Math.sin(time*9)*.04);
 }
 
 function deformCape(panel, time, speed, glide, dt) {

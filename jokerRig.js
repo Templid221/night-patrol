@@ -1,3 +1,4 @@
+import {flightPose} from './flightPose.js';
 import {aimThroughThrow,releaseTime} from './grapplePose.js';
 // The downloaded Joker is a single textured mesh in an A-pose, facing +Z.
 // Joint locations below are fitted to this asset's original units and pose.
@@ -109,6 +110,7 @@ function poseBone(bone, x, y, z, blend) {
   bone.rotation.z += (z - bone.rotation.z) * blend;
 }
 
+const jokerFlight={};
 export function poseJoker(rig, state) {
   const { dt, time, phase, speed, deployed, grounded, gliding, grappling, verticalSpeed, land, gadget, gadgetAge, target, throwAge=null } = state;
   const b = rig.bones;
@@ -120,7 +122,7 @@ export function poseJoker(rig, state) {
 
   let thigh = [0, 0], knee = [0, 0], foot = [0, 0];
   let arm = [0.05, 0.05], elbow = [-0.12, -0.12], armZ = [0, 0];
-  let chestX = 0, chestY = 0, headX = 0;
+  let chestX = 0, chestY = 0, headX = 0, bank = 0;
   let pelvisY = -0.045;
 
   if (deployed && grappling) {
@@ -138,10 +140,11 @@ export function poseJoker(rig, state) {
     arm = [-0.4, -0.4]; elbow = [-0.15, -0.15];
     chestX = 0.23;
   } else if (deployed && gliding) {
-    thigh = [0.24, 0.15]; knee = [0.2, 0.33];
-    arm = [-0.32, -0.32]; elbow = [-0.18, -0.18];
-    armZ = [1.32, -1.32];
-    chestX = 0.08;
+    const pose=flightPose(jokerFlight,time);
+    thigh = [pose.rightHip,pose.leftHip]; knee = [pose.rightKnee,pose.leftKnee];
+    arm = [pose.rightArm,pose.leftArm]; elbow = [pose.elbow,pose.elbow];
+    armZ = [1.32+pose.bank,-1.32+pose.bank];
+    chestX = 0.08;bank=pose.bank;
   } else if (deployed && !grounded) {
     thigh = verticalSpeed > 0 ? [-0.78, 0.25] : [-0.35, 0.2];
     knee = [0.95, 0.32];
@@ -183,7 +186,7 @@ export function poseJoker(rig, state) {
 
   b.pelvis.position.y += (pelvisY - b.pelvis.position.y) * blend;
   poseBone(b.pelvis, 0, -chestY * 0.6, 0, blend);
-  poseBone(b.chest, chestX + Math.sin(time * 1.6) * 0.012, chestY, 0, blend);
+  poseBone(b.chest, chestX + Math.sin(time * 1.6) * 0.012, chestY, bank, blend);
   poseBone(b.head, headX, Math.sin(time * 1.1) * (1 - run) * 0.05, 0, blend);
   for (const [i, side] of ['right', 'left'].entries()) {
     poseBone(b[side + 'Thigh'], thigh[i], 0, 0, blend);

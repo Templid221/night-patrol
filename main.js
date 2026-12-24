@@ -15,9 +15,11 @@ import { createMinimap } from './minimap.js?v=50';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
 import { buildGothamCity, landmarks } from './city.js?v=52';
-import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=50';
+import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
-import { buildJokerRig, poseJoker } from './jokerRig.js?v=28';
+import { buildJokerRig, poseJoker } from './jokerRig.js?v=53';
+
+import {flightPose} from './flightPose.js';
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.85, 3400);
@@ -178,7 +180,10 @@ function loadJoker() {
   }, undefined, fail);
 }
 
-function diving(){return deployed && selectedCharacter==='joker' && !grounded && !grappleActive && !shockSlamPending && playerVel.y<-5;}
+function diving(){
+  return deployed && !grounded && flipAge<0 && !grappleActive && !zipline.riding &&
+    !shockSlamPending && !driving.car && !playerHeli.riding && playerVel.y<-5;
+}
 function animateJoker(dt, speed) {
   if (!jokerRig) return;
   const age = clock.elapsedTime - gadgetPoseStart;
@@ -242,17 +247,30 @@ function spawnLandingDust() {
   const tick = () => { const age = clock.elapsedTime - start; group.scale.set(1 + age * 2.6, 0.5 + age * 1.4, 1 + age * 2.6); group.position.y += 0.006; mat.opacity = Math.max(0, 0.42 * (1 - age / 0.8)); if (age < 0.8) requestAnimationFrame(tick); else scene.remove(group); }; requestAnimationFrame(tick);
 }
 
+function updateLandingPose(dt) {
+  landKick = Math.max(0, landKick - dt * 4.5);
+  if(!deployed || driving.car || playerHeli.riding || zipline.riding){
+    prevGrounded=true;maxFall=0;return;
+  }
+  if(!grounded)maxFall=Math.min(maxFall,playerVel.y);
+  else if(!prevGrounded){
+    if(maxFall < -8){
+      landKick=Math.max(landKick,THREE.MathUtils.smoothstep(-maxFall,6,23));
+      impactShake=Math.max(impactShake,Math.min(0.7,-maxFall*0.025));
+      spawnLandingDust();
+    }
+    maxFall=0;
+  }
+  prevGrounded=grounded;
+}
+
 function animateModel(dt, speed) {
   const t = clock.elapsedTime;
-  if (deployed && !grounded) maxFall = Math.min(maxFall, playerVel.y);
-  else if (deployed && !prevGrounded) { if (maxFall < -8) { landKick = 1; impactShake = Math.min(0.7, Math.abs(maxFall) * 0.025); spawnLandingDust(); } maxFall = 0; }
-  if (deployed) prevGrounded = grounded;
-  landKick = Math.max(0, landKick - dt * 4.5);
   const walking = deployed && grounded;
-  stridePhase += dt * (walking ? Math.min(speed*1.88, speed>11 ? 12.8 : 8.3) : speed*0.9);
+  stridePhase += dt * (walking ? Math.min(speed*1.88, 8.3+4.5*THREE.MathUtils.smoothstep(speed,9,15)) : speed*0.9);
 
   const run = deployed && grounded ? Math.min(1, speed / (walking?5:10)) : 0;
-  const sprint = speed > 13 ? 1 : 0;
+  const sprint = THREE.MathUtils.smoothstep(speed,10,15);
   let lean = Math.sin(t * 1.6) * 0.03 + run * ((walking?0.055:0.16) + 0.18 * sprint);
   let stretch = 1 + Math.sin(t * 1.6) * 0.006;
   if (!deployed) { lean = 0; }
@@ -268,7 +286,8 @@ function animateModel(dt, speed) {
   smLean += (lean - smLean) * (1 - Math.exp(-14 * dt));
   const bob = (1-Math.cos(stridePhase*2)) * (0.02+0.014*sprint)*run;
   const sway = (selectedCharacter === 'batman' ? batRig : jokerRig) ? 0.4 : 1;                // the limbs do the work once the model is rigged
-  visual.rotation.set(smLean, (deployed ? facing : yaw) + Math.sin(stridePhase) * 0.1 * run * sway, Math.sin(stridePhase) * 0.07 * run * sway);
+  const airBank=(gliding||diving())?Math.sin(t*2.2)*.045:0;
+  visual.rotation.set(smLean, (deployed ? facing : yaw) + Math.sin(stridePhase) * 0.1 * run * sway, Math.sin(stridePhase) * 0.07 * run * sway+airBank);
   visual.scale.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
   visual.position.set(playerPos.x, playerPos.y + HIP + bob - landKick * 0.12, playerPos.z);
   if (selectedCharacter === 'joker') animateJoker(dt, speed);
@@ -276,23 +295,25 @@ function animateModel(dt, speed) {
 }
 
 // Arms and legs. Positive x rotation swings a hanging limb backward; negative swings it forward.
+const batFlight={};
 function animateBones(dt, speed, run, sprint, t, cinematic=false) {
   const R = batRig, k = 1 - Math.exp(-16 * dt);
   const wind = R.wind.value;
-  wind.y += ((gliding || grappleActive || zipline.riding ? 1 : Math.min(1,speed/19)) - wind.y) * (1-Math.exp(-5*dt));
+  const flying=!cinematic&&(gliding||diving());
+  const airSpeed=Math.hypot(speed,playerVel.y);
+  wind.y += ((grappleActive || zipline.riding ? 1 : Math.min(1,(flying?airSpeed:speed)/19)) - wind.y) * (1-Math.exp(-5*dt));
   wind.x += dt * (3.6 + 5*wind.y);
-  wind.z=THREE.MathUtils.damp(wind.z,gliding?1:0,7,dt);
+  wind.z=THREE.MathUtils.damp(wind.z,flying?(gliding?1:.74):0,7,dt);
   const s = Math.sin(stridePhase), c = Math.cos(stridePhase);
   let thP = 0, thN = 0, knP = 0, knN = 0, swP = 0, swN = 0, elP = -0.15, elN = -0.15, adduct = 0.66 + Math.sin(t * 1.6) * 0.02;
   if (!deployed && !cinematic) { adduct = 0.7; }
   else if (grappleActive || zipline.riding) {                      // one arm thrown up toward the anchor, legs tucked
     swP = -2.4; elP = -0.3; swN = -0.6; adduct = 0.1; thP = -0.3; knP = 0.9; thN = 0.2; knN = 0.5;
-  } else if (gliding) {                                       // arms stay spread to hold the cape out
-    adduct = -0.54 + Math.sin(t*2.7)*0.07;
-    elP = elN = -0.1;
-    thP = 0.13+Math.sin(t*3)*0.05;
-    thN = 0.13-Math.sin(t*3)*0.05;
-    knP = knN = 0.16;
+  } else if (flying) {
+    const pose=flightPose(batFlight,t);
+    adduct=-0.54+pose.bank;
+    swP=pose.rightArm;swN=pose.leftArm;elP=elN=pose.elbow;
+    thP=pose.rightHip;thN=pose.leftHip;knP=pose.rightKnee;knN=pose.leftKnee;
   } else if (!grounded && !cinematic) {
     adduct = 0.25; swP = swN = -0.9; elP = elN = -0.4;
     if (playerVel.y > 0) { thP = -0.9; knP = 1.2; thN = 0.2; knN = 0.5; }   // rising: one knee driven up
@@ -320,6 +341,7 @@ function animateBones(dt, speed, run, sprint, t, cinematic=false) {
   ease(R.head,'y',s*run*0.08);
   ease(R.head,'x',-wind.z*0.68);ease(R.head,'z',0);
   ease(R.chest,'z',wind.z*0.075*Math.sin(t*2.2));
+  ease(R.chest,'x',landKick*.28+wind.z*.08);
   ease(R.thP, 'x', thP); ease(R.thN, 'x', thN); ease(R.shP, 'x', knP); ease(R.shN, 'x', knN);
   if (!grappleActive && !zipline.riding) {
     ease(R.uaP,'y',0);
@@ -629,7 +651,7 @@ function restartRun(toMenu){
   grounded=gliding=grappleActive=shockSlamPending=false;flipAge=-1;flipLanding=false;
   rig.proceduralGroup.rotation.set(0,0,0);rig.proceduralGroup.position.set(0,0,0);
   fallAge=shockCooldown=smokeCooldown=grappleCooldown=0;rig.root.rotation.x=0;
-  maxFall=landKick=0;
+  maxFall=landKick=smLean=flightView=0;prevGrounded=true;
   yaw=vehicleLookYaw=0;pitch=0.12;facing=Math.PI;smoothedCamDist=CAM_DIST;
   keys.clear();
   syncCharacterVisibility();
@@ -660,7 +682,7 @@ renderer.domElement.addEventListener('mousedown',e=>{
   if(playerHeli.riding){if(e.button===0){keys.add('MouseFire');playerHeli.fire(crime.attackAircraft);}return;}
   if(driving.car||zipline.riding||grappleActive||shockSlamPending)return;
   if (e.button!==0 && e.button!==2) return;
-  if(e.button===0 && gear.mode && (diving() || gliding))return;
+  if(e.button===0 && gear.mode && (gliding || (selectedCharacter==='joker' && diving())))return;
   facing=yaw+hackView*.94+Math.PI;
   crime.attack(e.button===2);
 });
@@ -1272,6 +1294,7 @@ function updateSimulation(dt) {
   }
   rig.root.position.copy(playerPos);
   rig.root.rotation.y = deployed ? facing : yaw;
+  updateLandingPose(dt);
   if(playerHeli.riding){const desiredYaw=playerHeli.yaw+Math.PI;yaw+=Math.atan2(Math.sin(desiredYaw-yaw),Math.cos(desiredYaw-yaw))*(1-Math.exp(-dt*7));}
   else if (driving.car) {
     const desiredYaw = driving.car.mesh.rotation.y - Math.PI/2;
@@ -1279,7 +1302,7 @@ function updateSimulation(dt) {
   } else if (useGLB) {
     animateModel(dt, deployed ? horizSpeed : 0);
   } else if (selectedCharacter === 'batman') {
-    animateVigilante(rig, { speed: deployed ? horizSpeed : 0, grounded: !deployed || grounded, gliding: deployed && gliding, grappleActive, grappleThrowElapsed: grappleAge, time: clock.elapsedTime, dt });
+    animateVigilante(rig, { speed: deployed ? horizSpeed : 0, grounded: !deployed || grounded, gliding: deployed && (gliding||diving()), land:landKick, verticalSpeed:playerVel.y, grappleActive, grappleThrowElapsed: grappleAge, time: clock.elapsedTime, dt });
   }
 
   // Spin about the hips rather than the feet, with a tucked midair pose
@@ -1290,13 +1313,12 @@ function updateSimulation(dt) {
   }
   if(flipLanding&&grounded){playFlightSound('landJump');flipLanding=false;landKick=Math.max(landKick,.42);}
   if(grappleActive||playerHeli.riding||driving.car)flipLanding=false;
-  rig.proceduralGroup.rotation.set(0,0,0);rig.proceduralGroup.position.set(0,0,0);
   if(flipAge>=0){
     const progress=flipAge/flipDuration,tuck=Math.sin(Math.PI*progress),angle=2*Math.PI*THREE.MathUtils.smoothstep(progress,0,1);
     const j=selectedCharacter==='joker'?jokerRig?.bones:null,b=selectedCharacter==='batman'&&useGLB?batRig:null;
     const roll=flipStyle*angle,front=flipStyle?0:angle;
     if(useGLB){visual.rotation.x=front;visual.rotation.z=roll;visual.position.y=playerPos.y+HIP+.14*tuck;}
-    else{rig.proceduralGroup.rotation.set(front,0,roll);rig.proceduralGroup.position.set(Math.sin(roll),1-Math.cos(angle),-Math.sin(front));}
+    else{rig.root.rotation.x=0;rig.proceduralGroup.rotation.set(front,0,roll);rig.proceduralGroup.position.set(Math.sin(roll),1-Math.cos(angle),-Math.sin(front));}
     const legs=j?[j.rightThigh,j.leftThigh,j.rightShin,j.leftShin]:b?[b.thP,b.thN,b.shP,b.shN]:[rig.rightLeg.hip,rig.leftLeg.hip,rig.rightLeg.knee,rig.leftLeg.knee];
     const arms=j?[j.rightArm,j.leftArm,j.rightElbow,j.leftElbow]:b?[b.uaP,b.uaN,b.faP,b.faN]:[rig.rightArm.shoulder,rig.leftArm.shoulder,rig.rightArm.elbow,rig.leftArm.elbow];
     for(let i=0;i<2;i++){
@@ -1320,7 +1342,7 @@ function updateSimulation(dt) {
   if (!grappleActive && !zipline.riding) combatPose(arm,crime.action);
   updateCableVisual(dt);
   rush(dt,grappleActive ? Math.min(1,playerVel.length()/66) : zipline.riding ? 0.32 : diving()?Math.min(1,-playerVel.y/44):0);
-  const armed=deployed && !phonePosed && !playerHeli.riding && !driving.car && !zipline.riding && !grappleActive && !gliding && !diving() && !shockSlamPending && !crime.action && !hackingDevice.pose && !missionPosed;
+  const armed=deployed && !phonePosed && !playerHeli.riding && !driving.car && !zipline.riding && !grappleActive && !gliding && !(selectedCharacter==='joker' && diving()) && !shockSlamPending && !crime.action && !hackingDevice.pose && !missionPosed;
   if(armed && gear.mode && arm){
     arm.rotation.x=-1.47+pitch;
     arm.rotation.z=0;
@@ -1347,7 +1369,7 @@ function updateSimulation(dt) {
     camera.updateProjectionMatrix();
   }
   const cameraDistance = playerHeli.riding ? 14 : driving.car ? 10.5 : gliding ? 8.8 : CAM_DIST-.75*hackView;
-  flightView=THREE.MathUtils.damp(flightView,gliding?1:0,6,dt);
+  flightView=THREE.MathUtils.damp(flightView,gliding?1:diving() ? .6 : 0,6,dt);
   const viewPitch=THREE.MathUtils.clamp(pitch+flightView*0.35+hackView*.14,-1.25,1.25);
   const viewYaw=yaw+(driving.car||playerHeli.riding?vehicleLookYaw:0)+hackView*.94*(phonePosed?-1:1);
   const camOffset = new THREE.Vector3(
@@ -1403,7 +1425,7 @@ function updateSimulation(dt) {
   } else if (gliding) {
     status = 'CAPE GLIDE';
   } else if (!grounded) {
-    status = 'AIRBORNE';
+    status = diving()?'FREEFALL':'AIRBORNE';
   } else if (driving.closest(playerPos)) {
     const car=driving.closest(playerPos);
     status=car.emergency==='medical'?'MERCY AMBULANCE · EMS RESPONDING':car.owner && car.owner!==selectedCharacter?'RESTRICTED · '+car.owner.toUpperCase()+' ONLY':car.emergency && selectedCharacter==='joker'
