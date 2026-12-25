@@ -5,6 +5,7 @@ import {playCrimeSound,playFlightSound} from './gameAudio.js';
 import {recordDamage} from './vehicleDamage.js';
 import {interceptors} from './interceptors.js?v=52';
 import {createRecovery} from './recovery.js';
+import {createResponderMissions} from './responderMissions.js';
 import {createDispatch} from './dispatch.js?v=65';
 
 export function createCrimeSystem(world) {
@@ -203,6 +204,37 @@ export function createCrimeSystem(world) {
   let fireTime=0, spray=0, previousCar=null;
   const lastSeen=new THREE.Vector3();
   const previous=new THREE.Vector3(), player=new THREE.Vector3();
+  const responders=createResponderMissions(world,{
+    actor,walk,flameTemplate:blaze,
+    activeFire(car){
+      if(blaze.visible)return {kind:'mission',point:blaze.position,active:()=>blaze.visible};
+      const vehicle=world.cars.find(v=>v.onFire&&v!==car&&v.mesh.position.distanceToSquared(car.mesh.position)<380**2);
+      return vehicle?{kind:'vehicle',vehicle,point:vehicle.mesh.position,active:()=>vehicle.onFire}:null;
+    },
+    onFireContained(incident){
+      if(incident.kind==='mission'){
+        blaze.visible=false;spray=0;
+        if(mission?.fire)mission.truckExtinguished=true;
+        world.onServiceComplete?.('Fire extinguished · continue the rescue and safety checks');
+      }else{
+        incident.vehicle.onFire=false;incident.vehicle.fireIntensity=0;incident.vehicle.needsFireResponse=false;
+        world.onServiceComplete?.('Vehicle fire extinguished · recovery crew can proceed');
+      }
+      playCrimeSound('valve',.55);
+    },
+    findSuspect(car){
+      return gang.find(a=>a.root.visible&&a.down&&!a.cuffed&&a.root.position.distanceToSquared(car.mesh.position)<12**2);
+    },
+    claimSuspect(a){a.cuffed=true;a.cuffProgress=1;a.root.visible=false;},
+    onArrest(){scores.arrests++;save();playCrimeSound('cuff',.65);},
+    onComplete(text,kind){
+      world.onServiceComplete?.(text);playCrimeSound('complete',.55);
+      if(kind!=='custody'){
+        scores.stopped++;save();
+        if(!freeRoam)creditIncident();
+      }
+    }
+  });
   function say(text) { message=text;notice=2.8; }
   function raise(reason,minimum=0) {
     if(freeRoam)return;
@@ -438,6 +470,7 @@ export function createCrimeSystem(world) {
       return;
     }
     if(task.kind==='hold'){
+      if(task.extinguish&&mission.truckExtinguished){advanceTask();return;}
       const safe=(!task.guardSafe||!guardDanger())&&(!task.stealth||!policeDanger());
       if(nearbyTask(task) && world.interacting() && safe && !arresting)plan.progress+=dt;
       else plan.progress=Math.max(0,plan.progress-dt*.65);
@@ -784,7 +817,7 @@ export function createCrimeSystem(world) {
     wounds=hitGrace=violentHeat=batHeat=batEscape=batSearchDelay=0;airTracking=batHidden=false;hostage.root.visible=false;
     for(const t of tracers){t.life=0;t.line.visible=false;if(t.streak)t.streak.visible=false;}
     time=violation=fireTime=spray=0;previousCar=null;message='';
-    driver.root.visible=false;dispatch.reset();helis.reset();helis.setHostiles(!freeRoam);recovery.reset();
+    responders.reset();driver.root.visible=false;dispatch.reset();helis.reset();helis.setHostiles(!freeRoam);recovery.reset();
     mission=shot=null;
     for(const obj of [beacon,target,blaze,boomerang,canister,gas,burst,bar]) obj.visible=false;
     for(const actor of actors) {actor.root.visible=false;actor.root.scale.setScalar(1);actor.cuffed=false;actor.cuffProgress=0;actor.cuffs.visible=false;actor.down=0;actor.health=2;actor.stagger=0;actor.nextHit=actor.nextShot=actor.attackAt=actor.cuffAt=0;actor.blocker=null;}
@@ -1224,7 +1257,8 @@ export function createCrimeSystem(world) {
     if(!freeRoam)pursuit(dt);
     if(failed)return;
     dispatch.update(dt,lastSeen,driving.car,wanted>0,!joker&&mission?mission.pos:null,
-      blaze.visible?blaze.position:null,wanted,blind>0,!freeRoam);
+      blaze.visible&&driving.car?.emergency!=='fire'?blaze.position:null,wanted,blind>0,!freeRoam);
+    if(!joker)responders.update(dt,driving.car,world.interacting());
     if(!freeRoam){updateActors(dt);if(failed)return;updateArrests(dt);}
     if(reaction){reaction.age+=dt;if(reaction.age>=reaction.duration)reaction=null;}
     updateMissionTask(dt);
@@ -1272,10 +1306,11 @@ export function createCrimeSystem(world) {
     gas.scale.setScalar(2-0.5*Math.max(0,fumes));
     if(blaze.visible) {
       fireTime+=dt;
-      const responding=dispatch.engine.mesh.visible && !dispatch.engine.claimed && dispatch.engine.mesh.position.distanceTo(blaze.position)<35;
-      const helping=!joker && player.distanceTo(blaze.position)<(driving.car?.emergency==='fire'?22:6);
+      const responding=driving.car?.emergency!=='fire'&&dispatch.engine.mesh.visible&&!dispatch.engine.claimed&&dispatch.engine.mesh.position.distanceTo(blaze.position)<35;
+      const helping=!joker&&!driving.car&&player.distanceTo(blaze.position)<6;
       spray=responding||helping?spray+dt:0;
-      blaze.children.forEach((p,i)=>p.scale.y=1.8+Math.sin(time*9+i)*0.65);
+      const fireStrength=1-.85*responders.missionFireProgress;
+      blaze.children.forEach((p,i)=>p.scale.y=fireStrength*(1.8+Math.sin(time*9+i)*0.65));
       if(spray>4 || (joker&&fireTime>45)) {
         blaze.visible=false;
         if(!joker && mission?.fire)say('Fire contained · finish the rescue and safety checks');
@@ -1297,7 +1332,7 @@ export function createCrimeSystem(world) {
       else if(other)say("Accident reported · police, EMS and recovery responding");
       else if(source?.recoveryPending)say("Road service dispatched · exit the vehicle for towing");
     },
-    get serviceTask(){return dispatch.serviceTask(driving.car);}, serviceInteract:()=>dispatch.serviceInteract(driving.car,driving.speed),
+    get serviceTask(){return !joker?(responders.task(driving.car)||dispatch.serviceTask(driving.car)):null;}, serviceInteract:()=>!joker&&(responders.interact(driving.car,driving.speed)||dispatch.serviceInteract(driving.car,driving.speed)),
     get serviceVehicles(){return [dispatch.ambulance,dispatch.rescue.units[1]];},
     get vehicleRecoveries(){return dispatch.rescue.playerRecoveries;},
     get accident(){const a=dispatch.accident;return a&&(a.phase==='respond'||a.phase==='treat')?a.pos:null;},
@@ -1320,7 +1355,7 @@ export function createCrimeSystem(world) {
     get wounds(){return wounds;},
     get healthKits(){return recovery.kits;},
     get hospitalEntrance(){return recovery.entrance;},
-    get actorPositions(){return [...actors,hostage].filter(a=>a.root.visible&&(!a.down||(!joker&&!a.police))).map(a=>a.root.position).concat(dispatch.custody.positions);},
+    get actorPositions(){return [...actors,hostage].filter(a=>a.root.visible&&(!a.down||(!joker&&!a.police))).map(a=>a.root.position).concat(dispatch.custody.positions,responders.positions);},
     get objectiveSolid(){
       if(!mission?.prop || !target.visible)return null;
       const p=target.position,b=new THREE.Box3(new THREE.Vector3(p.x-0.65,p.y,p.z-0.55),new THREE.Vector3(p.x+0.65,p.y+1.2,p.z+0.55));

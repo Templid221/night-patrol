@@ -9,7 +9,7 @@ import {equipment} from './equipment.js?v=38';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=38';
-import {createCrimeSystem} from './crimeSystem.js?v=65';
+import {createCrimeSystem} from './crimeSystem.js?v=66';
 import { createDriving } from './driving.js?v=65';
 import { createMinimap } from './minimap.js?v=64';
 import { indexBounds } from './spatial.js';
