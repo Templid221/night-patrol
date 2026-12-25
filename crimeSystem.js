@@ -7,7 +7,7 @@ import {interceptors} from './interceptors.js?v=52';
 import {createRecovery} from './recovery.js';
 import {createTrafficEnforcement} from './trafficEnforcement.js';
 import {createResponderMissions} from './responderMissions.js';
-import {createDispatch} from './dispatch.js?v=67';
+import {createDispatch} from './dispatch.js?v=68';
 
 export function createCrimeSystem(world) {
   const {scene,nearby,camera,driving,ranRed,stations,blockSpacing:step,civilians,hitCivilian,airPatrol}=world;
@@ -956,7 +956,7 @@ export function createCrimeSystem(world) {
     driver.root.visible=false;
     for(const [i,a] of officers.entries()) {
       const cop=dispatch.cops[i],p=cop.mesh.position;
-      if(cop.accident){a.root.visible=false;continue;}
+      if(cop.accident||cop.recoveryPending){a.root.visible=false;continue;}
       if(cop.stop){
         a.root.visible=Boolean(cop.stop.arrest);
         if(a.root.visible){
@@ -1346,7 +1346,7 @@ export function createCrimeSystem(world) {
       dispatch.reportAccident(pos,other,source);
       if(other?.onFire || source?.onFire)say("Vehicle fire reported · fire and recovery units responding");
       else if(other)say("Accident reported · police, EMS and recovery responding");
-      else if(source?.recoveryPending)say("Road service dispatched · exit the vehicle for towing");
+      else if(source?.recoveryPending)say("Accident reported · police and road service dispatched · exit for towing");
     },
     get serviceTask(){
       if(joker)return null;
@@ -1356,9 +1356,10 @@ export function createCrimeSystem(world) {
     },
     serviceInteract:()=>!joker&&(trafficEnforcement.interact(driving.car,driving.speed)||(!trafficEnforcement.active&&(responders.interact(driving.car,driving.speed)||dispatch.serviceInteract(driving.car,driving.speed)))),
     trafficStop:()=>!joker&&trafficEnforcement.request(driving.car),
-    get serviceVehicles(){return [dispatch.ambulance,dispatch.rescue.units[1]];},
+    get serviceVehicles(){return [...dispatch.ambulances,...dispatch.rescue.units.filter(unit=>unit.emergency==='tow')];},
     get vehicleRecoveries(){return dispatch.rescue.playerRecoveries;},
     get accident(){const a=dispatch.accident;return a&&(a.phase==='respond'||a.phase==='treat')?a.pos:null;},
+    get incidents(){return dispatch.incidents.filter(call=>call.phase==='respond'||call.phase==='treat');},
     buy(){
       if(!driving.car?.replace || !atBay() || Math.abs(driving.speed)>1 || wanted || driving.repair>0){
         say('Stop a civilian car at AUTO outside pursuit');return;

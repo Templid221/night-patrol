@@ -13,12 +13,12 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
 
   function crash(){
     const velocity=Math.abs(speed),direction=Math.sign(speed)||1;
-    if(velocity>4.5){
+    if(velocity>4.5||(hitCar&&velocity>=1.5)){
       impact=Math.min(1,velocity/24);
       crashStrength=impact;crashAge=0;crashDirection=direction;
       crashRoll=Math.random()<.5?-1:1;
       crashRecovery=.18+impact*.55;
-      const damage=Math.round(3+(velocity-4)**2*.12);
+      const damage=Math.max(1,Math.round(3+Math.max(0,velocity-4)**2*.12));
       current.damage=Math.min(100,(current.damage||0)+damage);
       recordDamage(current,direction,damage,crashRoll);
       if(current.damage>=80 && velocity>=20){current.onFire=true;current.fireIntensity=1;}
@@ -30,14 +30,16 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
         const other=hitCar,q=other.mesh.position,yaw=other.mesh.rotation.y;
         const alignment=Math.cos(current.mesh.rotation.y-yaw)*direction;
         const relative=Math.abs(velocity-(other.actualSpeed||0)*alignment);
-        const secondary=Math.max(4,Math.round((relative*relative)*.09+damage*.25));
+        const secondary=Math.max(1,Math.round((relative*relative)*.09+damage*.25));
         const dx=current.mesh.position.x-q.x,dz=current.mesh.position.z-q.z;
         const end=dx*Math.cos(yaw)-dz*Math.sin(yaw)>=0?1:-1;
         other.damage=Math.min(100,(other.damage||0)+secondary);
         recordDamage(other,end,secondary,dx*Math.sin(yaw)+dz*Math.cos(yaw)>=0?1:-1);
-        other.accidentHold=180;
+        other.accidentHold=Math.max(other.accidentHold||0,180);
+        other.crashSite=true;
         if(other.damage>=80 && relative>=20){other.onFire=true;other.fireIntensity=1;}
       }
+      current.crashSite=true;
       onCrash?.(current,p,impact,velocity,hitCar);
     }
     speed=0;
@@ -118,15 +120,6 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
 
   function canDrive(x, z, yaw, y, boxes, localCars, localPeople) {
     const c = Math.cos(yaw), s = Math.sin(yaw);
-    // Keep all four tyres on a road or the bridge deck.
-    for (const a of [-length, length]) for (const b of [-width, width]) {
-      if (surface(x + a*c + b*s, z - a*s + b*c) === null) return false;
-    }
-    for (const box of boxes) {
-      if (box.bridgeDeck || box.max.y <= y + 0.48 || box.min.y >= y + current.height) continue;
-      if (overlaps(x,z,yaw,(box.min.x+box.max.x)/2,(box.min.z+box.max.z)/2,
-        (box.max.x-box.min.x)/2,(box.max.z-box.min.z)/2)) return false;
-    }
     for (const other of localCars) {
       if (other === current || other===current.towing) continue;
       const p = other.mesh.position;
@@ -138,6 +131,15 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
         // If traffic bumps into a stationary car, allow the player to move away.
         if (Math.hypot(p.x-x,p.z-z) <= Math.hypot(p.x-current.mesh.position.x,p.z-current.mesh.position.z)+0.0001){hitCar=other.aircraftProxy?null:other;return false;}
       }
+    }
+    // Keep all four tyres on a road or the bridge deck.
+    for (const a of [-length, length]) for (const b of [-width, width]) {
+      if (surface(x + a*c + b*s, z - a*s + b*c) === null) return false;
+    }
+    for (const box of boxes) {
+      if (box.bridgeDeck || box.max.y <= y + 0.48 || box.min.y >= y + current.height) continue;
+      if (overlaps(x,z,yaw,(box.min.x+box.max.x)/2,(box.min.z+box.max.z)/2,
+        (box.max.x-box.min.x)/2,(box.max.z-box.min.z)/2)) return false;
     }
     for(const person of localPeople){
       const q=person.position;

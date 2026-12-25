@@ -1,5 +1,5 @@
 import {fleetViews} from './fleetModels.js?v=41';
-import { junctions, trafficGrid } from './junctions.js?v=67';
+import { junctions, trafficGrid } from './junctions.js?v=68';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
 // Almost everything is drawn as instanced batches (one draw call per kind of object).
@@ -499,7 +499,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   function collectPriorityLanes(observer,drivenSpeed=0){
     priorityLanes.length=0;
     for(const unit of fleet){
-      if(!unit.siren||!unit.mesh.visible||unit.mesh.position.distanceToSquared(observer)>455**2)continue;
+      if(!unit.siren||!unit.mesh.visible||unit.recoveryPending&&unit!==controlled||unit.mesh.position.distanceToSquared(observer)>455**2)continue;
       const playerControlled=unit===controlled&&(['police','fire','medical','tow'].includes(unit.emergency));
       if(unit.claimed&&!playerControlled)continue;
       const p=unit.mesh.position;
@@ -570,6 +570,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       car.citationCooldown=Math.max(0,(car.citationCooldown||0)-dt);
       const oldX=car.mesh.position.x,oldZ=car.mesh.position.z,oldYaw=car.mesh.rotation.y;
       const oldBypass=car.bypassOffset||0;
+      car.motionFactor=car.motionFactor??1;
       traffic.remove(car);
       const fleeing=car.playerStop==='flee';
       const yielding=!fleeing&&priorityLanes.length?yieldToResponder(car):null;
@@ -618,8 +619,13 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
         }else if(!red){
           const route=car.bridgeRoute,axis=route.axis,across=axis==='x'?'z':'x';
           const hazard=traffic.accidentAhead(car,axis,route.offset);
-          // Slow and move toward the right-hand shoulder, staying in the correct lane.
-          updateBridgeCar(car,dt*(fleeing?1.65:yielding==='pullAside'?.65:hazard?.48:1));
+          // Ease into queues and accelerate away smoothly after the lane clears.
+          const direction=axis==='x'?Math.cos(oldYaw):-Math.sin(oldYaw);
+          const ahead=car.mesh.position[axis]+Math.sign(direction)*Math.max(9,(car.actualSpeed||0)*.8);
+          const queued=Math.abs(direction)>.9&&traffic.laneBlocked(axis,ahead,car.mesh.position[across],car);
+          const pace=queued?.22:fleeing?1.65:yielding==='pullAside'?.65:hazard?.48:1;
+          car.motionFactor=THREE.MathUtils.damp(car.motionFactor,pace,pace<car.motionFactor?5.5:2.4,dt);
+          updateBridgeCar(car,dt*car.motionFactor);
           const p=car.mesh.position,base=p[across],lane=base-route.offset;
           const straight=axis==='x'?Math.abs(Math.cos(car.mesh.rotation.y))>.9:Math.abs(Math.sin(car.mesh.rotation.y))>.9;
           const target=straight?Math.sign(lane||1)*(yielding==='pullAside'?1.85:hazard?1.35:0):0;
@@ -638,6 +644,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
         }
       }
       car.moving=oldTime!==car.routeTime;
+      if(!car.moving)car.motionFactor=THREE.MathUtils.damp(car.motionFactor,0,8,dt);
       const travelled=car.moving?Math.hypot(car.mesh.position.x-oldX,car.mesh.position.z-oldZ):0;
       car.travel+=travelled;
       car.actualSpeed=travelled/Math.max(dt,.001);

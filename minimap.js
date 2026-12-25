@@ -376,15 +376,16 @@ export function createMinimap({ islandHalf, mainlandEdge, mainlandOuter, blockSp
       ctx.fillStyle='#ffd34f';ctx.fillRect(x-2,y-12,4,13);
     }
     const pulse=(Math.sin(performance.now()*0.006)+1)/2;
-    if(crime.accident){
-      const [ax,ay]=point(crime.accident.x,crime.accident.z);
+    for(const incident of crime.incidents){
+      const [ax,ay]=point(incident.pos.x,incident.pos.z);
       const x=Math.max(20,Math.min(size-20,ax)),y=Math.max(20,Math.min(size-20,ay));
       ctx.save();ctx.translate(x,y);
       ctx.fillStyle='#40291b';ctx.strokeStyle='#ffb454';ctx.lineWidth=2;
       ctx.beginPath();ctx.moveTo(0,-12);ctx.lineTo(12,10);ctx.lineTo(-12,10);ctx.closePath();ctx.fill();ctx.stroke();
       ctx.fillStyle='#ffdfae';ctx.font='900 15px Inter,sans-serif';ctx.textAlign='center';ctx.fillText('!',0,7);
       ctx.font='bold 10px Inter,sans-serif';ctx.strokeStyle='#161a25';ctx.lineWidth=3;
-      ctx.strokeText('ACCIDENT',0,y>size-35?-17:24);ctx.fillText('ACCIDENT',0,y>size-35?-17:24);
+      const label=incident.blocking?'ROAD BLOCKED':'ACCIDENT';
+      ctx.strokeText(label,0,y>size-35?-17:24);ctx.fillText(label,0,y>size-35?-17:24);
       ctx.restore();
     }
     for(const car of responders) {

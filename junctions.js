@@ -265,7 +265,7 @@ export function trafficGrid(){
     const direction=axis==='x'?Math.cos(car.mesh.rotation.y):-Math.sin(car.mesh.rotation.y);
     const normalLane=p[across]-(car.bypassOffset||0);
     return some(p.x,p.z,other=>{
-      if(other===car || !(other.accidentHold>0 || other.accident || other.incidentResponse))return false;
+      if(other===car || !(other.accidentHold>0||other.recoveryPending||other.parkedForResponse))return false;
       const q=other.mesh.position;
       return Math.abs(q.y-p.y)<2 && Math.abs(q[across]-offset)<8 && Math.abs(q[across]-normalLane)<car.halfD+other.halfD+1.1 &&
         (q[axis]-p[axis])*direction>-6 && Math.abs(q[axis]-p[axis])<25;
