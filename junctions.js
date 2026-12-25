@@ -173,10 +173,10 @@ export function junctions(scene,spacing,land) {
     if(crossing<car.bridgeRoute.minAlong-1 || crossing>car.bridgeRoute.maxAlong+1)return null;
     return {axis,offset,crossing,direction,distance};
   }
-  function mustStop(car,time,traffic,dt){
+  function mustStop(car,time,traffic,dt,ignoreRed=false){
     const a=approach(car);
     if(!a || a.distance<14.5 || a.distance>16+car.speed*dt)return false;
-    if(lightAt(a.axis,a.axis==='x'?a.crossing:a.offset,a.axis==='x'?a.offset:a.crossing,time)!==2)return true;
+    if(!ignoreRed&&lightAt(a.axis,a.axis==='x'?a.crossing:a.offset,a.axis==='x'?a.offset:a.crossing,time)!==2)return true;
     // Never enter a crossing if the outgoing lane cannot fit the whole car.
     const exit=a.crossing+a.direction*18;
     const across=car.mesh.position[a.axis==='x'?'z':'x'];
@@ -196,7 +196,13 @@ export function junctions(scene,spacing,land) {
     }
     return false;
   }
-  return {refresh,mustStop,crossedRed,sabotage,pedestrianProgress,valid,approach,responderMayProceed,
+  return {refresh,mustStop,crossedRed,
+    canDisobey(car,time){
+      const a=approach(car);
+      if(!a||a.distance<14.5||a.distance>20)return false;
+      const x=a.axis==='x'?a.crossing:a.offset,z=a.axis==='x'?a.offset:a.crossing;
+      return !priority.has(junctionKey(x,z))&&lightAt(a.axis,x,z,time)===0;
+    },sabotage,pedestrianProgress,valid,approach,responderMayProceed,
     priorityActive:(x,z)=>priority.has(junctionKey(x,z)),period:PERIOD,walkStart:WALK_START,walkEnd:WALK_END};
 }
 

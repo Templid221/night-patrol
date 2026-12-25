@@ -1,5 +1,5 @@
 import {fleetViews} from './fleetModels.js?v=41';
-import { junctions, trafficGrid } from './junctions.js?v=63';
+import { junctions, trafficGrid } from './junctions.js?v=67';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
 // Almost everything is drawn as instanced batches (one draw call per kind of object).
@@ -540,6 +540,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     }
     return null;
   }
+  const oldTrafficPosition=new THREE.Vector3();
   let spawnClock=0;
   function updateTraffic(dt, observer,freeRoam=false,drivenSpeed=0) {
     time+=dt;
@@ -563,18 +564,50 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     }
     for (const car of active.values()) {
       const oldTime=car.routeTime;
+      oldTrafficPosition.copy(car.mesh.position);
+      car.speedViolation=Math.max(0,(car.speedViolation||0)-dt);
+      car.redViolation=Math.max(0,(car.redViolation||0)-dt);
+      car.citationCooldown=Math.max(0,(car.citationCooldown||0)-dt);
       const oldX=car.mesh.position.x,oldZ=car.mesh.position.z,oldYaw=car.mesh.rotation.y;
       const oldBypass=car.bypassOffset||0;
       traffic.remove(car);
-      const yielding=priorityLanes.length?yieldToResponder(car):null;
+      const fleeing=car.playerStop==='flee';
+      const yielding=!fleeing&&priorityLanes.length?yieldToResponder(car):null;
+      const approach=signals.approach(car);
+      let ignoreRed=false;
+      if((fleeing||!car.playerStop)&&signals.canDisobey(car,time)){
+        const crossing=approach.axis+':'+approach.crossing+':'+approach.direction;
+        if(car.lastSignal!==crossing){car.lastSignal=crossing;car.ignoreSignal=Math.random()<.07;}
+        ignoreRed=fleeing||car.ignoreSignal;
+      }else if(!approach||Math.abs(approach.distance)>22)car.lastSignal=null;
       if(car.accidentHold>0){car.accidentHold=Math.max(0,car.accidentHold-dt);}
       else if(car.pulledOver){
-        const axis=car.bridgeRoute.axis==='x'?'z':'x',p=car.mesh.position;
-        const old=p[axis],offset=car.bridgeRoute.offset;
-        p[axis]=THREE.MathUtils.damp(old,offset+Math.sign(old-offset)*5.15,3,dt);
-        if(traffic.blocked(car))p[axis]=old;
+        const route=car.bridgeRoute,axis=route.axis==='x'?'z':'x',p=car.mesh.position;
+        const old=p[axis],offset=route.offset;
+        if(car.playerStop==='pull'){
+          const clearing=approach&&Math.abs(approach.distance)<12;
+          if(!clearing)car.stopProgress=Math.min(2,(car.stopProgress||0)+dt);
+          const factor=clearing?.8:Math.max(0,1-car.stopProgress/1.2);
+          if(factor>0&&!signals.mustStop(car,time,traffic,dt))updateBridgeCar(car,dt*factor);
+          else updateBridgeCar(car,0);
+          const straight=route.axis==='x'?Math.abs(Math.cos(car.mesh.rotation.y))>.9:Math.abs(Math.sin(car.mesh.rotation.y))>.9;
+          if(straight&&!clearing){
+            const base=p[axis];
+            const sign=Math.sign(base-offset||old-offset||1);
+            const desired=offset+sign*5.05;
+            const next=THREE.MathUtils.damp(old,desired,3.6,dt);
+            p[axis]=next;car.bypassOffset=next-base;
+          }
+          if(traffic.blocked(car)){
+            car.routeTime=oldTime;updateBridgeCar(car,0);
+            p.copy(oldTrafficPosition);car.mesh.rotation.y=oldYaw;car.bypassOffset=oldBypass;
+          }
+        }else{
+          p[axis]=THREE.MathUtils.damp(old,offset+Math.sign(old-offset)*5.15,3,dt);
+          if(traffic.blocked(car))p[axis]=old;
+        }
       }else if(yielding!=='hold'){
-        const red=signals.mustStop(car,time,traffic,dt);
+        const red=signals.mustStop(car,time,traffic,dt,ignoreRed);
         if(red&&yielding==='pullAside'){
           const across=car.bridgeRoute.axis==='x'?'z':'x',p=car.mesh.position;
           const center=p[across]-oldBypass;
@@ -586,7 +619,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
           const route=car.bridgeRoute,axis=route.axis,across=axis==='x'?'z':'x';
           const hazard=traffic.accidentAhead(car,axis,route.offset);
           // Slow and move toward the right-hand shoulder, staying in the correct lane.
-          updateBridgeCar(car,yielding==='pullAside'?dt*.65:hazard?dt*.48:dt);
+          updateBridgeCar(car,dt*(fleeing?1.65:yielding==='pullAside'?.65:hazard?.48:1));
           const p=car.mesh.position,base=p[across],lane=base-route.offset;
           const straight=axis==='x'?Math.abs(Math.cos(car.mesh.rotation.y))>.9:Math.abs(Math.sin(car.mesh.rotation.y))>.9;
           const target=straight?Math.sign(lane||1)*(yielding==='pullAside'?1.85:hazard?1.35:0):0;
@@ -607,7 +640,11 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       car.moving=oldTime!==car.routeTime;
       const travelled=car.moving?Math.hypot(car.mesh.position.x-oldX,car.mesh.position.z-oldZ):0;
       car.travel+=travelled;
-      car.actualSpeed=travelled/Math.max(dt,0.001);
+      car.actualSpeed=travelled/Math.max(dt,.001);
+      const radius=Math.max(Math.abs(car.mesh.position.x),Math.abs(car.mesh.position.z));
+      const limit=radius>waterfront[0]&&radius<waterfront[1]?80:50;
+      if(!car.citationCooldown&&car.actualSpeed*3.6>limit+1)car.speedViolation=9;
+      if(!car.citationCooldown&&car.moving&&signals.crossedRed(oldTrafficPosition,car.mesh.position,time))car.redViolation=18;
       traffic.reserve(car);
       drawCar(car,observer);
     }

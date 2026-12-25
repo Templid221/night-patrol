@@ -411,7 +411,7 @@ export function createDispatch(world) {
   function trafficStop(unit,dt){
     if(!unit.stop && scan<=0){
       const p=unit.mesh.position;
-      const speeder=cars.find(c=>c.bridgeRoute && !c.pulledOver && c.moving &&
+      const speeder=cars.find(c=>c.bridgeRoute && !c.pulledOver && !c.playerStop && !c.citationCooldown && c.moving &&
         c.speed*3.6>world.speedLimit(c.mesh.position) && c.mesh.position.distanceToSquared(p)<48**2 &&
         Math.abs(c.mesh.position[c.bridgeRoute.axis]-Math.round(c.mesh.position[c.bridgeRoute.axis]/step)*step)<12);
       if(speeder){

@@ -5,8 +5,9 @@ import {playCrimeSound,playFlightSound} from './gameAudio.js';
 import {recordDamage} from './vehicleDamage.js';
 import {interceptors} from './interceptors.js?v=52';
 import {createRecovery} from './recovery.js';
+import {createTrafficEnforcement} from './trafficEnforcement.js';
 import {createResponderMissions} from './responderMissions.js';
-import {createDispatch} from './dispatch.js?v=65';
+import {createDispatch} from './dispatch.js?v=67';
 
 export function createCrimeSystem(world) {
   const {scene,nearby,camera,driving,ranRed,stations,blockSpacing:step,civilians,hitCivilian,airPatrol}=world;
@@ -38,7 +39,7 @@ export function createCrimeSystem(world) {
   const hackTerminal=createHackTerminal();
   const recovery=createRecovery(world);
   const store='night-patrol.stats.1';
-  const scores={stopped:0,arrests:0,committed:0,chaos:0,civilianDeaths:0};
+  const scores={stopped:0,arrests:0,committed:0,chaos:0,civilianDeaths:0,citations:0};
   try {
     const saved=JSON.parse(localStorage.getItem(store));
     for(const k in scores) if(Number.isSafeInteger(saved?.[k])) scores[k]=saved[k];
@@ -233,6 +234,21 @@ export function createCrimeSystem(world) {
         scores.stopped++;save();
         if(!freeRoam)creditIncident();
       }
+    }
+  });
+  const trafficEnforcement=createTrafficEnforcement(world,{
+    actor,
+    onMessage(text){say(text);world.onServiceComplete?.(text);},
+    onCitation(reason){
+      scores.citations++;save();playCrimeSound('complete',.4);
+      world.onServiceComplete?.('Citation issued · '+reason+' · driver released');
+    },
+    onArrest(driver,car){
+      driver.cuffed=true;driver.cuffs.visible=true;
+      scores.arrests++;save();playCrimeSound('cuff',.65);
+      world.preserveCar(car);
+      dispatch.custody.report(driver,officers[0]);
+      world.onServiceComplete?.('Fleeing driver arrested · prisoner transport dispatched');
     }
   });
   function say(text) { message=text;notice=2.8; }
@@ -817,7 +833,7 @@ export function createCrimeSystem(world) {
     wounds=hitGrace=violentHeat=batHeat=batEscape=batSearchDelay=0;airTracking=batHidden=false;hostage.root.visible=false;
     for(const t of tracers){t.life=0;t.line.visible=false;if(t.streak)t.streak.visible=false;}
     time=violation=fireTime=spray=0;previousCar=null;message='';
-    responders.reset();driver.root.visible=false;dispatch.reset();helis.reset();helis.setHostiles(!freeRoam);recovery.reset();
+    trafficEnforcement.reset();responders.reset();driver.root.visible=false;dispatch.reset();helis.reset();helis.setHostiles(!freeRoam);recovery.reset();
     mission=shot=null;
     for(const obj of [beacon,target,blaze,boomerang,canister,gas,burst,bar]) obj.visible=false;
     for(const actor of actors) {actor.root.visible=false;actor.root.scale.setScalar(1);actor.cuffed=false;actor.cuffProgress=0;actor.cuffs.visible=false;actor.down=0;actor.health=2;actor.stagger=0;actor.nextHit=actor.nextShot=actor.attackAt=actor.cuffAt=0;actor.blocker=null;}
@@ -1165,7 +1181,7 @@ export function createCrimeSystem(world) {
     label(recoveryLabel,recovery.hint);
     recoveryLabel.hidden=!recovery.hint;
     label(stats,joker?'Crimes committed '+scores.committed+' · Chaos '+scores.chaos+' · Civilian deaths '+scores.civilianDeaths:
-      'Crimes stopped '+scores.stopped+' · Criminals apprehended '+scores.arrests);
+      'Crimes stopped '+scores.stopped+' · Criminals apprehended '+scores.arrests+' · Citations '+scores.citations);
     let advice='';
     const plan=mission?.plan,task=currentTask(plan);
     taskPanel.hidden=!task;
@@ -1258,7 +1274,7 @@ export function createCrimeSystem(world) {
     if(failed)return;
     dispatch.update(dt,lastSeen,driving.car,wanted>0,!joker&&mission?mission.pos:null,
       blaze.visible&&driving.car?.emergency!=='fire'?blaze.position:null,wanted,blind>0,!freeRoam);
-    if(!joker)responders.update(dt,driving.car,world.interacting());
+    if(!joker){trafficEnforcement.update(dt,driving.car);responders.update(dt,driving.car,world.interacting());}
     if(!freeRoam){updateActors(dt);if(failed)return;updateArrests(dt);}
     if(reaction){reaction.age+=dt;if(reaction.age>=reaction.duration)reaction=null;}
     updateMissionTask(dt);
@@ -1332,7 +1348,14 @@ export function createCrimeSystem(world) {
       else if(other)say("Accident reported · police, EMS and recovery responding");
       else if(source?.recoveryPending)say("Road service dispatched · exit the vehicle for towing");
     },
-    get serviceTask(){return !joker?(responders.task(driving.car)||dispatch.serviceTask(driving.car)):null;}, serviceInteract:()=>!joker&&(responders.interact(driving.car,driving.speed)||dispatch.serviceInteract(driving.car,driving.speed)),
+    get serviceTask(){
+      if(joker)return null;
+      const call=responders.task(driving.car);
+      if(!trafficEnforcement.active&&call&&['GOTHAM CITY JAIL','PRISONER TRANSPORT','ARREST'].includes(call.label))return call;
+      return trafficEnforcement.task(driving.car)||call||dispatch.serviceTask(driving.car);
+    },
+    serviceInteract:()=>!joker&&(trafficEnforcement.interact(driving.car,driving.speed)||(!trafficEnforcement.active&&(responders.interact(driving.car,driving.speed)||dispatch.serviceInteract(driving.car,driving.speed)))),
+    trafficStop:()=>!joker&&trafficEnforcement.request(driving.car),
     get serviceVehicles(){return [dispatch.ambulance,dispatch.rescue.units[1]];},
     get vehicleRecoveries(){return dispatch.rescue.playerRecoveries;},
     get accident(){const a=dispatch.accident;return a&&(a.phase==='respond'||a.phase==='treat')?a.pos:null;},
@@ -1355,7 +1378,7 @@ export function createCrimeSystem(world) {
     get wounds(){return wounds;},
     get healthKits(){return recovery.kits;},
     get hospitalEntrance(){return recovery.entrance;},
-    get actorPositions(){return [...actors,hostage].filter(a=>a.root.visible&&(!a.down||(!joker&&!a.police))).map(a=>a.root.position).concat(dispatch.custody.positions,responders.positions);},
+    get actorPositions(){return [...actors,hostage].filter(a=>a.root.visible&&(!a.down||(!joker&&!a.police))).map(a=>a.root.position).concat(dispatch.custody.positions,responders.positions,trafficEnforcement.positions);},
     get objectiveSolid(){
       if(!mission?.prop || !target.visible)return null;
       const p=target.position,b=new THREE.Box3(new THREE.Vector3(p.x-0.65,p.y,p.z-0.55),new THREE.Vector3(p.x+0.65,p.y+1.2,p.z+0.55));
