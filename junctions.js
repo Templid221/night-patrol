@@ -169,14 +169,19 @@ export function junctions(scene,spacing,land) {
     const crossing=(Math.floor(pos/spacing)+0.5)*spacing;
     const distance=(crossing-pos)*direction;
     if(!valid(axis==='x'?crossing:offset,axis==='x'?offset:crossing))return null;
-    // Ignore turnarounds, which are set back from the junction.
-    if(crossing<car.bridgeRoute.minAlong-1 || crossing>car.bridgeRoute.maxAlong+1)return null;
+    // Ignore crossings beyond the route, except connected terminal junctions.
+    if(crossing<car.bridgeRoute.minAlong-4.5 || crossing>car.bridgeRoute.maxAlong+4.5)return null;
     return {axis,offset,crossing,direction,distance};
   }
   function mustStop(car,time,traffic,dt,ignoreRed=false){
     const a=approach(car);
     if(!a || a.distance<14.5 || a.distance>16+car.speed*dt)return false;
     if(!ignoreRed&&lightAt(a.axis,a.axis==='x'?a.crossing:a.offset,a.axis==='x'?a.offset:a.crossing,time)!==2)return true;
+    const turn=car.turnPlan;
+    if(turn&&turn.axis===a.axis&&turn.along===a.crossing){
+      const axis=turn.exitRoute.axis,cross=axis==='x'?'z':'x';
+      return traffic.laneBlocked(axis,turn.end[axis]+turn.exitSign*7,turn.end[cross],car);
+    }
     // Never enter a crossing if the outgoing lane cannot fit the whole car.
     const exit=a.crossing+a.direction*18;
     const across=car.mesh.position[a.axis==='x'?'z':'x'];
@@ -197,6 +202,7 @@ export function junctions(scene,spacing,land) {
     return false;
   }
   return {refresh,mustStop,crossedRed,
+    greenFor(a,time){return !a||lightAt(a.axis,a.axis==='x'?a.crossing:a.offset,a.axis==='x'?a.offset:a.crossing,time)===2;},
     canDisobey(car,time){
       const a=approach(car);
       if(!a||a.distance<14.5||a.distance>20)return false;
