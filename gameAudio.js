@@ -456,3 +456,50 @@ export function createTurnSignalAudio(){
     previousCar=car;previousSignal=signal;previousTick=tick;
   }};
 }
+
+// A dual-tone automotive horn with a rounded attack and quick mechanical release.
+// Distant traffic is attenuated and panned using the camera's horizontal right axis.
+export function createHornAudio(){
+  const heard=new WeakMap();
+  let lastPlayer=-Infinity,lastTraffic=-Infinity;
+  function honk(car,volume,pan=0,distant=false){
+    if(!context||context.state!=='running'||suspended)return false;
+    const now=context.currentTime,duration=distant?.25+Math.random()*.19:.40;
+    const pitch=/truck|bus|ambulance|tow/i.test(car.model||'')?.76:1;
+    const level=context.createGain(),filter=context.createBiquadFilter(),stereo=context.createStereoPanner();
+    filter.type='lowpass';filter.frequency.value=distant?1200:2200;filter.Q.value=.6;
+    filter.connect(level).connect(stereo).connect(worldGain);stereo.pan.value=pan;
+    level.gain.setValueAtTime(0,now);
+    level.gain.linearRampToValueAtTime(volume,now+.027);
+    level.gain.setValueAtTime(volume*.88,now+duration-.055);
+    level.gain.exponentialRampToValueAtTime(.0001,now+duration);
+    [410,510].forEach((frequency,i)=>{
+      const osc=context.createOscillator(),mix=context.createGain();
+      osc.type='sawtooth';osc.frequency.value=frequency*pitch;mix.gain.value=i?.44:.56;
+      osc.connect(mix).connect(filter);osc.start(now);osc.stop(now+duration+.02);
+      osc.onended=()=>{osc.disconnect();mix.disconnect();if(i===1){filter.disconnect();level.disconnect();stereo.disconnect();}};
+    });
+    return true;
+  }
+  return {
+    player(car){
+      const now=context?.currentTime??0;
+      if(now-lastPlayer<.45)return;
+      lastPlayer=now;honk(car,.14);
+    },
+    update(cars,player,controlled,camera,enabled){
+      let nearest=null,distance=75;
+      for(const car of cars){
+        if(!car.hornTick||heard.get(car)===car.hornTick)continue;
+        heard.set(car,car.hornTick);
+        if(!enabled||car===controlled)continue;
+        const d=car.mesh.position.distanceTo(player);
+        if(d<distance){nearest=car;distance=d;}
+      }
+      if(!nearest||!context||context.currentTime-lastTraffic<.65)return;
+      const p=nearest.mesh.position,right=camera.matrixWorld.elements;
+      const pan=Math.max(-1,Math.min(1,((p.x-player.x)*right[0]+(p.z-player.z)*right[2])/Math.max(distance,1)));
+      if(honk(nearest,.095*(1-distance/75)**2,pan,true))lastTraffic=context.currentTime;
+    }
+  };
+}

@@ -502,6 +502,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       controlled.siren=false;
       if(controlled.playerService){controlled.claimed=false;controlled.goal=null;controlled.curb=null;controlled.serviceBusy=false;}
     }
+    if(controlled)controlled.hornTimer=0;
     controlled=null;
   }
 
@@ -608,10 +609,40 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     }
     return null;
   }
+  // A horn asks nearby cars in the same direction to make room. The existing
+  // yielding path still checks the traffic lights and occupied road space.
+  function yieldToHorn(car){
+    if(!controlled?.hornTimer||car.pulledOver||car.accidentHold>0)return null;
+    const p=car.mesh.position,q=controlled.mesh.position,yaw=controlled.mesh.rotation.y;
+    const dx=p.x-q.x,dz=p.z-q.z;
+    const ahead=dx*Math.cos(yaw)-dz*Math.sin(yaw);
+    const across=dx*Math.sin(yaw)+dz*Math.cos(yaw);
+    if(Math.abs(p.y-q.y)>1.7||ahead<1||ahead>22||Math.abs(across)>2.7||
+      Math.cos(car.mesh.rotation.y-yaw)<.92)return null;
+    return 'pullAside';
+  }
+  function updateJamHorn(car,dt,approach){
+    if(car.actualSpeed>1.2||car.pulledOver||car.accidentHold>0||car.playerStop||car.towedBy){
+      car.jamWait=0;
+      return;
+    }
+    car.jamWait=(car.jamWait||0)+dt;
+    // Stagger impatient drivers and avoid honking simply because a signal is red.
+    if(car.jamWait<3+(car.id%5)*.6||time<(car.nextHorn||0))return;
+    car.nextHorn=time+1;
+    if(approach&&approach.distance>=12&&approach.distance<27&&!signals.greenFor(approach,time))return;
+    const axis=car.bridgeRoute.axis,cross=axis==='x'?'z':'x',p=car.mesh.position;
+    const heading=axis==='x'?Math.cos(car.mesh.rotation.y):-Math.sin(car.mesh.rotation.y);
+    if(Math.abs(heading)<.9)return;
+    if(!traffic.laneBlocked(axis,p[axis]+Math.sign(heading)*(car.halfW+4),p[cross],car))return;
+    car.hornTick=time;
+    car.nextHorn=time+9+(car.id%7)*1.2;
+  }
   const oldTrafficPosition=new THREE.Vector3();
   let spawnClock=0;
   function updateTraffic(dt, observer,freeRoam=false,drivenSpeed=0) {
     time+=dt;
+    if(controlled?.hornTimer)controlled.hornTimer=Math.max(0,controlled.hornTimer-dt);
     collectPriorityLanes(observer,drivenSpeed);
     refreshBlocks(Math.round(observer.x/blockSpacing), Math.round(observer.z/blockSpacing));
     views.begin();
@@ -643,7 +674,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       traffic.remove(car);
       const fleeing=car.playerStop==='flee';
       const turning=car.turnPlan?.progress!=null;
-      const yielding=!turning&&!fleeing&&priorityLanes.length?yieldToResponder(car):null;
+      const yielding=!turning&&!fleeing?(priorityLanes.length?yieldToResponder(car):null)||yieldToHorn(car):null;
       if(!turning){
         if(car.pulledOver||yielding)turns.clear(car,Boolean(yielding));
         else if(!car.accidentHold)turns.plan(car);
@@ -742,6 +773,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       car.travel+=travelled;
       car.actualSpeed=travelled/Math.max(dt,.001);
       updateBrakeLights(car,dt,car.actualSpeed,previousSpeed,false,!car.moving||car.pulledOver);
+      updateJamHorn(car,dt,approach);
       const radius=Math.max(Math.abs(car.mesh.position.x),Math.abs(car.mesh.position.z));
       const limit=radius>waterfront[0]&&radius<waterfront[1]?80:50;
       if(!car.citationCooldown&&car.actualSpeed*3.6>limit+1)car.speedViolation=9;

@@ -1,6 +1,6 @@
 import {applyVehicleDamage} from './vehicleDamage.js';
 import {createHeadlights} from './headlights.js';
-import {createTurnSignalAudio,createEngineAudio,createCityAudio,createSirenAudio,createHelicopterAudio,playFlightSound,unlockAudio,setVolume,pauseAudio,setMenuMusic,setMusicVolume,playVehicleCrash,playTireSkid} from './gameAudio.js';
+import {createHornAudio,createTurnSignalAudio,createEngineAudio,createCityAudio,createSirenAudio,createHelicopterAudio,playFlightSound,unlockAudio,setVolume,pauseAudio,setMenuMusic,setMusicVolume,playVehicleCrash,playTireSkid} from './gameAudio.js';
 import {createImpactEffects} from './aircraftEffects.js';
 import {createHackingDevice} from './hackingDevice.js?v=47';
 import {createPlayerHelicopter} from './playerHelicopter.js?v=59';
@@ -15,7 +15,7 @@ import { createDriving } from './driving.js?v=71';
 import { createMinimap } from './minimap.js?v=68';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
-import { buildGothamCity, landmarks } from './city.js?v=71';
+import { buildGothamCity, landmarks } from './city.js?v=72';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=53';
@@ -45,6 +45,7 @@ const {
 } = buildGothamCity(scene);
 const headlights=createHeadlights(scene,{bridgeRoutes,blockSpacing,islandHalf,mainlandEdge,mainlandOuter});
 const turnSignalAudio=createTurnSignalAudio();
+const hornAudio=createHornAudio();
 const rig = createVigilanteRig(scene);
 const hackingDevice=createHackingDevice(scene);
 const callPhone=createCallPhone(scene);
@@ -775,6 +776,7 @@ window.addEventListener('keydown', (e) => {
   }
   if(e.code==='KeyY' && !e.repeat){crime.assist();return;}
   if (driving.car) {
+    if(e.code==='KeyQ'&&!e.repeat){driving.car.hornTimer=2.5;hornAudio.player(driving.car);return;}
     if(e.code==='KeyL'&&!e.repeat){driving.toggleHeadlights();return;}
     if(e.code==='ArrowLeft'||e.code==='ArrowRight'){
       e.preventDefault();if(!e.repeat)driving.toggleSignal(e.code==='ArrowLeft'?-1:1);return;
@@ -1641,6 +1643,7 @@ function animate() {
   engineAudio.update(dt,driving,cars,playerPos,keys,deployed);
   headlights.update(cars,deployed?driving.car:null,playerPos);
   turnSignalAudio.update(deployed?driving.car:null);
+  hornAudio.update(cars,playerPos,driving.car,camera,deployed);
   const radius=Math.max(Math.abs(playerPos.x),Math.abs(playerPos.z));
   const shoreDistance=Math.min(Math.abs(radius-islandHalf),Math.abs(radius-mainlandEdge),Math.abs(radius-mainlandOuter));
   const parkCenter=blockSpacing*3.5;
