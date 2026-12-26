@@ -310,7 +310,6 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     ...[[1.4, 0.95], [1.4, -0.95], [-1.4, 0.95], [-1.4, -0.95]].map(([x, z]) => ({ geo: new THREE.CylinderGeometry(0.38, 0.38, 0.3, 12), m: at(x, 0.38, z, Math.PI / 2, 0, 0) }))
   ]);
   const carLights = merge([
-    ...[0.65, -0.65].map((z) => ({ geo: box, m: at(2.32, 0.72, z).scale(new THREE.Vector3(0.1, 0.2, 0.4)), c: 0xfff1b8 })),
     ...[0.65, -0.65].map((z) => ({ geo: box, m: at(-2.32, 0.72, z).scale(new THREE.Vector3(0.1, 0.2, 0.4)), c: 0xff2a2a }))
   ]);
   const PAINTS = [0x15181f, 0x1d2a44, 0x4a1a22, 0x3a3f4a, 0x24352c, 0x6b6f78, 0x15181f, 0xd9a521];   // the last one is a taxi
@@ -378,6 +377,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   function vehicle(parkedOnly=false){
     const car={mesh:new THREE.Object3D(),halfW:2.4,halfD:1.05,height:1.55,travel:0};
     views.assign(car,parkedOnly);
+    if(parkedOnly)car.headlights=false;
     return car;
   }
   for (const { cx, cz } of grid) {
@@ -424,6 +424,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   const wheels = pool(carDark, darkMat, 2048);
   const lights = pool(carLights, lightMat, 2048);
   const indicators=pool(new THREE.BoxGeometry(.15,.12,.24),new THREE.MeshBasicMaterial({color:0xffa01e}),2048);
+  const headlamps=pool(new THREE.BoxGeometry(.13,.16,.38),new THREE.MeshBasicMaterial({color:0xffffff}),4096,true);
   const rearLamps=pool(new THREE.BoxGeometry(.13,.15,.38),new THREE.MeshBasicMaterial({color:0xffffff}),4096,true);
   const reverseLamps=pool(new THREE.BoxGeometry(.13,.11,.20),new THREE.MeshBasicMaterial({color:0xe9f5ff}),4096);
   const cars = [], nearbyBlocks = [];
@@ -506,6 +507,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
 
   const carMatrix=new THREE.Matrix4(),carScale=new THREE.Vector3();
   const lampPose=new THREE.Object3D(),fleetMotion=new WeakMap();
+  const headOn=new THREE.Color(0xfff3d4).multiplyScalar(1.5),headOff=new THREE.Color(0x333942);
   const tailColor=new THREE.Color(0x701222),brakeColor=new THREE.Color(0xff1427).multiplyScalar(1.6);
   function lamp(batch,car,x,y,z,color){
     lampPose.position.set(x,y,z).applyQuaternion(car.mesh.quaternion).add(car.mesh.position);
@@ -519,10 +521,12 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     if(car.aircraftProxy||car.isAircraftWreck)return;
     const rear=-car.halfW-.035,height=car.height*.42;
     for(const side of [-1,1]){
+      lamp(headlamps,car,car.halfW+.035,height,side*car.halfD*.68,car.headlights===false?headOff:headOn);
       lamp(rearLamps,car,rear,height,side*car.halfD*.68,car.brakeLights?brakeColor:tailColor);
       if(car.reverseLights)lamp(reverseLamps,car,rear,height,side*car.halfD*.32);
     }
     const signal=car===controlled?car.turnSignal:car.turnPlan&&(!car.pulledOver||car.turnPlan.progress!=null)?car.turnPlan.side:0;
+    if(car===controlled)car.signalBlinkTick=Math.floor(time*3);
     if(signal&&Math.floor(time*3)%2===0){
       const side=signal*(car.halfD-.10);
       for(const end of [-1,1])lamp(indicators,car,end*(car.halfW+.025),height,side);
@@ -611,7 +615,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     collectPriorityLanes(observer,drivenSpeed);
     refreshBlocks(Math.round(observer.x/blockSpacing), Math.round(observer.z/blockSpacing));
     views.begin();
-    rearLamps.count=reverseLamps.count=indicators.count=lights.count=cars.length=body.count=wheels.count=distantCars.count=0;
+    headlamps.count=rearLamps.count=reverseLamps.count=indicators.count=lights.count=cars.length=body.count=wheels.count=distantCars.count=0;
     signals.refresh(observer,time);
     traffic.clear();
     for (const list of [parked,freeCars]) for (const car of list) {
@@ -803,7 +807,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       if(!car.mesh.visible||car.aircraftProxy||car.isAircraftWreck||car.mesh.position.distanceToSquared(observer)>390**2)continue;
       sampleFleetLights(car,dt);drawVehicleLights(car);
     }
-    for (const batch of [body,wheels,lights,distantCars,indicators,rearLamps,reverseLamps]) upload(batch);
+    for (const batch of [body,wheels,lights,distantCars,indicators,headlamps,rearLamps,reverseLamps]) upload(batch);
   }
 
   // Dedicated sidewalk circuits keep people clear of moving vehicles.

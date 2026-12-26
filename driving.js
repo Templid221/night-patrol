@@ -281,13 +281,15 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     current=null;speed=repair=impact=steering=0;victims.clear();
   }
 
+  function toggleHeadlights(){if(current)current.headlights=current.headlights===false;}
+
   function toggleSignal(side){
     if(!current)return;
     current.turnSignal=current.turnSignal===side?0:side;
     signalYaw=current.mesh.rotation.y;signalTurned=false;
   }
 
-  return { closest, enter, update, leave, reset,toggleSignal,victims,
+  return { closest, enter, update, leave, reset,toggleSignal,toggleHeadlights,victims,
 get impact(){return impact;},get repair(){return repair;},
     service(){if(current){clearDamage(current);repair=0;}},
     call(){if(current?.damage && !repair && Math.abs(speed)<1)repair=5;}, get car() { return current; }, get speed() { return speed; } };

@@ -1,5 +1,6 @@
 import {applyVehicleDamage} from './vehicleDamage.js';
-import {createEngineAudio,createCityAudio,createSirenAudio,createHelicopterAudio,playFlightSound,unlockAudio,setVolume,pauseAudio,setMenuMusic,setMusicVolume,playVehicleCrash,playTireSkid} from './gameAudio.js';
+import {createHeadlights} from './headlights.js';
+import {createTurnSignalAudio,createEngineAudio,createCityAudio,createSirenAudio,createHelicopterAudio,playFlightSound,unlockAudio,setVolume,pauseAudio,setMenuMusic,setMusicVolume,playVehicleCrash,playTireSkid} from './gameAudio.js';
 import {createImpactEffects} from './aircraftEffects.js';
 import {createHackingDevice} from './hackingDevice.js?v=47';
 import {createPlayerHelicopter} from './playerHelicopter.js?v=59';
@@ -10,11 +11,11 @@ import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=38';
 import {createCrimeSystem} from './crimeSystem.js?v=68';
-import { createDriving } from './driving.js?v=70';
+import { createDriving } from './driving.js?v=71';
 import { createMinimap } from './minimap.js?v=68';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
-import { buildGothamCity, landmarks } from './city.js?v=70';
+import { buildGothamCity, landmarks } from './city.js?v=71';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=53';
@@ -42,6 +43,8 @@ const {
   updateTraffic, updatePedestrians, civilians,hitCivilian,resetCivilians,updateHarbor, updateLighting,boatBounds, islandHalf,
   mainlandEdge, mainlandOuter, waterLevel, spawnY
 } = buildGothamCity(scene);
+const headlights=createHeadlights(scene,{bridgeRoutes,blockSpacing,islandHalf,mainlandEdge,mainlandOuter});
+const turnSignalAudio=createTurnSignalAudio();
 const rig = createVigilanteRig(scene);
 const hackingDevice=createHackingDevice(scene);
 const callPhone=createCallPhone(scene);
@@ -103,7 +106,7 @@ const helicopterAudio=createHelicopterAudio();
 document.addEventListener('pointerdown',unlockAudio,{once:true});
 document.addEventListener('click',unlockAudio,{once:true});
 document.addEventListener('keydown',unlockAudio,{once:true});
-const drivingControls = 'B Favorite · WASD Drive · ←/→ Signals · Space Brake · Shift Boost · G Exit · C Police repair · N Trade at AUTO · M Map · K Controls · Esc Settings';
+const drivingControls = 'B Favorite · WASD Drive · ←/→ Signals · L Lights · Space Brake · Shift Boost · G Exit · C Police repair · N Trade at AUTO · M Map · K Controls · Esc Settings';
 const minimap = createMinimap({islandHalf,mainlandEdge,mainlandOuter,blockSpacing,outerGridRadius,inland,coast,bridgeRoutes,ziplineRoutes:zipline.routes,batmobile,jokermobile,depots:gear.depots,helipads});
 
 // ---- Batman GLB model: one static mesh (no skeleton), so the whole body is animated as a single piece ----
@@ -772,6 +775,7 @@ window.addEventListener('keydown', (e) => {
   }
   if(e.code==='KeyY' && !e.repeat){crime.assist();return;}
   if (driving.car) {
+    if(e.code==='KeyL'&&!e.repeat){driving.toggleHeadlights();return;}
     if(e.code==='ArrowLeft'||e.code==='ArrowRight'){
       e.preventDefault();if(!e.repeat)driving.toggleSignal(e.code==='ArrowLeft'?-1:1);return;
     }
@@ -1430,6 +1434,7 @@ function updateSimulation(dt) {
     status = driving.car.model + '  ·  ' + speed + ' KM/H  ·  LIMIT ' + limit + ' KM/H · '+(100-(driving.car.damage||0))+'%';
     if(driving.car.turnSignal)status+=' · '+(driving.car.turnSignal<0?'◀ LEFT SIGNAL':'RIGHT SIGNAL ▶');
     if(driving.car.reverseLights)status+=' · REVERSE';
+    status+=driving.car.headlights===false?' · LIGHTS OFF':' · LIGHTS ON';
     if(crime.serviceTask)status+=' · '+crime.serviceTask.text;
     if(driving.repair>0)status+=' · GCPD SERVICE '+Math.ceil(driving.repair)+'s';
     else if(driving.car.onFire)status+=' · FIRE · G EXIT';
@@ -1634,6 +1639,8 @@ function animate() {
   }
   if(crime.failed && deployed)showFailure(crime.failed);
   engineAudio.update(dt,driving,cars,playerPos,keys,deployed);
+  headlights.update(cars,deployed?driving.car:null,playerPos);
+  turnSignalAudio.update(deployed?driving.car:null);
   const radius=Math.max(Math.abs(playerPos.x),Math.abs(playerPos.z));
   const shoreDistance=Math.min(Math.abs(radius-islandHalf),Math.abs(radius-mainlandEdge),Math.abs(radius-mainlandOuter));
   const parkCenter=blockSpacing*3.5;

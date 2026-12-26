@@ -18,7 +18,7 @@ export function audioOutput(){
 export function unlockAudio(){
   const audio=audioOutput();
   if(audio?.context.state==='suspended')audio.context.resume().then(updateMusic).catch(()=>{});
-  if(audio){loadHackSounds();loadCrimeSounds();loadFlightSounds();}
+  if(audio){loadHackSounds();loadCrimeSounds();loadFlightSounds();loadTurnSignal();}
   if(audio && !musicLoad){
     musicLoad=fetch('assets/audio/night-patrol-menu.wav').then(r=>{
       if(!r.ok)throw Error('Menu audio unavailable');
@@ -428,4 +428,31 @@ export function createHelicopterAudio(){
     }
   }
   return {update};
+}
+
+
+// A short recorded dashboard relay click, synchronized to the player's lamps.
+let signalBuffer,signalLoad;
+function loadTurnSignal(){
+  if(!context||signalLoad)return;
+  signalLoad=fetch('assets/audio/turn-signal.wav').then(response=>{
+    if(!response.ok)throw Error('Turn signal audio unavailable');
+    return response.arrayBuffer();
+  }).then(bytes=>context.decodeAudioData(bytes)).then(buffer=>{signalBuffer=buffer;}).catch(console.warn);
+}
+export function createTurnSignalAudio(){
+  let previousCar=null,previousSignal=0,previousTick=-1;
+  return {update(car){
+    const signal=car?.turnSignal||0,tick=car?.signalBlinkTick;
+    if(signal&&signalBuffer&&context?.state==='running'&&!suspended&&
+      (car!==previousCar||signal!==previousSignal||tick!==previousTick)){
+      const source=context.createBufferSource(),gain=context.createGain();
+      source.buffer=signalBuffer;gain.gain.value=.22;
+      source.playbackRate.value=tick%2?.94:1;
+      source.connect(gain).connect(worldGain);
+      source.onended=()=>{source.disconnect();gain.disconnect();};
+      source.start();
+    }
+    previousCar=car;previousSignal=signal;previousTick=tick;
+  }};
 }
