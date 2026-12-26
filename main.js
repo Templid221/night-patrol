@@ -10,11 +10,11 @@ import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=38';
 import {createCrimeSystem} from './crimeSystem.js?v=68';
-import { createDriving } from './driving.js?v=68';
+import { createDriving } from './driving.js?v=70';
 import { createMinimap } from './minimap.js?v=68';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
-import { buildGothamCity, landmarks } from './city.js?v=69';
+import { buildGothamCity, landmarks } from './city.js?v=70';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=53';
@@ -103,7 +103,7 @@ const helicopterAudio=createHelicopterAudio();
 document.addEventListener('pointerdown',unlockAudio,{once:true});
 document.addEventListener('click',unlockAudio,{once:true});
 document.addEventListener('keydown',unlockAudio,{once:true});
-const drivingControls = 'B Favorite · WASD Drive · Space Brake · Shift Boost · G Exit · C Police repair · N Trade at AUTO · M Map · K Controls · Esc Settings';
+const drivingControls = 'B Favorite · WASD Drive · ←/→ Signals · Space Brake · Shift Boost · G Exit · C Police repair · N Trade at AUTO · M Map · K Controls · Esc Settings';
 const minimap = createMinimap({islandHalf,mainlandEdge,mainlandOuter,blockSpacing,outerGridRadius,inland,coast,bridgeRoutes,ziplineRoutes:zipline.routes,batmobile,jokermobile,depots:gear.depots,helipads});
 
 // ---- Batman GLB model: one static mesh (no skeleton), so the whole body is animated as a single piece ----
@@ -772,6 +772,9 @@ window.addEventListener('keydown', (e) => {
   }
   if(e.code==='KeyY' && !e.repeat){crime.assist();return;}
   if (driving.car) {
+    if(e.code==='ArrowLeft'||e.code==='ArrowRight'){
+      e.preventDefault();if(!e.repeat)driving.toggleSignal(e.code==='ArrowLeft'?-1:1);return;
+    }
     if(e.code==='KeyP'&&!e.repeat&&selectedCharacter==='batman'&&driving.car.emergency==='police'){crime.trafficStop();return;}
     if(e.code==='KeyX'&&!e.repeat&&selectedCharacter==='batman'){crime.serviceInteract();return;}
     if(e.code==='KeyN' && !e.repeat)crime.buy();
@@ -1425,6 +1428,8 @@ function updateSimulation(dt) {
     const limit = speedLimit(playerPos);
     if(driving.impact)impactShake=driving.impact;
     status = driving.car.model + '  ·  ' + speed + ' KM/H  ·  LIMIT ' + limit + ' KM/H · '+(100-(driving.car.damage||0))+'%';
+    if(driving.car.turnSignal)status+=' · '+(driving.car.turnSignal<0?'◀ LEFT SIGNAL':'RIGHT SIGNAL ▶');
+    if(driving.car.reverseLights)status+=' · REVERSE';
     if(crime.serviceTask)status+=' · '+crime.serviceTask.text;
     if(driving.repair>0)status+=' · GCPD SERVICE '+Math.ceil(driving.repair)+'s';
     else if(driving.car.onFire)status+=' · FIRE · G EXIT';

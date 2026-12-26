@@ -1,5 +1,6 @@
 import {recordDamage,clearDamage} from './vehicleDamage.js';
 import {vehicleProfile,drivePerformance} from './vehicleProfiles.js?v=64';
+import {updateBrakeLights,resetVehicleLights} from './vehicleLights.js';
 import {createTowRoad} from './towRoad.js';
 import {spin} from './fleetModels.js?v=41';
 // Cars face local +X, like the existing traffic models. The same road profile
@@ -7,7 +8,7 @@ import {spin} from './fleetModels.js?v=41';
 export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, blockSpacing, islandHalf, mainlandEdge, mainlandOuter,civilians=[],onCrash,onSkid }) {
   let current = null, hitCar=null;
   let speed=0,role,repair=0,impact=0,crashRecovery=0,crashAge=1,crashStrength=0,crashDirection=1,crashRoll=1,pitch=0,roll=0,skidClock=0;
-  let steering=0;
+  let steering=0,signalYaw=0,signalTurned=false;
   const victims=new Map();
   const towRoad=createTowRoad({bridgeRoutes,blockSpacing,islandHalf,mainlandEdge,mainlandOuter});
 
@@ -102,7 +103,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     width=source.halfD;
     current = takeCar(source);
     current.roadPitch=current.mesh.rotation.z;settle();
-    speed = steering = 0;
+    speed=steering=0;resetVehicleLights(current);signalTurned=false;
     pos.copy(current.mesh.position);
     return true;
   }
@@ -230,6 +231,13 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     pitch=THREE.MathUtils.damp(pitch,targetPitch,crashAge<.2?25:11,dt);
     roll=THREE.MathUtils.damp(roll,targetRoll,15,dt);
     mesh.rotation.x=roll;mesh.rotation.z=(current.roadPitch||0)+pitch;
+    const opposing=throttle*oldSpeed<0;
+    updateBrakeLights(current,dt,speed,oldSpeed,handbrake||opposing,Math.abs(speed)<.1&&(handbrake||opposing));
+    if(current.turnSignal&&speed>.5){
+      const angle=mesh.rotation.y-signalYaw;
+      if(Math.atan2(Math.sin(angle),Math.cos(angle))*-current.turnSignal>.65)signalTurned=true;
+      if(signalTurned&&Math.abs(steering)<.12){current.turnSignal=0;signalTurned=false;}
+    }
     pos.copy(mesh.position);
   }
 
@@ -260,7 +268,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
       }
       if (blocked || cars.some(car => car !== current && car.mesh.position.distanceToSquared(exit) < 3.4**2)) continue;
       pos.copy(exit);
-      settle();leaveCar();
+      settle();resetVehicleLights(current);leaveCar();
       current = null;
       speed = 0;
       return true;
@@ -269,11 +277,17 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
   }
 
   function reset(){
-    if(current){settle();leaveCar();}
+    if(current){settle();resetVehicleLights(current);leaveCar();}
     current=null;speed=repair=impact=steering=0;victims.clear();
   }
 
-  return { closest, enter, update, leave, reset,victims,
+  function toggleSignal(side){
+    if(!current)return;
+    current.turnSignal=current.turnSignal===side?0:side;
+    signalYaw=current.mesh.rotation.y;signalTurned=false;
+  }
+
+  return { closest, enter, update, leave, reset,toggleSignal,victims,
 get impact(){return impact;},get repair(){return repair;},
     service(){if(current){clearDamage(current);repair=0;}},
     call(){if(current?.damage && !repair && Math.abs(speed)<1)repair=5;}, get car() { return current; }, get speed() { return speed; } };

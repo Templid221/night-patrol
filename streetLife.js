@@ -1,4 +1,5 @@
 import {fleetViews} from './fleetModels.js?v=41';
+import {updateBrakeLights,resetVehicleLights} from './vehicleLights.js';
 import {createTrafficTurns} from './trafficTurns.js';
 import { junctions, trafficGrid } from './junctions.js?v=69';
 // streetLife.js
@@ -423,6 +424,8 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   const wheels = pool(carDark, darkMat, 2048);
   const lights = pool(carLights, lightMat, 2048);
   const indicators=pool(new THREE.BoxGeometry(.15,.12,.24),new THREE.MeshBasicMaterial({color:0xffa01e}),2048);
+  const rearLamps=pool(new THREE.BoxGeometry(.13,.15,.38),new THREE.MeshBasicMaterial({color:0xffffff}),4096,true);
+  const reverseLamps=pool(new THREE.BoxGeometry(.13,.11,.20),new THREE.MeshBasicMaterial({color:0xe9f5ff}),4096);
   const cars = [], nearbyBlocks = [];
   let time = 0, lastX, lastZ;
   const unit = new THREE.Object3D();
@@ -490,7 +493,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   function preserveCar(car){
     if(car.owner || car.emergency || parked.includes(car) || freeCars.includes(car))return;
     if(car.id!==undefined){claimed.add(car.id);active.delete(car.id);turns.clear(car);}
-    car.bridgeRoute=null;car.moving=false;car.actualSpeed=0;
+    car.bridgeRoute=null;car.moving=false;car.actualSpeed=0;resetVehicleLights(car);
     car.replace=()=>views.replace(car);freeCars.push(car);
   }
   function leaveCar() {
@@ -502,16 +505,47 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   }
 
   const carMatrix=new THREE.Matrix4(),carScale=new THREE.Vector3();
+  const lampPose=new THREE.Object3D(),fleetMotion=new WeakMap();
+  const tailColor=new THREE.Color(0x701222),brakeColor=new THREE.Color(0xff1427).multiplyScalar(1.6);
+  function lamp(batch,car,x,y,z,color){
+    lampPose.position.set(x,y,z).applyQuaternion(car.mesh.quaternion).add(car.mesh.position);
+    lampPose.quaternion.copy(car.mesh.quaternion);
+    lampPose.updateMatrix();
+    if(batch.count>=batch.instanceMatrix.count)return;
+    if(color)batch.setColorAt(batch.count,color);
+    batch.setMatrixAt(batch.count++,lampPose.matrix);
+  }
+  function drawVehicleLights(car){
+    if(car.aircraftProxy||car.isAircraftWreck)return;
+    const rear=-car.halfW-.035,height=car.height*.42;
+    for(const side of [-1,1]){
+      lamp(rearLamps,car,rear,height,side*car.halfD*.68,car.brakeLights?brakeColor:tailColor);
+      if(car.reverseLights)lamp(reverseLamps,car,rear,height,side*car.halfD*.32);
+    }
+    const signal=car===controlled?car.turnSignal:car.turnPlan&&(!car.pulledOver||car.turnPlan.progress!=null)?car.turnPlan.side:0;
+    if(signal&&Math.floor(time*3)%2===0){
+      const side=signal*(car.halfD-.10);
+      for(const end of [-1,1])lamp(indicators,car,end*(car.halfW+.025),height,side);
+    }
+  }
+  function sampleFleetLights(car,dt){
+    const p=car.mesh.position,yaw=car.mesh.rotation.y;
+    let sample=fleetMotion.get(car);
+    if(!sample){
+      sample={x:p.x,z:p.z,speed:0};fleetMotion.set(car,sample);
+    }
+    if(car===controlled){sample.x=p.x;sample.z=p.z;sample.speed=0;return;}
+    const dx=p.x-sample.x,dz=p.z-sample.z,distance=Math.hypot(dx,dz);
+    // Dispatch staging can relocate a vehicle; relocation isn't reverse gear.
+    const speed=distance>12?0:(dx*Math.cos(yaw)-dz*Math.sin(yaw))/Math.max(dt,.001);
+    const holding=car.siren&&distance<.025&&!car.parkedForResponse;
+    if(car.towedBy||car.recoveryPending)resetVehicleLights(car);
+    else updateBrakeLights(car,dt,speed,distance>12?0:sample.speed,false,holding);
+    sample.x=p.x;sample.z=p.z;sample.speed=speed;
+  }
   function drawCar(car, observer) {
     views.updateBounds(car);
-    if(car.turnPlan&&(!car.pulledOver||car.turnPlan.progress!=null)&&Math.floor(time*3)%2===0){
-      const p=car.mesh.position,yaw=car.mesh.rotation.y,c=Math.cos(yaw),s=Math.sin(yaw);
-      const side=car.turnPlan.side*(car.halfD-.08);
-      for(const end of [-1,1]){
-        const nose=end*(car.halfW-.12);
-        stamp(indicators,p.x+c*nose+s*side,p.y+car.height*.43,p.z-s*nose+c*side,yaw);
-      }
-    }
+    drawVehicleLights(car);
     if(views.draw(car,observer,controlled)){cars.push(car);return;}
     const slot=lights.count++;
     const shell = car.mesh.position.distanceToSquared(observer) < 155**2 ? body : distantCars;
@@ -577,7 +611,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     collectPriorityLanes(observer,drivenSpeed);
     refreshBlocks(Math.round(observer.x/blockSpacing), Math.round(observer.z/blockSpacing));
     views.begin();
-    indicators.count=lights.count=cars.length=body.count=wheels.count=distantCars.count=0;
+    rearLamps.count=reverseLamps.count=indicators.count=lights.count=cars.length=body.count=wheels.count=distantCars.count=0;
     signals.refresh(observer,time);
     traffic.clear();
     for (const list of [parked,freeCars]) for (const car of list) {
@@ -594,7 +628,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     }
     turns.prune(active);
     for (const car of active.values()) {
-      const oldTime=car.routeTime;
+      const oldTime=car.routeTime,previousSpeed=car.actualSpeed||0;
       oldTrafficPosition.copy(car.mesh.position);
       car.speedViolation=Math.max(0,(car.speedViolation||0)-dt);
       car.redViolation=Math.max(0,(car.redViolation||0)-dt);
@@ -703,6 +737,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       if(!car.moving)car.motionFactor=THREE.MathUtils.damp(car.motionFactor,0,8,dt);
       car.travel+=travelled;
       car.actualSpeed=travelled/Math.max(dt,.001);
+      updateBrakeLights(car,dt,car.actualSpeed,previousSpeed,false,!car.moving||car.pulledOver);
       const radius=Math.max(Math.abs(car.mesh.position.x),Math.abs(car.mesh.position.z));
       const limit=radius>waterfront[0]&&radius<waterfront[1]?80:50;
       if(!car.citationCooldown&&car.actualSpeed*3.6>limit+1)car.speedViolation=9;
@@ -762,8 +797,13 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       });
     }
     views.end();
-    cars.push(...fleet.filter(car=>car.mesh.visible!==false),batmobile,jokermobile);
-    for (const batch of [body,wheels,lights,distantCars,indicators]) upload(batch);
+    const visibleFleet=fleet.filter(car=>car.mesh.visible!==false);
+    cars.push(...visibleFleet,batmobile,jokermobile);
+    for(const car of [...visibleFleet,batmobile,jokermobile]){
+      if(!car.mesh.visible||car.aircraftProxy||car.isAircraftWreck||car.mesh.position.distanceToSquared(observer)>390**2)continue;
+      sampleFleetLights(car,dt);drawVehicleLights(car);
+    }
+    for (const batch of [body,wheels,lights,distantCars,indicators,rearLamps,reverseLamps]) upload(batch);
   }
 
   // Dedicated sidewalk circuits keep people clear of moving vehicles.
