@@ -4,6 +4,7 @@ import {createTowRoad} from './towRoad.js';
 import {createVehicleRescue} from './vehicleRescue.js?v=82';
 import {createAccidentScene} from './accidentScene.js?v=84';
 import {ambulanceModel,spin} from './fleetModels.js?v=81';
+import {overlapsAt} from './junctions.js?v=90';
 import {unlockAudio} from './gameAudio.js';
 // The graph follows avenue centres. The suspension bridges link
 // the two road grids. Routes are recomputed when a unit reaches a junction.
@@ -351,9 +352,20 @@ export function createDispatch(world) {
     out.set(x,0,z);
     out.y=z<unit.home.z+8&&Math.abs(x-unit.home.x)<.1&&z>=unit.home.z ? .42 : roadY(x,z);
   }
-  function blockerAt(unit,position,alongX){
+  const sweep=new THREE.Vector3();
+  function movementBlocker(unit,position,yaw){
+    const from=unit.mesh.position,oldYaw=unit.mesh.rotation.y;
+    const change=Math.atan2(Math.sin(yaw-oldYaw),Math.cos(yaw-oldYaw));
+    const steps=Math.max(1,Math.ceil((from.distanceTo(position)+Math.abs(change)*unit.halfW)/.35));
+    for(let i=1;i<=steps;i++){
+      sweep.lerpVectors(from,position,i/steps);
+      const blocker=blockerAt(unit,sweep,oldYaw+change*i/steps);
+      if(blocker)return blocker;
+    }
+    return null;
+  }
+  function blockerAt(unit,position,yaw){
     const p=unit.mesh.position;
-    const yaw=Math.atan2(p.z-position.z,position.x-p.x);
     if(world.pedestrianBlocked?.(unit,position,yaw))return streetBlocked;
     for(const b of nearby(position,4)){
       if(b.bridgeDeck||b.max.y<=position.y+.5||b.min.y>=position.y+unit.height)continue;
@@ -362,12 +374,11 @@ export function createDispatch(world) {
     for(const other of cars){
       if(other===unit||other.towedBy===unit||other.emergency&&!other.mesh.visible)continue;
       const q=other.mesh.position;
-      if(Math.abs(q.x-position.x)>8||Math.abs(q.z-position.z)>8||Math.abs(q.y-position.y)>1.7)continue;
-      const clearance=unit.halfW+other.halfW+.15;
-      const lateral=Math.abs(alongX?q.z-position.z:q.x-position.x);
-      const across=Math.abs(Math.sin(other.mesh.rotation.y+(alongX?0:Math.PI/2)));
-      if(lateral<unit.halfD+other.halfD+across*(other.halfW-other.halfD)&&
-        q.distanceToSquared(position)<clearance**2&&q.distanceToSquared(position)<q.distanceToSquared(p))return other;
+      if(Math.abs(q.x-position.x)>12||Math.abs(q.z-position.z)>12||Math.abs(q.y-position.y)>1.7)continue;
+      const angle=other.mesh.rotation.y;
+      if(!overlapsAt(unit,position,yaw,other,q,angle,.15))continue;
+      if(q.distanceToSquared(position)>q.distanceToSquared(p)&&overlapsAt(unit,p,unit.mesh.rotation.y,other,q,angle,.15))continue;
+      return other;
     }
     return null;
   }
@@ -385,7 +396,7 @@ export function createDispatch(world) {
     bypassPoint.copy(p);bypassPoint[cross]+=offset;
     setRoadPosition(unit,bypassPoint,bypassPoint.x,bypassPoint.z);
     if(unit.emergency==='tow'&&!towRoad.fits(unit,bypassPoint.x,bypassPoint.z,yaw))return;
-    if(!blockerAt(unit,bypassPoint,axis==='x'))p.copy(bypassPoint);
+    if(!movementBlocker(unit,bypassPoint,yaw))p.copy(bypassPoint);
   }
   const desiredYawForPass=(axis,direction)=>axis==='x'?(direction>0?0:Math.PI):direction>0?-Math.PI/2:Math.PI/2;
   function passResponder(unit,dt,speed){
@@ -401,12 +412,13 @@ export function createDispatch(world) {
     bypassPoint.copy(p);bypassPoint[axis]+=forward;bypassPoint[cross]+=sideStep;
     setRoadPosition(unit,bypassPoint,bypassPoint.x,bypassPoint.z);
     if(unit.emergency==='tow'&&!towRoad.fits(unit,bypassPoint.x,bypassPoint.z,desiredYawForPass(axis,direction)))return false;
-    if(blockerAt(unit,bypassPoint,axis==='x'))return false;
     const desiredYaw=desiredYawForPass(axis,direction);
     const angle=Math.atan2(p.z-bypassPoint.z,bypassPoint.x-p.x)-desiredYaw;
     const turn=THREE.MathUtils.clamp(Math.atan2(Math.sin(angle),Math.cos(angle)),-.52,.52);
     const yaw=desiredYaw+turn;
-    unit.mesh.rotation.y=unit.emergency==='tow'&&!towRoad.fits(unit,bypassPoint.x,bypassPoint.z,yaw)?desiredYaw:yaw;
+    const heading=unit.emergency==='tow'&&!towRoad.fits(unit,bypassPoint.x,bypassPoint.z,yaw)?desiredYaw:yaw;
+    if(movementBlocker(unit,bypassPoint,heading))return false;
+    unit.mesh.rotation.y=heading;
     p.copy(bypassPoint);unit.trafficWait=0;return true;
   }
   function drive(unit,target,dt,speed) {
@@ -473,7 +485,7 @@ export function createDispatch(world) {
         }
       }
     }
-    const other=blockerAt(unit,point,alongX);
+    const other=movementBlocker(unit,point,yaw);
     if(other){
       if(other===streetBlocked)return;
       reportBlockage(unit,other);
@@ -494,7 +506,7 @@ export function createDispatch(world) {
           for(const distance of [-5,0,5]){
             bypassPoint.copy(q);bypassPoint[axis]+=distance;bypassPoint[cross]=lane+offset;
             setRoadPosition(unit,bypassPoint,bypassPoint.x,bypassPoint.z);
-            if((unit.emergency==='tow'&&!towRoad.fits(unit,bypassPoint.x,bypassPoint.z,desiredYawForPass(axis,direction)))||blockerAt(unit,bypassPoint,alongX)){clear=false;break;}
+            if((unit.emergency==='tow'&&!towRoad.fits(unit,bypassPoint.x,bypassPoint.z,desiredYawForPass(axis,direction)))||blockerAt(unit,bypassPoint,desiredYawForPass(axis,direction))){clear=false;break;}
           }
           if(!clear)continue;
           unit.recoveryPass={blocker:other,axis,cross,direction,lane,offset};

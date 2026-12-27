@@ -106,7 +106,10 @@ export function createRoadPedestrians(){
       const radius=(person.radius??.4)+margin;
       if(Math.abs(dx*fx+dz*fz)>=car.halfW+radius||Math.abs(dx*fz-dz*fx)>=car.halfD+radius)return;
       // If someone stepped against a stationary vehicle, let it move away.
-      if(Math.hypot(dx,dz)<=Math.hypot(p.x-previous.x,p.z-previous.z)+.001)hit=true;
+      const ox=p.x-previous.x,oz=p.z-previous.z;
+      const c=Math.cos(car.mesh.rotation.y),s=Math.sin(car.mesh.rotation.y);
+      const alreadyInside=Math.abs(ox*c-oz*s)<car.halfW+radius&&Math.abs(ox*s+oz*c)<car.halfD+radius;
+      if(!alreadyInside||dx*dx+dz*dz<=ox*ox+oz*oz+.00001)hit=true;
     }
     test(player);
     if(!hit)visit(position.x,position.z,test);

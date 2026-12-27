@@ -235,7 +235,7 @@ export function junctions(scene,spacing,land,mount=signalMounts([],spacing)) {
 }
 
 // Spatial reservations retain the exact oriented footprint of every car.
-export function trafficGrid(){
+export function trafficGrid(staticBlocked=()=>false){
   const buckets=new Map();
   const size=8;
   const key=(x,z)=>Math.floor(x/size)*10000+Math.floor(z/size);
@@ -294,27 +294,29 @@ export function trafficGrid(){
     });
     return leader;
   }
-  function overlapsAt(car,p,a,other,q,b,margin=.35){
-    const dx=p.x-q.x,dz=p.z-q.z;
-    if(Math.abs(p.y-q.y)>1.7 || dx*dx+dz*dz>144)return false;
-    const c=Math.abs(Math.cos(a-b)),s=Math.abs(Math.sin(a-b));
-    const separated=(angle,long,short)=>Math.abs(dx*Math.cos(angle)-dz*Math.sin(angle))>=long ||
-      Math.abs(dx*Math.sin(angle)+dz*Math.cos(angle))>=short;
-    return !separated(a,car.halfW+other.halfW*c+other.halfD*s+margin,car.halfD+other.halfW*s+other.halfD*c+margin) &&
-      !separated(b,other.halfW+car.halfW*c+car.halfD*s+margin,other.halfD+car.halfW*s+car.halfD*c+margin);
-  }
-  function containsPedestrian(x,y,z){
+  // Test the entire marked crossing, including a bus whose centre is
+  // outside the stripes but whose nose or tail still covers them.
+  function crossingOccupied(x,z,axis){
     return some(x,z,car=>{
-      if(car.aircraftProxy||car.isAircraftWreck)return false;
+      const p=car.mesh.position;
+      if(Math.abs(p.y)>1.7||car.aircraftProxy)return false;
+      const c=Math.abs(Math.cos(car.mesh.rotation.y)),s=Math.abs(Math.sin(car.mesh.rotation.y));
+      return Math.abs(x-p.x)<(axis==='x'?8.25:1.1)+c*car.halfW+s*car.halfD &&
+        Math.abs(z-p.z)<(axis==='z'?8.25:1.1)+s*car.halfW+c*car.halfD;
+    });
+  }
+  function containsPedestrian(x,y,z,margin=.4,ignore=null){
+    return some(x,z,car=>{
+      if(car===ignore||car.aircraftProxy)return false;
       const p=car.mesh.position,dx=x-p.x,dz=z-p.z;
       if(y>=p.y+car.height||y+1.55<=p.y)return false;
       const yaw=car.mesh.rotation.y,fx=Math.cos(yaw),fz=-Math.sin(yaw);
-      return Math.abs(dx*fx+dz*fz)<car.halfW-.10&&Math.abs(dx*fz-dz*fx)<car.halfD-.10;
+      return Math.abs(dx*fx+dz*fz)<car.halfW+margin&&Math.abs(dx*fz-dz*fx)<car.halfD+margin;
     },1);
   }
   function blocked(car){return blockedAt(car,car.mesh.position,car.mesh.rotation.y);}
   function blockedAt(car,p,a,margin=.35,ignore=null){
-    return some(p.x,p.z,other=>other!==car&&other!==ignore&&overlapsAt(car,p,a,other,other.mesh.position,other.mesh.rotation.y,margin));
+    return staticBlocked(car,p,a)||some(p.x,p.z,other=>other!==car&&other!==ignore&&overlapsAt(car,p,a,other,other.mesh.position,other.mesh.rotation.y,margin));
   }
   function accidentAhead(car,axis,offset){
     const p=car.mesh.position,across=axis==='x'?'z':'x';
@@ -327,5 +329,15 @@ export function trafficGrid(){
         (q[axis]-p[axis])*direction>-6 && Math.abs(q[axis]-p[axis])<25;
     });
   }
-  return {reserve,remove,blocked,blockedAt,overlapsAt,occupied,laneBlocked,leadingVehicle,containsPedestrian,accidentAhead,clear:()=>buckets.clear()};
+  return {reserve,remove,crossingOccupied,blocked,blockedAt,overlapsAt,occupied,laneBlocked,leadingVehicle,containsPedestrian,accidentAhead,clear:()=>buckets.clear()};
+}
+
+export function overlapsAt(car,p,a,other,q,b,margin=.35){
+  const dx=p.x-q.x,dz=p.z-q.z;
+  if(Math.abs(p.y-q.y)>1.7 || dx*dx+dz*dz>144)return false;
+  const c=Math.abs(Math.cos(a-b)),s=Math.abs(Math.sin(a-b));
+  const separated=(angle,long,short)=>Math.abs(dx*Math.cos(angle)-dz*Math.sin(angle))>=long ||
+    Math.abs(dx*Math.sin(angle)+dz*Math.cos(angle))>=short;
+  return !separated(a,car.halfW+other.halfW*c+other.halfD*s+margin,car.halfD+other.halfW*s+other.halfD*c+margin) &&
+    !separated(b,other.halfW+car.halfW*c+car.halfD*s+margin,other.halfD+car.halfW*s+car.halfD*c+margin);
 }

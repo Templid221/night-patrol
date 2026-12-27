@@ -1,5 +1,5 @@
 // Smooth lane changes around stationary obstacles and slower moving traffic.
-export function createTrafficPass({traffic,roadPedestrians,signals,spacing,laneRadius}){
+export function createTrafficPass({traffic,roadPedestrians,signals,spacing,laneRadius,pathBlocked}){
   const probe=new THREE.Vector3(),predicted=new THREE.Vector3();
   const speed=3.2,edge=7.8;
   const smooth=t=>t*t*(3-2*t);
@@ -138,6 +138,7 @@ export function createTrafficPass({traffic,roadPedestrians,signals,spacing,laneR
       pass.velocity=0;return false;
     }
     const yaw=pose(pass,next),along=probe[pass.axis];
+    if(pathBlocked?.(car,probe,yaw,.22)){pass.velocity=0;return false;}
     const grade=(pass.route.roadHeight(along+pass.sign*.5)-pass.route.roadHeight(along-pass.sign*.5));
     car.mesh.position.copy(probe);
     car.mesh.rotation.set(0,yaw,Math.atan(grade),'YXZ');

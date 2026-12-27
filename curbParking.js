@@ -1,6 +1,6 @@
 // Curbside passenger trips. Reservations are held through boarding,
 // passenger visits, and the eventual merge back into the travel lane.
-export function createCurbParking({traffic,roadPedestrians,spacing,laneRadius,land,busStops}){
+export function createCurbParking({traffic,roadPedestrians,spacing,laneRadius,land,busStops,pathBlocked}){
   const probe=new THREE.Vector3();
   const trips=new Set();
   const eligible=car=>(car.variant>=0&&car.variant<=3||car.variant===6)&&!car.damage&&!car.towedBy&&!car.recoveryPending;
@@ -75,6 +75,7 @@ export function createCurbParking({traffic,roadPedestrians,spacing,laneRadius,la
     const ahead=Math.min(path.length,next+Math.min(1,trip.velocity*.23));
     if(!clear(car,path,next)||!clear(car,path,ahead)){trip.velocity=0;return false;}
     const yaw=pose(path,next);
+    if(pathBlocked?.(car,probe,yaw,.25)){trip.velocity=0;return false;}
     car.mesh.position.copy(probe);car.mesh.rotation.set(0,yaw,0,'YXZ');
     trip.progress=next;car.routeTime=trip.startTime+next/car.speed;
     car.bypassOffset=probe[path.cross]-trip.lane;

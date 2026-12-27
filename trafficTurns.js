@@ -1,5 +1,5 @@
 // Intersection routing for cars on the existing right-hand avenue network.
-export function createTrafficTurns(routes,spacing,signals,laneWidth=3.2){
+export function createTrafficTurns(routes,spacing,signals,laneWidth=3.2,staticBlocked){
   const half=spacing/2,entryDistance=11.5;
   const byStreet=new Map(),reservations=new Map();
   const key=(axis,offset)=>axis+':'+offset;
@@ -36,6 +36,7 @@ export function createTrafficTurns(routes,spacing,signals,laneWidth=3.2){
       const dx=u*(control.x-start.x)+t*(end.x-control.x);
       const dz=u*(control.z-start.z)+t*(end.z-control.z);
       const length=Math.hypot(dx,dz),c=dx/length,s=dz/length;
+      if(staticBlocked?.(car,{x:px,z:pz,y:turn.startY*u+turn.endY*t},Math.atan2(-dz,dx)))return false;
       for(const a of [-car.halfW,car.halfW])for(const b of [-car.halfD,car.halfD]){
         if(Math.abs(px+c*a-s*b-x)>8.5&&Math.abs(pz+s*a+c*b-z)>8.5)return false;
       }
