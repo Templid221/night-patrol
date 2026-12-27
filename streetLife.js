@@ -1,3 +1,4 @@
+import {fixtures,lampMist} from './streetDetail.js?v=86';
 import {roadClosures,directedLane} from './trafficControl.js?v=84';
 import {fleetViews} from './fleetModels.js?v=81';
 import {createCurbParking} from './curbParking.js';
@@ -84,12 +85,32 @@ function signTexture(text, color) {
   g.strokeStyle = color; g.lineWidth = 6; g.strokeRect(8, 8, 496, 112);
   g.font = 'bold 66px "Arial Black", Arial, sans-serif';
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.shadowColor = color; g.shadowBlur = 18; g.fillStyle = color;
-  g.fillText(text, 256, 68);
-  g.fillText(text, 256, 68);
+  g.shadowColor = color; g.shadowBlur = 5; g.fillStyle = color;
+  g.fillText(text,256,68,476);
   const t = new THREE.CanvasTexture(c);
   t.encoding = THREE.sRGBEncoding;
   return t;
+}
+
+// Lit shelves behind the glass. The same texture is tinted per shop.
+function displayGlass(){
+  const c=document.createElement('canvas');c.width=384;c.height=256;
+  const g=c.getContext('2d'),rand=seeded(137);
+  const light=g.createLinearGradient(0,0,0,256);
+  light.addColorStop(0,'#3d4149');light.addColorStop(.18,'#f4eadd');light.addColorStop(1,'#57545c');
+  g.fillStyle=light;g.fillRect(0,0,384,256);
+  for(let i=0;i<3;i++){
+    const y=128+i*49;
+    g.fillStyle='#262a31';g.fillRect(8,y,368,6);
+    for(let x=12;x<356;x+=17){
+      const h=11+rand()*25;
+      g.fillStyle=rand()>.4?'#141620aa':'#52494988';g.fillRect(x,y-h,9+rand()*6,h);
+    }
+  }
+  g.fillStyle='#fff';
+  for(let i=0;i<3;i++)g.fillRect(28+i*122,34,75,5);
+  const map=new THREE.CanvasTexture(c);map.encoding=THREE.sRGBEncoding;
+  return new THREE.MeshBasicMaterial({map});
 }
 
 export function buildStreetLife(scene, { fleet, batmobile, jokermobile, districts, blocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes = [], outerGridRadius, inland, coast,waterfront=[],benchSeats=[] }) {
@@ -99,13 +120,21 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   const std = (color, rough = 0.8, metal = 0.1) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
   const bright = () => new THREE.MeshBasicMaterial({ color: 0xffffff });          // colour comes from each instance
 
+  const details=fixtures(merge,at,box);
+  const casting=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.52,roughness:.47});
+  const frontage=new Batch(details.frontage,casting);
+  const stairs=new Batch(details.stairs,casting),rails=new Batch(details.rails,casting);
   // ---------------- Shop fronts ----------------
   const recess = new Batch(box, std(0x1b1512, 0.9));
-  const glass = new Batch(box, bright());
+  const glass = new Batch(box, displayGlass());
   const door = new Batch(box, std(0x2a1b12, 0.85));
   const awning = new Batch(box, std(0xffffff, 0.85));
   const blade = new Batch(box, bright());
-  const fascia = LABELS.map(([text, color]) => new Batch(plane, new THREE.MeshBasicMaterial({ map: signTexture(text, color), side: THREE.DoubleSide })));
+  const fascia=LABELS.map(([text,color])=>{
+    const map=signTexture(text,color);
+    return new Batch(plane,new THREE.MeshStandardMaterial({map,emissive:0xffffff,
+      emissiveMap:map,emissiveIntensity:1.42,roughness:.35}));
+  });
   const metal = new Batch(box, std(0x1a1d24, 0.5, 0.6));
 
   const GLASS = [0xffd27a, 0xffd27a, 0x8fe9ff, 0xff8fc4, 0x1a2233];
@@ -120,7 +149,9 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       const L = b[lenKey], n = b[offKey] / 2, count = Math.max(1, Math.floor((L - 2) / 6.2)), u0 = -(count - 1) * 6.2 / 2;
       for (let k = 0; k < count; k++) {
         const u = u0 + k * 6.2, y0 = b.y0;
-        let [x, z] = place(b, ry, u, n + 0.12);
+        let [x,z]=place(b,ry,u,n);
+        frontage.add(x,y0,z,1,1,1,ry);
+        [x,z]=place(b,ry,u,n+.12);
         recess.add(x, y0 + 1.85, z, 5.3, 3.7, 0.3, ry);
         [x, z] = place(b, ry, u + 0.7, n + 0.3);
         glass.add(x, y0 + 1.65, z, 3.2, 2.2, 0.06, ry, 0, 0, pick(GLASS));
@@ -128,7 +159,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
         door.add(x, y0 + 1.25, z, 1.0, 2.5, 0.1, ry);
         [x, z] = place(b, ry, u, n + 0.8);
         awning.add(x, y0 + 3.0, z, 5.2, 0.1, 1.5, ry, 0.3, 0, pick(AWN));
-        [x, z] = place(b, ry, u, n + 0.1);
+        [x, z] = place(b, ry, u, n + 0.32);
         const f = fascia[Math.floor(rand() * fascia.length)];
         f.add(x, y0 + 3.95, z, 4.4, 1.05, 1, ry);
         if (rand() < 0.22) {
@@ -145,9 +176,11 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
           let [x, z] = place(b, ry, u, n + 0.55);
           metal.add(x, y, z, 3.2, 0.1, 1.1, ry);
           [x, z] = place(b, ry, u, n + 1.05);
-          metal.add(x, y + 0.5, z, 3.2, 0.9, 0.05, ry);
+          rails.add(x,y+.5,z,1,1,1,ry);
+          solid(x,y+.05,z,Math.abs(Math.cos(ry))*3.1+.09,.9,Math.abs(Math.sin(ry))*3.1+.09);
           [x, z] = place(b, ry, u + dirn * 0.2, n + 0.55);
-          metal.add(x, y + 1.8, z, 3.7, 0.08, 0.8, ry, 0, 0, dirn * 0.78);
+          stairs.add(x,y+1.8,z,1,1.4,1,ry+(dirn<0?Math.PI:0));
+          solid(x,y,z,Math.abs(Math.cos(ry))*2+.8,3.6,Math.abs(Math.sin(ry))*2+.8);
         }
       }
     }
@@ -164,11 +197,11 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   }
 
   // ---------------- Street furniture on each sidewalk ----------------
-  const pole = new Batch(cyl, std(0x20242e, 0.5, 0.6));
+  const pole = new Batch(details.pole, std(0x20242e, 0.5, 0.6));
   const lampHead = new Batch(box, new THREE.MeshPhysicalMaterial({ color: 0x252a32, emissive: 0xff8b2a, emissiveIntensity: 2.1, roughness: 0.34, metalness: 0.6 }));
   const lampArm = new Batch(cyl, std(0x252a32, 0.38, 0.72));
   const lampLens = new Batch(box, new THREE.MeshBasicMaterial({ color: 0xffa03a }));
-  const hydrant = new Batch(cyl, std(0xb8221c, 0.6, 0.3));
+  const hydrant = new Batch(details.hydrant,casting);
   const bin = new Batch(cyl, std(0x3a404c, 0.7, 0.4));
   const inPark = (x,z) => (x === 3 || x === 4) && (z === 3 || z === 4);
   const grid = [];
@@ -236,18 +269,24 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       attr.needsUpdate = true;
     }
   }
+  const drains=pool(details.drain,casting,256),covers=pool(details.cover,casting,128);
+  const mist=lampMist(pool);
+  function illuminate(x,y,z,angle){
+    stamp(mist.beams,x,y,z,angle);
+    stamp(mist.glow,x+Math.sin(angle)*3.3,.052,z+Math.cos(angle)*3.3,angle);
+  }
   const roadParts = [];
   for (const side of [-1, 1]) {
     for (let u = -15; u <= 15; u += 7.5)
-      roadParts.push({ geo: box, m: at(u, 0.025, side * 0.2).scale(new THREE.Vector3(3.2, 0.03, 0.14)), c: 0xb89a2a });
+      roadParts.push({ geo: box, m: at(u, 0.025, side * 0.2).scale(new THREE.Vector3(3.2, 0.03, 0.14)), c: 0x94701e });
     for (let i = -4; i <= 4; i++)
-      roadParts.push({ geo: box, m: at(side * 19.5, 0.025, i * 1.6).scale(new THREE.Vector3(3, 0.03, 0.7)), c: 0xc9ccd2 });
+      roadParts.push({ geo: box, m: at(side * 19.5, 0.025, i * 1.6).scale(new THREE.Vector3(3, 0.03, 0.7)), c: 0x909399 });
   }
   const markings = pool(merge(roadParts), new THREE.MeshLambertMaterial({
     vertexColors: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3
   }), 1024);
   const streetLights = pool(merge([
-    { geo: box, m: at(0, 2.9, 0).scale(new THREE.Vector3(0.18, 5.8, 0.18)), c: 0x282c37 },
+    { geo: details.pole, m: at(0, 2.9, 0).scale(new THREE.Vector3(0.18, 5.8, 0.18)), c: 0x282c37 },
     { geo: box, m: at(0, 5.8, 0.45).scale(new THREE.Vector3(0.55, 0.22, 1.25)), c: 0xffae54 }
   ]), new THREE.MeshBasicMaterial({ vertexColors: true }), 1024);
   const routes = [];
@@ -384,11 +423,12 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   };
   const busStops=createTransitStops(routes,blockSpacing,isParkingLand);
   const stopPosts=new Batch(box,std(0x303743,.52,.6));
-  const stopSigns=new Batch(plane,new THREE.MeshBasicMaterial({map:signTexture('BUS STOP','#7fdcff'),side:THREE.DoubleSide}));
+  const stopSigns=new Batch(plane,new THREE.MeshBasicMaterial({map:signTexture('BUS STOP','#7fdcff')}));
   const stopBays=new Batch(box,new THREE.MeshStandardMaterial({color:0xc7a047,roughness:.8,polygonOffset:true,polygonOffsetFactor:-2}));
   for(const stop of busStops.stops.values()){
     stopPosts.add(stop.x,1.70,stop.z,.085,2.55,.085);
-    stopSigns.add(stop.x,2.88,stop.z,1.42,.5,1,stop.heading);
+    for(const side of [-1,1])stopSigns.add(stop.x+side*.055*Math.sin(stop.heading),2.88,
+      stop.z+side*.055*Math.cos(stop.heading),1.42,.5,1,stop.heading+(side<0?Math.PI:0));
     const along=stop.block,across=stop.route.offset+stop.side*7.65;
     stopBays.add(stop.axis==='x'?along:across,.026,stop.axis==='z'?along:across,
       stop.axis==='x'?15:.14,.024,stop.axis==='z'?15:.14);
@@ -438,7 +478,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     if(!busStops.reserved(car.mesh.position.x,car.mesh.position.z,car.mesh.rotation.y))parked.push(car);
   }
 
-  [recess, glass, door, awning, blade, ...fascia, metal, backing, pole, lampArm, lampHead, lampLens, hydrant, bin].forEach((b) => b.build(scene,districts));
+  [frontage,stairs,rails,recess, glass, door, awning, blade, ...fascia, metal, backing, pole, lampArm, lampHead, lampLens, hydrant, bin].forEach((b) => b.build(scene,districts));
 
   const body = pool(carBody, new THREE.MeshPhysicalMaterial({
     roughness: 0.22, metalness: 0.62, clearcoat: 1, clearcoatRoughness: 0.05, envMap
@@ -473,6 +513,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   function refreshBlocks(x,z) {
     if (x === lastX && z === lastZ) return;
     lastX = x; lastZ = z;
+    drains.count=covers.count=mist.beams.count=mist.glow.count=0;
     nearbyBlocks.length = markings.count = streetLights.count = 0;
     for (let i = x-10; i <= x+10; i++) for (let j = z-10; j <= z+10; j++) {
       const r = Math.max(Math.abs(i), Math.abs(j));
@@ -480,6 +521,19 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       const cx = i * blockSpacing, cz = j * blockSpacing;
       const garden = inPark(i,j);
       if (!garden) {
+        if(Math.abs(i-x)<=2&&Math.abs(j-z)<=2){
+          for(const sign of [-1,1]){
+            stamp(drains,cx+sign*21.45,.001,cz+sign*13,Math.PI/2);
+            stamp(drains,cx-sign*13,.001,cz+sign*21.45,0);
+            if(r>5)illuminate(cx+sign*20,6.1,cz+sign*15.45,sign*Math.PI/2);
+            else if(i||j)for(const u of [-9,9]){
+              illuminate(cx+sign*19.05,5.92,cz+u,sign*Math.PI/2);
+              illuminate(cx+u,5.92,cz+sign*19.05,sign>0?0:Math.PI);
+            }
+          }
+          stamp(covers,cx+6,.001,cz+27.45,0);
+          stamp(covers,cx+30.55,.001,cz-6,Math.PI/2);
+        }
         nearbyBlocks.push({cx,cz,phase: ((i*71 + j*131) % 151 + 151) % 151});
         if (r > 5) for (const s of [-1,1]) stamp(streetLights, cx+s*20,0.42,cz+s*15,s>0?0:Math.PI);
       }
@@ -493,6 +547,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
         stamp(markings,cx-29,0,cz,Math.PI/2);
     }
     upload(markings); upload(streetLights);
+    upload(drains);upload(covers);upload(mist.beams);upload(mist.glow);
   }
   let controlled = null;
   const active = new Map();
@@ -764,6 +819,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   let spawnClock=0;
   function updateTraffic(dt, observer,freeRoam=false,drivenSpeed=0,onFoot=false,playerRadius=.75) {
     time+=dt;
+    mist.time.value=time;
     // The player participates in road avoidance only, never in civilian combat targets.
     roadPedestrians.setPlayer(onFoot&&!controlled?observer:null,playerRadius);
     playerRoadSpeed=drivenSpeed;

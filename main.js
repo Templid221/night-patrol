@@ -1,5 +1,6 @@
+import {nightWeather} from './nightWeather.js?v=86';
 import {applyVehicleDamage} from './vehicleDamage.js';
-import {createHeadlights} from './headlights.js';
+import {createHeadlights} from './headlights.js?v=86';
 import {createHornAudio,createTurnSignalAudio,createEngineAudio,createCityAudio,createSirenAudio,createHelicopterAudio,playFlightSound,unlockAudio,setVolume,pauseAudio,setMenuMusic,setMusicVolume,playVehicleCrash,playTireSkid} from './gameAudio.js';
 import {createImpactEffects} from './aircraftEffects.js';
 import {createHackingDevice} from './hackingDevice.js?v=47';
@@ -15,7 +16,7 @@ import { createDriving } from './driving.js?v=81';
 import { createMinimap } from './minimap.js?v=68';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
-import { buildGothamCity, landmarks } from './city.js?v=84';
+import { buildGothamCity, landmarks } from './city.js?v=86';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=53';
@@ -39,10 +40,11 @@ renderer.shadowMap.autoUpdate = false;
 document.body.appendChild(renderer.domElement);
 
 const {
-  fleet, batmobile, jokermobile, ranRed, pedestrianSpeedLimit, pedestrianBlocked, responderMayProceed, sabotageSignals, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
+  reflection, fleet, batmobile, jokermobile, ranRed, pedestrianSpeedLimit, pedestrianBlocked, responderMayProceed, sabotageSignals, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
   updateTraffic, updatePedestrians, civilians,hitCivilian,resetCivilians,updateHarbor, updateLighting,boatBounds, islandHalf,
   mainlandEdge, mainlandOuter, waterLevel, spawnY
 } = buildGothamCity(scene);
+const renderNight=nightWeather(scene,renderer,reflection);
 const headlights=createHeadlights(scene,{bridgeRoutes,blockSpacing,islandHalf,mainlandEdge,mainlandOuter});
 const turnSignalAudio=createTurnSignalAudio();
 const hornAudio=createHornAudio();
@@ -439,7 +441,7 @@ bindRange('musicVolume','musicValue','music');
 bindRange('lookSensitivity','sensitivityValue','sensitivity');
 const quality=document.getElementById('graphicsQuality');
 quality.value=settings.quality;
-quality.addEventListener('change',()=>{settings.quality=quality.value;setQuality();persistSettings();renderer.render(scene,camera);});
+quality.addEventListener('change',()=>{settings.quality=quality.value;setQuality();persistSettings();renderNight(camera,clock.elapsedTime,settings.quality);});
 const shake=document.getElementById('cameraShake');
 shake.checked=settings.shake;
 shake.addEventListener('change',()=>{settings.shake=shake.checked;persistSettings();});
@@ -1632,7 +1634,7 @@ function animate() {
       if(updateLighting(camera.position))renderer.shadowMap.needsUpdate=true;
       updateHarbor(dt);
       airPatrol.update(dt,camera.position,false);
-      renderer.render(scene,camera);
+      renderNight(camera,clock.elapsedTime,settings.quality);
     }
     return;
   }
@@ -1686,7 +1688,7 @@ function animate() {
   minimap.update(dt, playerPos, playerHeli.riding ? Math.PI-playerHeli.yaw : driving.car ? Math.PI/2-driving.car.mesh.rotation.y : Math.PI-facing, deployed, Boolean(driving.car)||playerHeli.riding,crime,repairTarget,playerHeli);
   updateDistricts(camera);
   if (updateLighting(playerPos)) renderer.shadowMap.needsUpdate = true;
-  renderer.render(scene, camera);
+  renderNight(camera,clock.elapsedTime,settings.quality);
 }
 
 // Compile the hook, marker and speed lines before the first launch.

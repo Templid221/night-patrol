@@ -22,6 +22,31 @@ export function createHeadlights(scene,layout){
     polygonOffset:true,polygonOffsetFactor:-1
   }),32);
   pools.count=0;pools.frustumCulled=false;pools.instanceMatrix.setUsage(THREE.DynamicDrawUsage);scene.add(pools);
+  // Integrate haze along a short section of each low beam. The camera
+  // and surface sample are in the light's own coordinates.
+  const beamShape=new THREE.CylinderGeometry(.12,1.88,13,16,1,true);
+  beamShape.translate(0,-6.5,0);beamShape.rotateX(-Math.PI/2);
+  const beamMaterial=new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+    vertexShader:`varying vec3 entry,eye;
+      void main(){
+        entry=position;
+        eye=(cameraPosition-modelMatrix[3].xyz)*mat3(modelMatrix);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`varying vec3 entry,eye;
+      void main(){
+        vec3 dir=normalize(entry-eye);float scatter=0.;
+        for(int i=0;i<8;i++){
+          vec3 p=entry+dir*(float(i)+.5)*.52;
+          float r=max(.12,.12+p.z*.135);
+          float density=1.-smoothstep(.08,1.,length(p.xy*vec2(1.,1.55))/r);
+          scatter+=density*(1.-smoothstep(1.,13.,p.z))*step(0.,p.z);
+        }
+        gl_FragColor=vec4(.85,.91,1.,scatter*.044);
+      }`
+  });
+  const beams=[-1,1].map(()=>{const mesh=new THREE.Mesh(beamShape,beamMaterial);mesh.visible=false;scene.add(mesh);return mesh;});
   const spots=[-1,1].map(()=>{
     const light=new THREE.SpotLight(0xffefd0,0,42,.40,.65,1.5);
     scene.add(light,light.target);return light;
@@ -31,6 +56,7 @@ export function createHeadlights(scene,layout){
   function update(cars,playerCar,observer){
     const active=enabled(playerCar);
     for(const [index,light] of spots.entries()){
+      beams[index].visible=Boolean(active);
       light.intensity=active?3.1:0;
       if(!active)continue;
       const yaw=playerCar.mesh.rotation.y,c=Math.cos(yaw),s=Math.sin(yaw),p=playerCar.mesh.position;
@@ -38,6 +64,8 @@ export function createHeadlights(scene,layout){
       light.position.set(p.x+c*playerCar.halfW+s*side,p.y+playerCar.height*.46,p.z-s*playerCar.halfW+c*side);
       target.set(light.position.x+c*23,light.position.y-1.0,light.position.z-s*23);
       light.target.position.copy(target);
+      beams[index].position.copy(light.position);
+      beams[index].lookAt(target);
     }
     pools.count=0;
     const nearby=cars.filter(car=>enabled(car)&&car.mesh.position.distanceToSquared(observer)<95**2)

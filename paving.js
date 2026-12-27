@@ -1,38 +1,135 @@
-// World-space brick courses stay the same size on tiny paving blocks and long quays.
-export function brickPaving() {
-  const canvas=document.createElement('canvas');
-  canvas.width=canvas.height=512;
-  const ctx=canvas.getContext('2d');
-  ctx.fillStyle='#41312b';
-  ctx.fillRect(0,0,512,512);
-  let seed=716;
-  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-  for(let row=0;row<16;row++) for(let col=-1;col<8;col++){
-    const x=col*64+(row%2)*32;
-    const y=row*32;
-    const tone=0.8+random()*0.35;
-    ctx.fillStyle='rgb('+[123,79,57].map(c=>Math.round(c*tone)).join(',')+')';
-    ctx.fillRect(x+2,y+2,60,28);
-    ctx.fillStyle='#ffffff18';
-    ctx.fillRect(x+2,y+2,60,2);
-    ctx.fillStyle='#00000030';
-    ctx.fillRect(x+2,y+28,60,2);
+// Tileable aggregate, mortar and moisture. R is height, G roughness, B water.
+function surfaceMaps(brick){
+  const size=512, canvas=document.createElement('canvas');
+  canvas.width=canvas.height=size;
+  const ctx=canvas.getContext('2d'),image=ctx.createImageData(size,size);
+  const packed=new Uint8ClampedArray(size*size*4);
+  let seed=brick?716:4189;
+  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  function noise(n){
+    const field=Float32Array.from({length:n*n},rand);
+    return (x,y)=>{
+      const u=x*n/size,v=y*n/size,i=Math.floor(u),j=Math.floor(v);
+      const a=u-i,b=v-j,s=a*a*(3-2*a),t=b*b*(3-2*b);
+      const p=i%n,q=(i+1)%n,r=(j%n)*n,h=((j+1)%n)*n;
+      return (field[r+p]*(1-s)+field[r+q]*s)*(1-t)+(field[h+p]*(1-s)+field[h+q]*s)*t;
+    };
+  }
+  const stain=noise(5),water=noise(9),grit=noise(48),stone=noise(128);
+  const courses=Float32Array.from({length:128},rand);
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const i=4*(y*size+x),sand=rand()-.5,chip=stone(x,y)-.5;
+    const soil=stain(x,y),wear=grit(x,y);
+    const wet=THREE.MathUtils.smoothstep(.47*water(x,y)+.4*soil+.13*wear,.44,.72);
+    let r,g,b,height;
+    if(brick){
+      const row=y>>5,col=(x+32*(row%2))%512;
+      const edge=Math.min(col%64,63-col%64,y%32,31-y%32);
+      const bevel=THREE.MathUtils.smoothstep(edge+chip*2,1,4);
+      const tint=courses[row*8+(col>>6)];
+      const v=(.6+tint*.52+chip*.14+sand*.17+wear*.14-soil*.12);
+      r=60+bevel*(127*v-60);g=52+bevel*(79*v-52);b=47+bevel*(57*v-47);
+      height=40+bevel*135+chip*19+sand*13;
+    }else{
+      const v=37+chip*22+sand*26+wear*10+soil*7-wet*8+(rand()>.984?30:0);
+      r=v+6*soil;g=v+4;b=v+11-5*soil;
+      height=120+(chip*65+sand*61+wear*17)*(1-wet*.76);
+    }
+    image.data[i]=r;image.data[i+1]=g;image.data[i+2]=b;image.data[i+3]=255;
+    packed[i]=height;packed[i+1]=(brick?222:196)-wet*(brick?92:149)+sand*17;
+    packed[i+2]=wet*255;packed[i+3]=255;
+  }
+  ctx.putImageData(image,0,0);
+  if(!brick){
+    // Broken seams and hairline branches, away from the repeat boundary.
+    for(let i=0;i<11;i++){
+      let x=90+rand()*330,y=90+rand()*330,angle=rand()*6.28;
+      ctx.beginPath();ctx.moveTo(x,y);
+      for(let j=0;j<19;j++){
+        angle+=(rand()-.5)*1.4;x+=Math.cos(angle)*4;y+=Math.sin(angle)*4;
+        ctx.lineTo(x,y);
+        if(rand()<.2){ctx.lineTo(x+rand()*12-6,y+rand()*16-8);ctx.moveTo(x,y);}
+      }
+      ctx.lineWidth=1.9;ctx.strokeStyle='#99907e32';ctx.stroke();
+      ctx.lineWidth=.85;ctx.strokeStyle='#0b0d13bb';ctx.stroke();
+    }
   }
   const map=new THREE.CanvasTexture(canvas);
-  map.wrapS=map.wrapT=THREE.RepeatWrapping;
+  const detail=new THREE.DataTexture(new Uint8Array(packed.buffer),size,size,THREE.RGBAFormat);
+  detail.flipY=true;detail.generateMipmaps=true;detail.magFilter=THREE.LinearFilter;
+  detail.minFilter=THREE.LinearMipmapLinearFilter;detail.needsUpdate=true;
   map.encoding=THREE.sRGBEncoding;
-  map.anisotropy=8;
-  const mat=new THREE.MeshStandardMaterial({map,roughness:0.95,metalness:0.02});
+  for(const t of [map,detail]){t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;}
+  return {map,detail};
+}
+
+function surface(brick,reflection){
+  const {map,detail}=surfaceMaps(brick);
+  const mat=new THREE.MeshStandardMaterial({map,bumpMap:detail,bumpScale:brick?.035:.014,
+    roughnessMap:detail,roughness:1,metalness:.035,envMapIntensity:brick?.38:.52});
+  mat.customProgramCacheKey=()=>brick?'brick-courses':'wet-street';
   mat.onBeforeCompile=shader=>{
-    shader.vertexShader='varying vec3 vPavingPosition;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
-      vec4 pavingPosition=vec4(transformed,1.0);
+    shader.vertexShader='varying vec3 surfacePos;\n'+shader.vertexShader.replace('#include <uv_vertex>',`
+      mat4 worldSurface=modelMatrix;
       #ifdef USE_INSTANCING
-        pavingPosition=instanceMatrix*pavingPosition;
+        worldSurface*=instanceMatrix;
       #endif
-      vPavingPosition=(modelMatrix*pavingPosition).xyz;`);
-    shader.fragmentShader='varying vec3 vPavingPosition;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
-      vec4 texelColor=texture2D(map,vPavingPosition.xz/3.2);
-      diffuseColor *= mapTexelToLinear(texelColor);`);
+      surfacePos=(worldSurface*vec4(position,1.)).xyz;
+      vec3 face=abs(normalize(mat3(worldSurface)*normal));
+      vUv=(face.y>.45?surfacePos.xz:(face.x>face.z?surfacePos.zy:surfacePos.xy))/${brick?'3.2':'9.0'};
+    `);
+    shader.fragmentShader='varying vec3 surfacePos;\n'+shader.fragmentShader;
+    if(brick)return;
+    Object.assign(shader.uniforms,reflection);
+    shader.fragmentShader=`
+      uniform sampler2D streetMirror;
+      uniform mat4 mirrorProjection;
+      uniform float mirrorAmount,stormTime;
+    `+shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+      vec4 grit=texture2D(roughnessMap,vUv);
+      vec2 street=abs(mod(surfacePos.xz,58.)-29.);
+      float across=min(street.x,street.y);
+      float gutter=smoothstep(5.8,8.1,across);
+      float tires=1.-smoothstep(.32,.8,abs(abs(across-3.2)-.83));
+      float dirt=texture2D(roughnessMap,vUv*.31+vec2(.21,.53)).b;
+      float pool=clamp(grit.b*.78+gutter*.3+.24*dirt,0.,1.);
+      diffuseColor.rgb*=1.-tires*.19-gutter*.12;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.069,.044,.026),gutter*dirt*.62);
+      float roughnessFactor=clamp(grit.g-.07*tires-.09*gutter,.17,.94);
+    `).replace('#include <tonemapping_fragment>',`
+      if(mirrorAmount>0. && abs(surfacePos.y)<.05){
+        vec4 projected=mirrorProjection*vec4(surfacePos,1.);
+        vec2 uvR=projected.xy/projected.w*.5+.5;
+        vec2 fade=smoothstep(vec2(0.),vec2(.055),min(uvR,1.-uvR));
+        float fresnel=pow(1.-max(0.,dot(normal,normalize(vViewPosition))),3.);
+        vec2 wobble=texture2D(roughnessMap,vUv*1.75+stormTime*.002).rg-.5;
+        uvR+=wobble*vec2(.007,.028)*(1.1-pool*.68);
+        // Expanding rings perturb only the wet portions nearest the viewer.
+        if(length(vViewPosition)<26.){
+          vec2 cellUV=surfacePos.xz*1.4;
+          float seed=fract(sin(dot(floor(cellUV),vec2(17.1,34.7)))*2731.53);
+          float age=fract(stormTime*.76+seed);
+          vec2 local=fract(cellUV)-.5+vec2(seed-.5,fract(seed*35.)-.5)*.38;
+          float ripple=length(local)-age*.58;
+          float crest=(1.-smoothstep(.0,.032,abs(ripple)))*(1.-smoothstep(.05,.45,age));
+          float impact=crest*pool*(1.-smoothstep(12.,26.,length(vViewPosition)));
+          uvR+=local*impact*.042;
+          outgoingLight+=impact*vec3(.035,.042,.055);
+        }
+        vec2 blur=vec2(.001,.006)*(1.25-pool);
+        vec3 reflected=texture2D(streetMirror,uvR).rgb*.5+
+          .25*(texture2D(streetMirror,uvR+blur).rgb+texture2D(streetMirror,uvR-blur).rgb);
+        outgoingLight+=reflected*(.028+.32*pool)*(.38+.62*fresnel)*fade.x*fade.y*mirrorAmount;
+        gl_FragColor.rgb=outgoingLight;
+      }
+      #include <tonemapping_fragment>
+    `);
   };
   return mat;
+}
+export const brickPaving=()=>surface(true);
+export function wetAsphalt(){
+  const reflection={streetMirror:{value:null},mirrorProjection:{value:new THREE.Matrix4()},
+    mirrorAmount:{value:0},stormTime:{value:0}};
+  return {material:surface(false,reflection),reflection};
 }

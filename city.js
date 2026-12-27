@@ -1,12 +1,12 @@
 import {createBenches} from './benches.js?v=57';
 import {personalCars} from './fleetModels.js?v=81';
 import {createBatmobile} from './batmobile.js';
-import {brickPaving} from './paving.js';
+import {brickPaving,wetAsphalt} from './paving.js?v=86';
 export { landmarks };
 import {buildCivic, landmarks, districtSites} from './civic.js?v=57';
 import { createDistricts } from './spatial.js';
-import { buildStreetLife } from './streetLife.js?v=84';
-import { buildHarborTraffic, BRIDGE_LAYOUT, BRIDGE_DECK_WIDTH, shoreSegments } from './harborTraffic.js?v=fleet32';
+import { buildStreetLife } from './streetLife.js?v=86';
+import { buildHarborTraffic, BRIDGE_LAYOUT, BRIDGE_DECK_WIDTH, shoreSegments } from './harborTraffic.js?v=86';
 
 function createSeededRandom(seed) {
   let state = seed >>> 0;
@@ -559,13 +559,7 @@ export function buildGothamCity(scene) {
   scene.add(cityBounceLight);
 
   // Gotham ends at the quay, with harbor water beyond it.
-  const streetMat = new THREE.MeshStandardMaterial({
-    color: 0x0f131f,
-    roughness: 0.2,
-    metalness: 0.58,
-    envMap,
-    envMapIntensity: 0.6
-  });
+  const {material:streetMat,reflection}=wetAsphalt();
   const streetMesh = new THREE.Mesh(new THREE.PlaneGeometry(islandHalf * 2, islandHalf * 2), streetMat);
   streetMesh.rotation.x = -Math.PI / 2;
   streetMesh.position.y = 0;
@@ -579,7 +573,7 @@ export function buildGothamCity(scene) {
   colliders.push(islandGround);
   const sidewalkMat = brickPaving();
   const updateWater = buildGothamHarbor(scene, islandHalf, waterLevel, sidewalkMat);
-  const { updateVessels, boatBounds, bridgeRoutes, mainlandEdge, mainlandOuter } = buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, envMap, paving:sidewalkMat });
+  const { updateVessels, boatBounds, bridgeRoutes, mainlandEdge, mainlandOuter } = buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, envMap, asphalt:streetMat, paving:sidewalkMat });
   const {update:updateCivic,fleet} = buildCivic(scene, colliders, bridgeRoutes, [islandHalf, mainlandEdge, mainlandOuter],benches);
   const updateHarbor = (dt,rider) => {
     updateCivic(dt);
@@ -783,9 +777,12 @@ export function buildGothamCity(scene) {
     add(cx + w / 2 - thickness / 2, cz, thickness, d - thickness * 2);
   }
 
-  function addDecoTier(cx, cz, w, d, y0, h, style, detailed, top) {
+  function addDecoTier(cx, cz, w, d, y0, h, style, detailed, top, retail=false) {
     archBox((detailed ? 'tower' : 'towerFar') + style, cx, y0 + h / 2, cz, w, h, d);
-    addPilasters(cx, cz, w, d, y0, h, detailed);
+    // A continuous lintel carries the ribs above street-level shop signs.
+    const clearance=retail?4.78:0;
+    addPilasters(cx,cz,w,d,y0+clearance,h-clearance,detailed);
+    if(retail)archBox('cornice',cx,y0+clearance,cz,w+1,.28,d+1);
     const topY = y0 + h;
     archBox('cornice', cx, topY - 0.50, cz, w + 0.52, 0.48, d + 0.52);
     archBox('deck', cx, topY + 0.11, cz, w - 0.15, 0.22, d - 0.15);
@@ -845,13 +842,14 @@ export function buildGothamCity(scene) {
     if (profile===4) d*=0.72;
     const baseW = w, baseD = d;
     const style = Math.floor(random() * decoMaterials.length);
+    const retail=low&&(detailed||Math.abs(Math.round(cx/blockSpacing)*11+Math.round(cz/blockSpacing)*7)%13===0);
     const groundY = 0.42;
     let y = groundY;
 
     for (let tier = 0; tier < tierCount; tier++) {
       const h = Math.round(totalHeight * shares[tier]);
       const top = tier === tierCount - 1;
-      y = addDecoTier(cx, cz, w, d, y, h, style, detailed, top);
+      y = addDecoTier(cx, cz, w, d, y, h, style, detailed, top, retail&&tier===0);
       if (!top) {
         // Stepped profile keeps an actual usable deck at every setback.
         w = Math.max(8, w * ((profile===1?0.89:0.75) + random() * 0.08));
@@ -860,7 +858,7 @@ export function buildGothamCity(scene) {
     }
 
     // Keep a few brownstone-style retail streets; tall towers have lit lobbies.
-    if (detailed && low) {
+    if (retail) {
       shopBlocks.push({ cx, cz, w: baseW, d: baseD, y0: groundY, h: totalHeight * shares[0] });
       billboards.push({ cx, cz, w, d, topY: y });
     } else {
@@ -980,7 +978,7 @@ export function buildGothamCity(scene) {
 
   function addJusticeHall(cx, cz) {
     addSolidBox(cx, cz, 42, 42, 0, 0.42, sidewalkMat, false);
-    const stone = new THREE.MeshStandardMaterial({ color: 0x9b9589, roughness: 0.76, metalness: 0.08 });
+    const stone = new THREE.MeshStandardMaterial({ color: 0x534f4b, roughness: 0.76, metalness: 0.08 });
     const roof = new THREE.MeshStandardMaterial({ color: 0x424958, roughness: 0.42, metalness: 0.52, envMap, envMapIntensity: 0.8 });
     const steps = [
       [31, 0.35, 24, cx, 0.6, cz - 9], [27, 0.35, 20, cx, 0.95, cz - 9], [23, 0.35, 16, cx, 1.3, cz - 9]
@@ -988,6 +986,35 @@ export function buildGothamCity(scene) {
     steps.forEach(([w,h,d,x,y,z])=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),stone);m.position.set(x,y,z);scene.add(m);solidBounds(x,z,w,d,y-h/2,y+h/2,true);});
     const main = new THREE.Mesh(new THREE.BoxGeometry(32, 20, 23), stone);
     main.position.set(cx, 11.5, cz + 1.5); scene.add(main);
+    // Rusticated courses, recessed bays and bronze tracery wrap the hall.
+    for(const sign of [-1,1]){
+      for(const y of [2.1,8.7,15.2,20.6,21.45]){
+        archBox('cornice',cx+sign*16.1,y,cz+1.5,.5,.36,23.6);
+        archBox('cornice',cx,y,cz+1.5+sign*11.6,32.4,.36,.5);
+      }
+      for(let k=-3;k<=3;k++){
+        const z=cz+1.5+k*3.15;
+        archBox('rib',cx+sign*16.14,11.3,z+1.5,.36,17.9,.36);
+        for(const y of [5.5,12,17.9]){
+          const h=y>15?3.25:4.65;
+          archBox('portal',cx+sign*16.04,y,z,.13,h+.4,2.2);
+          archBox((k+sign+Math.round(y))%3?'crownGlow':'portal',cx+sign*16.13,y,z,.09,h,1.78);
+          archBox('bronze',cx+sign*16.21,y,z,.1,h,.095);
+          archBox('rib',cx+sign*16.21,y+.64,z,.15,.14,1.87);
+          archBox('cornice',cx+sign*16.2,y-h*.5-.2,z,.46,.18,2.45);
+        }
+      }
+    }
+    for(let k=-4;k<=4;k++){
+      const x=cx+k*3.38;
+      archBox('rib',x+1.6,11.3,cz+13.15,.33,17.9,.4);
+      for(const y of [5.5,12,17.9]){
+        archBox('portal',x,y,cz+13.06,2.4,4,.15);
+        archBox((k+Math.round(y))%4?'crownGlow':'portal',x,y,cz+13.16,1.89,3.65,.08);
+        archBox('bronze',x,y,cz+13.25,.11,3.7,.14);
+        archBox('rib',x,y+.68,cz+13.25,2,.13,.15);
+      }
+    }
     const columnGeo = new THREE.CylinderGeometry(0.58, 0.78, 15.5, 12, 1);
     for (let i = 0; i < 8; i++) {
       const x = cx - 13 + i * 3.72;
@@ -1490,17 +1517,6 @@ export function buildGothamCity(scene) {
   curbMesh.receiveShadow = true;
   scene.add(curbMesh);
 
-  // Rain-dark asphalt with fine aggregate and irregular reflective puddle streaks.
-  const roadCanvas = document.createElement('canvas'); roadCanvas.width = 512; roadCanvas.height = 512;
-  const roadCtx = roadCanvas.getContext('2d'); roadCtx.fillStyle = '#171c25'; roadCtx.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 3200; i++) { const v = 18 + (rand() * 35 | 0); roadCtx.fillStyle = `rgba(${v},${v + 2},${v + 5},${0.08 + rand() * 0.2})`; roadCtx.fillRect(rand() * 512, rand() * 512, 1 + rand() * 3, 1); }
-  for (let i = 0; i < 34; i++) { roadCtx.fillStyle = `rgba(90,112,136,${0.025 + rand() * 0.045})`; roadCtx.beginPath(); roadCtx.ellipse(rand() * 512, rand() * 512, 10 + rand() * 44, 2 + rand() * 8, rand() * 3.14, 0, Math.PI * 2); roadCtx.fill(); }
-  const roadTex = new THREE.CanvasTexture(roadCanvas); roadTex.wrapS = roadTex.wrapT = THREE.RepeatWrapping; roadTex.repeat.set(islandHalf * 2 * 30 / 1100, islandHalf * 2 * 30 / 1100); roadTex.encoding = THREE.sRGBEncoding; roadTex.anisotropy = 8;
-  const wetRoadMat = new THREE.MeshPhysicalMaterial({ map: roadTex, color: 0x818994, roughness: 0.28, metalness: 0.22, clearcoat: 0.85, clearcoatRoughness: 0.12, envMap, envMapIntensity: 0.55 });
-  // Reuse the existing island plane. The previous wet-road overlay sat just
-  // 0.012 m above it, causing severe depth fighting from tall rooftops.
-  streetMesh.material.dispose();
-  streetMesh.material = wetRoadMat;
   streetMesh.receiveShadow = true;
 
   const batmobile=createBatmobile(scene,envMap);
@@ -1512,7 +1528,7 @@ export function buildGothamCity(scene) {
   const cars = street.cars;
 
   return {
-    fleet, batmobile, jokermobile, ranRed: street.ranRed, pedestrianSpeedLimit:street.pedestrianSpeedLimit, pedestrianBlocked:street.pedestrianBlocked, responderMayProceed:street.responderMayProceed, sabotageSignals:street.sabotageSignals, updateDistricts: districts.update, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar: street.takeCar, leaveCar: street.leaveCar, preserveCar: street.preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
+    reflection, fleet, batmobile, jokermobile, ranRed: street.ranRed, pedestrianSpeedLimit:street.pedestrianSpeedLimit, pedestrianBlocked:street.pedestrianBlocked, responderMayProceed:street.responderMayProceed, sabotageSignals:street.sabotageSignals, updateDistricts: districts.update, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar: street.takeCar, leaveCar: street.leaveCar, preserveCar: street.preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
     updatePedestrians: street.updatePedestrians, updateTraffic: street.updateTraffic, civilians:street.civilians, hitCivilian:street.hitCivilian, resetCivilians:street.resetCivilians,
     updateHarbor, updateLighting, boatBounds, islandHalf, mainlandEdge, mainlandOuter, waterLevel, spawnY: ctY + 2
   };

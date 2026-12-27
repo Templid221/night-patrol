@@ -33,7 +33,7 @@ export function shoreSegments(axis,sign,min,max) {
 }
 
 // Mainland connections and moving marine traffic around the existing Gotham island.
-export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, envMap, paving }) {
+export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, envMap, asphalt, paving }) {
   const channelWidth = 260;
   const mainlandEdge = islandHalf + channelWidth;
   const mainlandOuter = 2250;
@@ -47,7 +47,6 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
 
   const material = (color, roughness = 0.72, metalness = 0.15) =>
     new THREE.MeshStandardMaterial({ color, roughness, metalness, envMap, envMapIntensity: 0.65 });
-  const asphalt = material(0x151c27, 0.82);
   const concrete = material(0x4d5662, 0.9);
   const steel = material(0x273746, 0.38, 0.7);
   const stone = material(0x393f4c, 0.91);
