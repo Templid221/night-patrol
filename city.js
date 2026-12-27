@@ -1,7 +1,7 @@
 import {createBenches} from './benches.js?v=57';
 import {personalCars} from './fleetModels.js?v=81';
 import {createBatmobile} from './batmobile.js';
-import {brickPaving,wetAsphalt} from './paving.js?v=87';
+import {brickPaving,wetAsphalt} from './paving.js?v=88';
 export { landmarks };
 import {buildCivic, landmarks, districtSites} from './civic.js?v=57';
 import { createDistricts } from './spatial.js';
@@ -1528,7 +1528,7 @@ export function buildGothamCity(scene) {
   const cars = street.cars;
 
   return {
-    reflection, fleet, batmobile, jokermobile, ranRed: street.ranRed, pedestrianSpeedLimit:street.pedestrianSpeedLimit, pedestrianBlocked:street.pedestrianBlocked, responderMayProceed:street.responderMayProceed, sabotageSignals:street.sabotageSignals, updateDistricts: districts.update, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar: street.takeCar, leaveCar: street.leaveCar, preserveCar: street.preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
+    sky, moonLight, reflection, fleet, batmobile, jokermobile, ranRed: street.ranRed, pedestrianSpeedLimit:street.pedestrianSpeedLimit, pedestrianBlocked:street.pedestrianBlocked, responderMayProceed:street.responderMayProceed, sabotageSignals:street.sabotageSignals, updateDistricts: districts.update, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar: street.takeCar, leaveCar: street.leaveCar, preserveCar: street.preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
     updatePedestrians: street.updatePedestrians, updateTraffic: street.updateTraffic, civilians:street.civilians, hitCivilian:street.hitCivilian, resetCivilians:street.resetCivilians,
     updateHarbor, updateLighting, boatBounds, islandHalf, mainlandEdge, mainlandOuter, waterLevel, spawnY: ctY + 2
   };

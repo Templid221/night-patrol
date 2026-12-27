@@ -84,7 +84,7 @@ function surface(brick,reflection){
     shader.fragmentShader=`
       uniform sampler2D streetMirror;
       uniform mat4 mirrorProjection;
-      uniform float mirrorAmount,stormTime;
+      uniform float mirrorAmount,stormTime,wetness,rainRate;
     `+shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
       vec4 grit=texture2D(roughnessMap,vUv);
       vec2 street=abs(mod(surfacePos.xz,58.)-29.);
@@ -92,10 +92,11 @@ function surface(brick,reflection){
       float gutter=smoothstep(5.8,8.1,across);
       float tires=1.-smoothstep(.32,.8,abs(abs(across-3.2)-.83));
       float dirt=texture2D(roughnessMap,vUv*.31+vec2(.21,.53)).b;
-      float pool=clamp(grit.b*.78+gutter*.3+.24*dirt,0.,1.);
+      float pool=max(0.,clamp(grit.b*.78+gutter*.3+.24*dirt,0.,1.)-(1.-wetness)*.83);
+      diffuseColor.rgb*=1.+(1.-wetness)*(.13+.23*grit.b);
       diffuseColor.rgb*=1.-tires*.19-gutter*.12;
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.069,.044,.026),gutter*dirt*.62);
-      float roughnessFactor=clamp(grit.g-.07*tires-.09*gutter,.17,.94);
+      float roughnessFactor=clamp(mix(.84,grit.g-.07*tires-.09*gutter,wetness),.17,.94);
     `).replace('#include <tonemapping_fragment>',`
       if(mirrorAmount>0. && abs(surfacePos.y)<.05){
         vec4 projected=mirrorProjection*vec4(surfacePos,1.);
@@ -105,14 +106,14 @@ function surface(brick,reflection){
         vec2 wobble=texture2D(roughnessMap,vUv*1.75+stormTime*.002).rg-.5;
         uvR+=wobble*vec2(.007,.028)*(1.1-pool*.68);
         // Expanding rings perturb only the wet portions nearest the viewer.
-        if(length(vViewPosition)<26.){
+        if(rainRate>0. && length(vViewPosition)<26.){
           vec2 cellUV=surfacePos.xz*1.4;
           float seed=fract(sin(dot(floor(cellUV),vec2(17.1,34.7)))*2731.53);
           float age=fract(stormTime*.76+seed);
           vec2 local=fract(cellUV)-.5+vec2(seed-.5,fract(seed*35.)-.5)*.38;
           float ripple=length(local)-age*.58;
           float crest=(1.-smoothstep(.0,.032,abs(ripple)))*(1.-smoothstep(.05,.45,age));
-          float impact=crest*pool*(1.-smoothstep(12.,26.,length(vViewPosition)));
+          float impact=crest*pool*rainRate*(1.-smoothstep(12.,26.,length(vViewPosition)));
           uvR+=local*impact*.042;
           outgoingLight+=impact*vec3(.035,.042,.055);
         }
@@ -130,7 +131,7 @@ function surface(brick,reflection){
 export const brickPaving=()=>surface(true);
 export function wetAsphalt(){
   const reflection={streetMirror:{value:null},mirrorProjection:{value:new THREE.Matrix4()},
-    mirrorAmount:{value:0},stormTime:{value:0}};
+    mirrorAmount:{value:0},stormTime:{value:0},wetness:{value:0},rainRate:{value:0}};
   const material=surface(false,reflection);
   // Mirror the fragment shader's repeat, flipped V and blue channel.
   const {data,width,height}=material.roughnessMap.image;
@@ -140,10 +141,12 @@ export function wetAsphalt(){
     return data[(x+y*width)*4+2]/255;
   }
   function puddleAt(x,z){
+    if(!reflection.wetness.value)return 0;
     const u=x/9,v=z/9;
     const across=Math.min(Math.abs(x-58*Math.floor(x/58)-29),Math.abs(z-58*Math.floor(z/58)-29));
     const gutter=THREE.MathUtils.smoothstep(across,5.8,8.1);
-    return Math.min(1,moisture(u,v)*.78+gutter*.3+moisture(u*.31+.21,v*.31+.53)*.24);
+    const depth=Math.min(1,moisture(u,v)*.78+gutter*.3+moisture(u*.31+.21,v*.31+.53)*.24);
+    return Math.max(0,depth-(1-reflection.wetness.value)*.83);
   }
   return {material,reflection,puddleAt};
 }

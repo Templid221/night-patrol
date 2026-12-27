@@ -1,4 +1,5 @@
-import {nightWeather} from './nightWeather.js?v=87';
+import {createWeather} from './weatherCycle.js?v=88';
+import {nightWeather} from './nightWeather.js?v=88';
 import {applyVehicleDamage} from './vehicleDamage.js';
 import {createHeadlights} from './headlights.js?v=86';
 import {createHornAudio,createTurnSignalAudio,createEngineAudio,createCityAudio,createSirenAudio,createHelicopterAudio,playFlightSound,unlockAudio,setVolume,pauseAudio,setMenuMusic,setMusicVolume,playVehicleCrash,playTireSkid} from './gameAudio.js';
@@ -16,7 +17,7 @@ import { createDriving } from './driving.js?v=81';
 import { createMinimap } from './minimap.js?v=68';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
-import { buildGothamCity, landmarks } from './city.js?v=87';
+import { buildGothamCity, landmarks } from './city.js?v=88';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=53';
@@ -40,10 +41,11 @@ renderer.shadowMap.autoUpdate = false;
 document.body.appendChild(renderer.domElement);
 
 const {
-  reflection, fleet, batmobile, jokermobile, ranRed, pedestrianSpeedLimit, pedestrianBlocked, responderMayProceed, sabotageSignals, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
+  sky, moonLight, reflection, fleet, batmobile, jokermobile, ranRed, pedestrianSpeedLimit, pedestrianBlocked, responderMayProceed, sabotageSignals, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
   updateTraffic, updatePedestrians, civilians,hitCivilian,resetCivilians,updateHarbor, updateLighting,boatBounds, islandHalf,
   mainlandEdge, mainlandOuter, waterLevel, spawnY
 } = buildGothamCity(scene);
+const updateWeather=createWeather(scene,{sky,moonLight,reflection});
 const renderNight=nightWeather(scene,renderer,reflection);
 const headlights=createHeadlights(scene,{bridgeRoutes,blockSpacing,islandHalf,mainlandEdge,mainlandOuter});
 const turnSignalAudio=createTurnSignalAudio();
@@ -1622,6 +1624,7 @@ function animate() {
     }
   }
   lastDt = dt;
+  updateWeather(dt,camera,deployed);
 
   grappleCooldown=Math.max(0,grappleCooldown-dt);
   if (shockCooldown > 0) shockCooldown = Math.max(0, shockCooldown - dt);

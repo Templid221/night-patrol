@@ -14,7 +14,7 @@ function streetReflection(scene,renderer,uniforms){
   return (camera,time,quality)=>{
     uniforms.stormTime.value=time;
     const low=quality==='performance';
-    uniforms.mirrorAmount.value=(1-THREE.MathUtils.smoothstep(camera.position.y,26,92))*
+    uniforms.mirrorAmount.value=uniforms.wetness.value*(1-THREE.MathUtils.smoothstep(camera.position.y,26,92))*
       THREE.MathUtils.smoothstep(camera.position.y,0,.65);
     if(!uniforms.mirrorAmount.value||time-last<(low?.12:quality==='high'?.024:.049))return;
     last=time;
@@ -38,7 +38,7 @@ function streetReflection(scene,renderer,uniforms){
 // Rain wraps around the camera in world space, so turning doesn't drag
 // streaks across the screen. The depth buffer shelters streets under roofs.
 function rainField(scene){
-  scene.userData.rainIntensity=1;
+  scene.userData.rainIntensity=0;
   const count=6500,vertices=new Float32Array(count*6);
   for(let i=0;i<count;i++){
     const x=Math.random()*52,y=Math.random()*32,z=Math.random()*52;
@@ -48,26 +48,32 @@ function rainField(scene){
   geometry.setAttribute('position',new THREE.BufferAttribute(vertices,3));
   geometry.setAttribute('tip',new THREE.BufferAttribute(Float32Array.from({length:count*2},(_,i)=>i%2),1));
   const material=new THREE.ShaderMaterial({
-    transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms:{time:{value:0}},
+    transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms:{time:{value:0},storm:{value:0}},
     vertexShader:`
       attribute float tip;
-      uniform float time;
+      uniform float time,storm;
       varying float alpha;
       void main(){
         float seed=fract(position.x*14.7);
         vec3 velocity=vec3(2.7,-18.-seed*7.,.85);
         vec3 bounds=vec3(52.,32.,52.);
         vec3 relative=mod(position+time*velocity-cameraPosition+.5*bounds,bounds)-.5*bounds;
-        vec3 p=cameraPosition+relative+velocity*tip*.016;
+        vec3 p=cameraPosition+relative+velocity*tip*(.012+.011*storm);
         float d=length(relative);
-        alpha=(.095+.20*seed)*(.25+.75*tip)*smoothstep(1.5,4.,d)*(1.-smoothstep(15.,26.,d))*smoothstep(0.,.65,p.y);
+        alpha=(.095+.20*seed)*(.9+.8*storm)*(.25+.75*tip)*smoothstep(1.5,4.,d)*(1.-smoothstep(15.,26.,d))*smoothstep(0.,.65,p.y);
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
     fragmentShader:'varying float alpha;void main(){gl_FragColor=vec4(.57,.72,.94,alpha);}'
   });
   const rain=new THREE.LineSegments(geometry,material);
   rain.frustumCulled=false;rain.renderOrder=6;scene.add(rain);
-  return (t,low)=>{material.uniforms.time.value=t;geometry.setDrawRange(0,2*Math.round((low?2700:count)*scene.userData.rainIntensity));};
+  return (t,low)=>{
+    material.uniforms.time.value=t;
+    material.uniforms.storm.value=scene.userData.rainIntensity;
+    const drops=Math.round((low?2700:count)*scene.userData.rainIntensity);
+    rain.visible=drops>0;
+    geometry.setDrawRange(0,2*drops);
+  };
 }
 
 export function nightWeather(scene,renderer,reflection){
