@@ -7,7 +7,7 @@ import {interceptors} from './interceptors.js?v=81';
 import {createRecovery} from './recovery.js';
 import {createTrafficEnforcement} from './trafficEnforcement.js';
 import {createResponderMissions} from './responderMissions.js?v=84';
-import {createDispatch} from './dispatch.js?v=84';
+import {createDispatch} from './dispatch.js?v=85';
 
 export function createCrimeSystem(world) {
   const {scene,nearby,camera,driving,ranRed,stations,blockSpacing:step,civilians,hitCivilian,airPatrol}=world;
@@ -1343,7 +1343,7 @@ export function createCrimeSystem(world) {
         if(result?.down)playCrimeSound('fall',.7);
         if(craft===unit&&result)say(result.down?'HELICOPTER DOWN · G to bail out':'Aircraft hull · '+result.health+'/'+unit.maxHealth);
       }
-    },interact,codeInput,assist,get hacking(){return hackTerminal;},get activity(){return missionActivity();},reportAccident(pos,other,source){
+    },interact,codeInput,assist,get hacking(){return hackTerminal;},get activity(){return dispatch.duty.action||missionActivity();},reportAccident(pos,other,source){
       dispatch.reportAccident(pos,other,source);
       if(other?.onFire || source?.onFire)say("Vehicle fire reported · fire and recovery units responding");
       else if(other)say("Accident reported · police, EMS and recovery responding");
@@ -1356,7 +1356,9 @@ export function createCrimeSystem(world) {
       if(!trafficEnforcement.active&&call&&['GOTHAM CITY JAIL','PRISONER TRANSPORT','ARREST'].includes(call.label))return call;
       return trafficEnforcement.task(driving.car)||call||dispatch.serviceTask(driving.car);
     },
+    get onAccidentDuty(){return Boolean(dispatch.duty.current);},
     accidentDuty(){
+      if(dispatch.duty.current){dispatch.duty.request(driving.car);return;}
       if(joker||driving.car?.emergency!=='police')return;
       if(trafficEnforcement.active||responders.busy){
         world.onServiceComplete?.('Finish the arrest or traffic stop first');return;

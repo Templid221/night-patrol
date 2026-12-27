@@ -2,10 +2,25 @@
 // response and recovery, so handing back the scene never cancels those jobs.
 export function createAccidentDuty(world,calls,report,control,roadY){
   let call=null,cruiser=null,started=false,timeout=0;
+  let action=null;
+  const marker=new THREE.Mesh(new THREE.RingGeometry(.48,.57,32),
+    new THREE.MeshBasicMaterial({color:0xffba39,side:THREE.DoubleSide,transparent:true,opacity:.9}));
+  marker.rotation.x=-Math.PI/2;marker.visible=false;world.scene.add(marker);
+  let wand;
+  function hideProps(){
+    marker.visible=false;
+    if(wand)wand.visible=false;
+    const z=call?.control;
+    if(z)for(const cone of z.kit.cones){
+      cone.mesh.visible=cone.placed;
+      if(cone.placed)cone.mesh.position.copy(cone.point);
+    }
+  }
   const notify=text=>world.onServiceComplete?.(text);
   function release(message){
+    hideProps();action=null;
     if(call?.control){
-      call.control.manual=false;
+      call.control.bend=0;
       call.control.stop=false;
     }
     call=cruiser=null;started=false;
@@ -38,46 +53,103 @@ export function createAccidentDuty(world,calls,report,control,roadY){
       call=report(vehicle.mesh.position,vehicle,null);
     }
     cruiser=car;timeout=60;
-    if(call.control)call.control.manual=true;
+    if(call.control)takeOver(call.control);
     notify('Accident assigned · park near the marker and keep the lane clear');
   }
-  function nearby(){
-    return cruiser.mesh.position.distanceToSquared(call.pos)<23**2;
+  function takeOver(z){
+    z.kit.officer.root.visible=false;
+    z.bend=0;
+    hideProps();
+    if(!wand){
+      wand=z.kit.baton.clone();wand.visible=false;world.scene.add(wand);
+    }
+    z.look=z.post.clone().add(new THREE.Vector3(Math.sin(z.facing)*8,0,Math.cos(z.facing)*8));
+  }
+  function parked(){return cruiser.mesh.position.distanceToSquared(call.pos)<23**2;}
+  function target(z){return z.phase==='direct'?z.post:z.kit.cones[z.index].point;}
+  function inReach(z){
+    const radius=z.phase==='direct'?3:2.1;
+    return world.canInteract()&&world.playerPosition().distanceToSquared(target(z))<radius*radius;
   }
   function task(){
     if(!call)return null;
     const z=call.control;
-    let text='RESPOND TO ACCIDENT';
-    if(call.roadClear)text='ROAD CLEAR · COLLECTING CONES';
-    else if(nearby()){
-      if(Math.abs(world.driving.speed)>1)text='STOP TO CONTROL TRAFFIC';
-      else if(!started)text=z?'X TAKE CONTROL':'X PLACE FIRST CONE';
-      else if(z.phase==='place')text=z.authorized?'PLACING CONE '+(z.index+1)+'/8':'X PLACE CONE '+(z.index+1)+'/8';
-      else text=z.stop?'TRAFFIC HELD · X WAVE THROUGH':'DETOUR OPEN · X HOLD TRAFFIC';
+    if(world.driving.car||!z){
+      const text=!parked()?'PARK WITHIN 23 M':world.driving.car?'G EXIT · SET UP TRAFFIC CONTROL':'APPROACH THE SCENE';
+      return {point:call.pos,label:'ACCIDENT',text};
     }
-    if(started&&z?.phase==='place'&&!call.roadClear&&nearby()){
-      return {point:z.kit.cones[z.index].point,label:'CONE '+(z.index+1)+'/8',text};
-    }
-    return {point:call.pos,label:'ACCIDENT',text};
+    const point=target(z),near=inReach(z);
+    if(z.phase==='direct')return {point,label:'TRAFFIC POST',text:!near?'MOVE TO TRAFFIC POST':
+      z.stop?'TRAFFIC HELD · X WAVE THROUGH':'DETOUR OPEN · X HOLD TRAFFIC'};
+    const collect=z.phase==='collect',label='CONE '+(z.index+1)+'/8';
+    const text=action?(collect?'COLLECTING ':'PLACING '):near?(collect?'X COLLECT ':'X PLACE '):'APPROACH ';
+    return {point,label,text:text+label};
   }
   function interact(){
-    if(!call||call.roadClear||!nearby()||Math.abs(world.driving.speed)>1)return;
-    if(!call.control)control.begin(call,world.blockSpacing,roadY,cruiser);
-    const z=call.control;
-    z.manual=true;
-    if(z.phase==='place')z.authorized=true;
-    else if(z.phase==='direct'&&started)z.stop=!z.stop;
-    timeout=60;started=true;
+    const z=call?.control;
+    if(!z||!inReach(z)||world.driving.car)return;
+    timeout=60;
+    if(z.phase==='direct'){
+      z.stop=!z.stop;
+      action={kind:z.stop?'halt':'wave',age:0,point:z.look,side:z.side};
+    }else if(!action){
+      action={kind:z.phase==='place'?'placeCone':'liftCone',point:target(z),progress:0,age:0};
+    }
   }
   function update(dt,driven){
     if(!call)return;
     if(!calls.includes(call)){release('Accident cleared · back on patrol');return;}
-    if(!call.roadClear)timeout-=dt;
-    if(driven!==cruiser||cruiser.recoveryPending||timeout<=0||
-        started&&cruiser.mesh.position.distanceToSquared(call.pos)>32**2){
+    timeout-=dt;
+    const p=world.playerPosition();
+    if((driven&&driven!==cruiser)||cruiser.recoveryPending||timeout<=0||
+       (!driven&&!parked())||(started&&p.distanceToSquared(call.pos)>35**2)){
       release('Traffic control handed back to GCPD');return;
     }
-    if(call.control)control.update(call,dt,call.roadClear,cruiser);
+    if(driven){
+      hideProps();action=null;
+      if(call.control)call.control.stop=false;
+      if(started)release('Traffic control handed back to GCPD');
+      return;
+    }
+    if(!started){
+      started=true;timeout=60;
+      if(!call.control)control.begin(call,world.blockSpacing,roadY,cruiser);
+      takeOver(call.control);
+    }
+    const z=call.control;
+    if(call.roadClear&&z.phase!=='collect'){
+      hideProps();action=null;z.stop=false;
+      if(!z.index){control.clear(call);release('Road clear · back on patrol');return;}
+      z.phase='collect';z.index--;timeout=60;
+      notify('Road clear · collect your cones or press J for GCPD cleanup');
+    }
+    marker.visible=true;marker.position.copy(target(z));marker.position.y+=.06;
+    marker.material.color.setHex(inReach(z)?0x61ffcb:0xffba39);
+    if(!inReach(z)){
+      action=null;z.stop=false;hideProps();marker.visible=true;return;
+    }
+    if(z.phase==='direct'){
+      if(!action)action={kind:'wave',age:0,point:z.look,side:z.side};
+      action.age+=dt;
+      wand.visible=true;wand.position.copy(world.hand());
+      wand.rotation.set(0,z.facing,z.stop?0:z.side*(.85+.55*Math.sin(action.age*5)),'YXZ');
+      wand.position.addScaledVector(wand.up.clone().applyQuaternion(wand.quaternion),.24);
+      return;
+    }
+    if(!action)return;
+    action.age+=dt;action.progress=Math.min(1,action.age/.85);
+    const cone=z.kit.cones[z.index],placing=z.phase==='place';
+    const t=THREE.MathUtils.smoothstep(action.progress,.23,.62);
+    cone.mesh.visible=true;
+    cone.mesh.position.copy(world.hand());cone.mesh.position.y-=.52;
+    cone.mesh.position.lerp(cone.point,placing?t:1-t);
+    if(action.progress<1)return;
+    action=null;
+    cone.placed=cone.mesh.visible=placing;
+    z.index+=placing?1:-1;
+    if(z.index===z.kit.cones.length)z.phase='direct';
+    if(z.index<0){control.clear(call);release('Cones collected · back on patrol');}
   }
-  return {request,task,interact,update,reset:()=>release(),get current(){return call;}};
+  return {request,task,interact,update,reset:()=>release(),get current(){return call;},
+    get cruiser(){return cruiser;},get action(){return action;}};
 }

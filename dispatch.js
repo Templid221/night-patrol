@@ -1,4 +1,4 @@
-import {createAccidentDuty} from './accidentDuty.js?v=84';
+import {createAccidentDuty} from './accidentDuty.js?v=85';
 import {createCustodyTransport} from './custodyTransport.js?v=49';
 import {createTowRoad} from './towRoad.js';
 import {createVehicleRescue} from './vehicleRescue.js?v=82';
@@ -595,7 +595,7 @@ export function createDispatch(world) {
     for(const unit of cops)if(unit.claimed && unit.stop)release(unit);
     const desired=pursuit?Math.min(cops.length,5,1+level):backup?2:1;
     const objective=pursuit?player:backup;
-    const available=cops.filter(unit=>!unit.claimed&&unit!==driven&&!unit.recoveryPending);
+    const available=cops.filter(unit=>unit!==duty.cruiser&&!unit.claimed&&unit!==driven&&!unit.recoveryPending);
     // Crash scenes reserve police before pursuit or EMS assignment.
     const crashUnits=new Map();
     for(let i=incidentCalls.length-1;i>=0;i--){
@@ -644,7 +644,7 @@ export function createDispatch(world) {
     }
     if(fire)deploy(engine,true);
     for(const [i,unit] of cops.entries()){
-      if(!unit.mesh.visible||unit===driven||unit.claimed||unit.recoveryPending)continue;
+      if(!unit.mesh.visible||unit===duty.cruiser||unit===driven||unit.claimed||unit.recoveryPending)continue;
       const crashCall=crashUnits.get(unit);
       const incident=crashCall||(unit===accidentCop?accident:null);
       const wasParked=unit.parkedForResponse;

@@ -19,6 +19,15 @@ export function poseMissionAction(action,{blend=1,joker,batRig,jokerRig,fallback
   let rx=-.7,lx=-.7,re=-.68,le=-.68,ad=base+.14,crouch=0,look=.24,weight=.85;
   const pulse=Math.sin(age*10), reach=Math.sin(Math.PI*phase);
   switch(kind){
+    case 'placeCone':
+    case 'liftCone':
+      crouch=reach;look=.48*reach;rx=-.5+.46*reach;re=-.42+.35*reach;
+      lx=-.48-.62*reach;le=-.25;ad=base+.06;weight=1;break;
+    case 'halt':
+      rx=-2.62;re=-.45;lx=-1.28;le=-.16;ad=base-.18;look=0;break;
+    case 'wave':
+      rx=-1.5+.48*Math.sin(age*5);re=-.55-.38*Math.cos(age*5);
+      lx=-1.24;le=-.12;ad=base-.38-.28*Math.sin(age*5);look=0;break;
     case 'arrest':rx=-.92+Math.sin(age*15)*.12;lx=-.86;re=-.8;le=-.75;crouch=.7;look=.38;break;
     case 'rescue':rx=-.93;lx=-1.05+pulse*.10;re=-.56;le=-.75;crouch=.58*(1-phase);look=.28;break;
     case 'pickup':rx=-.48-.62*phase;lx=heavy?rx:-.42;re=-.12-.65*phase;le=heavy?re:-.25;crouch=.85*reach;look=.38;break;
@@ -37,6 +46,7 @@ export function poseMissionAction(action,{blend=1,joker,batRig,jokerRig,fallback
   weight*=blend;
   ease(right,'x',rx,weight);ease(right,'z',-ad,weight);ease(right,'y',-.12,weight);ease(rightElbow,'x',re,weight);
   if(kind!=='carry'||heavy){ease(left,'x',lx,weight);ease(left,'z',ad,weight);ease(left,'y',.12,weight);ease(leftElbow,'x',le,weight);}
+  if(kind==='wave')ease(right,'y',action.side*(.45+.48*Math.sin(age*5)),weight);
   if(head)ease(head,'x',look,weight);
   if(chest)ease(chest,'x',crouch*.32+.04,weight);
   if(crouch>0){
