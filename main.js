@@ -1,7 +1,7 @@
 import {createWeather} from './weatherCycle.js?v=88';
 import {nightWeather} from './nightWeather.js?v=88';
 import {applyVehicleDamage} from './vehicleDamage.js';
-import {createHeadlights} from './headlights.js?v=86';
+import {createHeadlights} from './headlights.js?v=91';
 import {createHornAudio,createTurnSignalAudio,createEngineAudio,createCityAudio,createSirenAudio,createHelicopterAudio,playFlightSound,unlockAudio,setVolume,pauseAudio,setMenuMusic,setMusicVolume,playVehicleCrash,playTireSkid} from './gameAudio.js';
 import {createImpactEffects} from './aircraftEffects.js';
 import {createHackingDevice} from './hackingDevice.js?v=47';
@@ -12,12 +12,12 @@ import {equipment} from './equipment.js?v=81';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=81';
-import {createCrimeSystem} from './crimeSystem.js?v=90';
-import { createDriving } from './driving.js?v=81';
+import {createCrimeSystem} from './crimeSystem.js?v=91';
+import { createDriving } from './driving.js?v=91';
 import { createMinimap } from './minimap.js?v=68';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=89';
-import { buildGothamCity, landmarks } from './city.js?v=90';
+import { buildGothamCity, landmarks } from './city.js?v=91';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=53';
@@ -65,7 +65,7 @@ const grappleBounds=indexBounds(colliders.filter(b=>!b.noGrapple));
 const airPatrol=createAirPatrol(scene,batmobile,nearby);
 const roadEffects=createImpactEffects(scene);
 const driving = createDriving({cars,takeCar,leaveCar,nearby,bridgeRoutes,blockSpacing,islandHalf,mainlandEdge,mainlandOuter,civilians,
-  onCrash:(car,pos,strength,velocity,other)=>{roadEffects.roadImpact(pos,strength);playVehicleCrash(strength);impactShake=Math.max(impactShake,strength);crime.reportAccident(pos,other,car);},
+  onCrash:(car,pos,strength,velocity,other)=>{roadEffects.roadImpact(pos,strength);playVehicleCrash(strength);impactShake=Math.max(impactShake,strength);crime.reportAccident(pos,other,car,false,velocity>=12 && Boolean(other));},
   onSkid:(car,strength)=>{
     const yaw=car.mesh.rotation.y,p=car.mesh.position.clone();
     p.x-=Math.cos(yaw)*car.halfW*.6;p.z+=Math.sin(yaw)*car.halfW*.6;p.y+=.12;

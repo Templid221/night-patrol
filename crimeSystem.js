@@ -7,7 +7,7 @@ import {interceptors} from './interceptors.js?v=81';
 import {createRecovery} from './recovery.js';
 import {createTrafficEnforcement} from './trafficEnforcement.js';
 import {createResponderMissions} from './responderMissions.js?v=84';
-import {createDispatch} from './dispatch.js?v=90';
+import {createDispatch} from './dispatch.js?v=91';
 
 export function createCrimeSystem(world) {
   const {scene,nearby,camera,driving,ranRed,stations,blockSpacing:step,civilians,hitCivilian,airPatrol}=world;
@@ -1343,8 +1343,8 @@ export function createCrimeSystem(world) {
         if(result?.down)playCrimeSound('fall',.7);
         if(craft===unit&&result)say(result.down?'HELICOPTER DOWN · G to bail out':'Aircraft hull · '+result.health+'/'+unit.maxHealth);
       }
-    },interact,codeInput,assist,get hacking(){return hackTerminal;},get activity(){return dispatch.duty.action||missionActivity();},reportAccident(pos,other,source){
-      dispatch.reportAccident(pos,other,source);
+    },interact,codeInput,assist,get hacking(){return hackTerminal;},get activity(){return dispatch.duty.action||missionActivity();},reportAccident(pos,other,source,blocking=false,injury=false){
+      dispatch.reportAccident(pos,other,source,blocking,injury);
       if(other?.onFire || source?.onFire)say("Vehicle fire reported · fire and recovery units responding");
       else if(other)say("Accident reported · police, EMS and recovery responding");
       else if(source?.recoveryPending)say("Accident reported · police and road service dispatched · exit for towing");

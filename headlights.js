@@ -61,7 +61,9 @@ export function createHeadlights(scene,layout){
       if(!active)continue;
       const yaw=playerCar.mesh.rotation.y,c=Math.cos(yaw),s=Math.sin(yaw),p=playerCar.mesh.position;
       const side=(index?1:-1)*playerCar.halfD*.65;
-      light.position.set(p.x+c*playerCar.halfW+s*side,p.y+playerCar.height*.46,p.z-s*playerCar.halfW+c*side);
+      const anchor=playerCar.lampLayout?.head[index];
+      light.position.copy(anchor||target.set(playerCar.halfW,playerCar.height*.46,side))
+        .applyQuaternion(playerCar.mesh.quaternion).add(p);
       target.set(light.position.x+c*23,light.position.y-1.0,light.position.z-s*23);
       light.target.position.copy(target);
       beams[index].position.copy(light.position);
@@ -74,7 +76,7 @@ export function createHeadlights(scene,layout){
     for(const car of nearby.slice(0,32)){
       const p=car.mesh.position,yaw=car.mesh.rotation.y,c=Math.cos(yaw),s=Math.sin(yaw);
       const length=car===playerCar?26:18;
-      const start=car.halfW,mid=start+length/2;
+      const start=car.lampLayout?Math.max(...car.lampLayout.head.map(p=>p.x)):car.halfW,mid=start+length/2;
       const x=p.x+c*mid,z=p.z-s*mid;
       const y=road.surface(x,z),near=road.surface(p.x+c*start,p.z-s*start);
       if(y===null||near===null)continue;

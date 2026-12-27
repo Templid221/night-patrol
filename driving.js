@@ -2,11 +2,11 @@ import {recordDamage,clearDamage} from './vehicleDamage.js';
 import {vehicleProfile,drivePerformance} from './vehicleProfiles.js?v=64';
 import {updateBrakeLights,resetVehicleLights} from './vehicleLights.js';
 import {createTowRoad} from './towRoad.js';
-import {spin} from './fleetModels.js?v=81';
+import {spin} from './fleetModels.js?v=91';
 // Cars face local +X, like the existing traffic models. The same road profile
 // used by AI traffic supports the player across the suspension bridge ramps.
 export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, blockSpacing, islandHalf, mainlandEdge, mainlandOuter,civilians=[],onCrash,onSkid }) {
-  let current = null, hitCar=null;
+  let current = null, hitCar=null, pedestrianStop=false, entrySource=null;
   let speed=0,role,repair=0,impact=0,crashRecovery=0,crashAge=1,crashStrength=0,crashDirection=1,crashRoll=1,pitch=0,roll=0,skidClock=0;
   let steering=0,signalYaw=0,signalTurned=false;
   const victims=new Map();
@@ -102,7 +102,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     role=selected;victims.clear();
     length=source.halfW;
     width=source.halfD;
-    current = takeCar(source);
+    current = takeCar(source);entrySource=source===current?null:source;
     current.roadPitch=current.mesh.rotation.z;settle();
     speed=steering=0;resetVehicleLights(current);signalTurned=false;
     pos.copy(current.mesh.position);
@@ -147,14 +147,14 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
       if(person.visible===false)continue;
       const q=person.position;
       if(Math.abs(q.y-y)>1.5 || Math.abs(q.x-x)>5 || Math.abs(q.z-z)>5)continue;
-      if(role==='joker' && Math.abs(speed)>4){
+      if(role==='joker' && current.owner!=='batman' && Math.abs(speed)>4){
         if(overlaps(x,z,yaw,q.x,q.z,.3,.3)&&
           !overlaps(current.mesh.position.x,current.mesh.position.z,current.mesh.rotation.y,q.x,q.z,.3,.3)&&!victims.has(person.key))
           contacts.push(person);
         continue;
       }
       if(overlaps(x,z,yaw,q.x,q.z,0.3,0.3) &&
-        Math.hypot(q.x-x,q.z-z)<=Math.hypot(q.x-current.mesh.position.x,q.z-current.mesh.position.z)+0.001)return false;
+        Math.hypot(q.x-x,q.z-z)<=Math.hypot(q.x-current.mesh.position.x,q.z-current.mesh.position.z)+0.001){pedestrianStop=true;return false;}
     }
     return true;
   }
@@ -162,7 +162,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
   function update(dt, keys, pos,ability=1) {
     const mesh = current.mesh;
     length=current.halfW;width=current.halfD;
-    impact=0;hitCar=null;
+    impact=0;hitCar=null;pedestrianStop=false;
     if(repair>0 && (repair-=dt)<=0)clearDamage(current);
     crashRecovery=Math.max(0,crashRecovery-dt);
     crashAge+=dt;
@@ -192,10 +192,11 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     const reach=Math.abs(speed)*dt+(current.towing?19:10);
     const obstacles=nearby(mesh.position,reach);
     const near=p=>Math.abs(p.x-mesh.position.x)<reach && Math.abs(p.z-mesh.position.z)<reach;
-    const localCars=cars.filter(car=>car!==current && near(car.mesh.position));
+    const localCars=cars.filter(car=>car!==current && car!==entrySource && car.mesh.visible!==false && near(car.mesh.position));
+    entrySource=null;
     const localPeople=civilians.filter(person=>near(person.position));
     for (let i = 0; i < steps && Math.abs(speed)>.001; i++) {
-      const contacts=[];
+      const contacts=[];pedestrianStop=false;hitCar=null;
       const angle = mesh.rotation.y + turn * step;
       candidate.copy(mesh.position);
       candidate.x += Math.cos(angle) * speed * step;
@@ -212,7 +213,10 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
         length=oldLength;width=oldWidth;
       }
       if (height === null || !trailerClear || !canDrive(candidate.x,candidate.z,angle,height,obstacles,localCars,localPeople,contacts)) {
-        crash();
+        // A pedestrian yielding, an invalid curb manoeuvre or a blocked
+        // parking exit is a stop, never a fabricated collision with a victim.
+        if(pedestrianStop||height===null)speed=0;
+        else crash();
         break;
       }
       for(const person of contacts)victims.set(person.key,{...person,position:person.position.clone()});

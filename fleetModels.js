@@ -1,3 +1,4 @@
+import {lampLayout,prepareDiabloLamps,updateDiabloLamps} from './vehicleLampLayout.js';
 import {applyVehicleDamage,restoreVehicleVisual,clearDamage} from './vehicleDamage.js';
 import {prepareTrafficPaint,applyTrafficPaint,disposeTrafficPaint} from './trafficPaint.js';
 import {installParkingDoor,poseParkingDoor} from './parkingDoor.js';
@@ -71,6 +72,8 @@ function axles(root,locations,wheelMaterials,tireMaterial){
       const part=new THREE.BufferGeometry();
       for(const [name,attr] of Object.entries(g.attributes))part.setAttribute(name,attr);
       part.setIndex(indices);
+      part.boundingBox=new THREE.Box3();
+      for(const index of indices)part.boundingBox.expandByPoint(p.fromBufferAttribute(v,index));
       const mesh=new THREE.Mesh(part,m.material);
       if(i){mesh.position.copy(hubs[i-1].position).negate();hubs[i-1].add(mesh);}
       else root.add(mesh);
@@ -124,7 +127,10 @@ export function personalCars(scene,batmobile){
   const joker={mesh,model:'Jokermobile',owner:'joker',halfW:2.97,halfD:1.5,height:2.65};
   for(const car of [batmobile,joker]){
     car.ready=standalone(car===joker?'haha':'armor').then(model=>{
-      restoreVehicleVisual(car.mesh);car.mesh.clear();car.mesh.add(model);delete car.mesh.rolling;car.height=size(model).y;return true;
+      const lamps=lampLayout(model);
+      restoreVehicleVisual(car.mesh);car.mesh.clear();car.mesh.add(model);delete car.mesh.rolling;
+      car.lampLayout=lamps;car.halfW=lamps.length/2;car.halfD=lamps.width/2;car.height=lamps.height;
+      return true;
     }).catch(e=>{console.error(e);return false;});
   }
   return joker;
@@ -179,7 +185,7 @@ export async function ambulanceModel(){return (await sharedTrafficPack())[bodies
 
 // Pool close-up cars. Distant traffic stays in the instanced batches.
 export function fleetViews(scene){
-  const templates=[],pools=names.map(()=>[]),used=new Uint8Array(names.length);
+  const templates=[],lampLayouts=[],pools=names.map(()=>[]),used=new Uint8Array(names.length);
   // A damaged vehicle keeps its own detailed view while nearby. Passing
   // traffic cannot reshuffle it into another pool slot and rebuild its dents.
   const damagedViews=new Map(),usedDamaged=new Set();
@@ -189,8 +195,10 @@ export function fleetViews(scene){
     restoreVehicleVisual(entry.view);disposeTrafficPaint(entry.view);scene.remove(entry.view);damagedViews.delete(car);
   }
   function register(model,i){
-    const bounds=size(model);
+    const lamps=lampLayout(model);lampLayouts[i]=lamps;
+    const bounds=new THREE.Vector3(lamps.length,lamps.height,lamps.width);
     dimensions[i]=[bounds.x,bounds.z,bounds.y];
+    if(i===10)prepareDiabloLamps(model);
     if(i<4||i===6)installParkingDoor(model,bounds.x/2,bounds.z/2,bounds.y,i===6?'citybus_baked':['Cubara','Liga','Lexus_Is250_2_tga_baseColor','Terra'][i],i===6);
     templates[i]=model;
   }
@@ -213,9 +221,9 @@ export function fleetViews(scene){
       while(parkedOnly && dimensions[index][0]>5.9)index=serial++%names.length;
       this.setVariant(car,index);
     },
-    updateBounds:applyDimensions,
+    updateBounds(car){applyDimensions(car);car.lampLayout=lampLayouts[car.variant];},
     begin(){used.fill(0);usedDamaged.clear();},
-    draw(car,observer,controlled){
+    draw(car,observer,controlled,signal,blink){
       const i=car.variant,prototype=templates[i],d=car.mesh.position.distanceToSquared(observer);
       if(!prototype || (car!==controlled && d>(i>=8?34:75)**2))return false;
       let view;
@@ -238,6 +246,7 @@ export function fleetViews(scene){
       spin(view,travel,true);
       applyVehicleDamage(view,car);
       poseParkingDoor(view,car.parking?.door||0);
+      if(i===10)updateDiabloLamps(view,car,signal,blink);
       return true;
     },
     end(){

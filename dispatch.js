@@ -3,7 +3,7 @@ import {createCustodyTransport} from './custodyTransport.js?v=49';
 import {createTowRoad} from './towRoad.js';
 import {createVehicleRescue} from './vehicleRescue.js?v=82';
 import {createAccidentScene} from './accidentScene.js?v=84';
-import {ambulanceModel,spin} from './fleetModels.js?v=81';
+import {ambulanceModel,spin} from './fleetModels.js?v=91';
 import {overlapsAt} from './junctions.js?v=90';
 import {unlockAudio} from './gameAudio.js';
 // The graph follows avenue centres. The suspension bridges link
@@ -149,7 +149,7 @@ export function createDispatch(world) {
   function incidentFor(car){
     return [accident,...calls,...incidentCalls].find(call=>call?.vehicles?.includes(car));
   }
-  function reportAccident(pos,other,source,blocking=false){
+  function reportAccident(pos,other,source,blocking=false,injury=false){
     const damaged=[...new Set([other,source].filter(car=>car&&car.damage>0))];
     if(!damaged.length)return null;
     let call=damaged.map(incidentFor).find(Boolean);
@@ -161,9 +161,14 @@ export function createDispatch(world) {
       call={kind:primary.isAircraftWreck?'aircraft':'road',pos:pos.clone(),other:primary,
         vehicles:[],rescuePoint,age:0,onScene:0,phase:'respond',unloadTime:0,policeAge:0,policeOnScene:0,
         sceneSafe:false,blocking:false,extraPatients:[]};
-      if(primary.isAircraftWreck||blocking)calls.unshift(call);else calls.push(call);
+      // Minor vehicle damage is a police/tow incident. Only a severe
+      // impact or aircraft crash creates a medical casualty.
+      if(primary.isAircraftWreck||injury){
+        if(primary.isAircraftWreck||blocking)calls.unshift(call);else calls.push(call);
+      }else call.blocking=true;
       incidentCalls.push(call);
     }
+    if(injury && call!==accident && !calls.includes(call) && !call.sceneSafe)calls.push(call);
     if(blocking){
       call.blocking=true;
       if(!call.sceneSafe&&!incidentCalls.includes(call)){call.policeAge=0;call.policeOnScene=0;incidentCalls.push(call);}
