@@ -239,10 +239,10 @@ export function trafficGrid(){
     return some(x,z,other=>other!==ignore && Math.abs(other.mesh.position.y-y)<1.7 &&
       Math.hypot(other.mesh.position.x-x,other.mesh.position.z-z)<radius);
   }
-  function laneBlocked(axis,along,across,car){
+  function laneBlocked(axis,along,across,car,y=car.mesh.position.y){
     const x=axis==='x'?along:across,z=axis==='x'?across:along;
     return some(x,z,other=>{
-      if(other===car || Math.abs(other.mesh.position.y-car.mesh.position.y)>1.7)return false;
+      if(other===car || Math.abs(other.mesh.position.y-y)>1.7)return false;
       const q=other.mesh.position,angle=other.mesh.rotation.y;
       const aligned=Math.abs(axis==='x'?Math.cos(angle):Math.sin(angle));
       const perpendicular=Math.abs(axis==='x'?Math.sin(angle):Math.cos(angle));
@@ -272,18 +272,18 @@ export function trafficGrid(){
     });
     return leader;
   }
+  function overlapsAt(car,p,a,other,q,b,margin=.35){
+    const dx=p.x-q.x,dz=p.z-q.z;
+    if(Math.abs(p.y-q.y)>1.7 || dx*dx+dz*dz>144)return false;
+    const c=Math.abs(Math.cos(a-b)),s=Math.abs(Math.sin(a-b));
+    const separated=(angle,long,short)=>Math.abs(dx*Math.cos(angle)-dz*Math.sin(angle))>=long ||
+      Math.abs(dx*Math.sin(angle)+dz*Math.cos(angle))>=short;
+    return !separated(a,car.halfW+other.halfW*c+other.halfD*s+margin,car.halfD+other.halfW*s+other.halfD*c+margin) &&
+      !separated(b,other.halfW+car.halfW*c+car.halfD*s+margin,other.halfD+car.halfW*s+car.halfD*c+margin);
+  }
   function blocked(car){return blockedAt(car,car.mesh.position,car.mesh.rotation.y);}
-  function blockedAt(car,p,a,margin=.35){
-    return some(p.x,p.z,other=>{
-      if(other===car)return false;
-      const q=other.mesh.position,dx=p.x-q.x,dz=p.z-q.z,b=other.mesh.rotation.y;
-      if(Math.abs(p.y-q.y)>1.7 || dx*dx+dz*dz>144)return false;
-      const c=Math.abs(Math.cos(a-b)),s=Math.abs(Math.sin(a-b));
-      const separated=(angle,long,short)=>Math.abs(dx*Math.cos(angle)-dz*Math.sin(angle))>=long ||
-        Math.abs(dx*Math.sin(angle)+dz*Math.cos(angle))>=short;
-      return !separated(a,car.halfW+other.halfW*c+other.halfD*s+margin,car.halfD+other.halfD*c+other.halfW*s+margin) &&
-        !separated(b,other.halfW+car.halfW*c+car.halfD*s+margin,other.halfD+car.halfD*c+car.halfW*s+margin);
-    });
+  function blockedAt(car,p,a,margin=.35,ignore=null){
+    return some(p.x,p.z,other=>other!==car&&other!==ignore&&overlapsAt(car,p,a,other,other.mesh.position,other.mesh.rotation.y,margin));
   }
   function accidentAhead(car,axis,offset){
     const p=car.mesh.position,across=axis==='x'?'z':'x';
@@ -296,5 +296,5 @@ export function trafficGrid(){
         (q[axis]-p[axis])*direction>-6 && Math.abs(q[axis]-p[axis])<25;
     });
   }
-  return {reserve,remove,blocked,blockedAt,occupied,laneBlocked,leadingVehicle,accidentAhead,clear:()=>buckets.clear()};
+  return {reserve,remove,blocked,blockedAt,overlapsAt,occupied,laneBlocked,leadingVehicle,accidentAhead,clear:()=>buckets.clear()};
 }

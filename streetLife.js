@@ -1,9 +1,9 @@
 import {fleetViews} from './fleetModels.js?v=41';
 import {updateBrakeLights,resetVehicleLights} from './vehicleLights.js';
 import {createPedestrianTraffic,createRoadPedestrians} from './pedestrianTraffic.js?v=76';
-import {createTrafficPass} from './trafficPass.js?v=77';
+import {createTrafficPass} from './trafficPass.js?v=78';
 import {createTrafficTurns} from './trafficTurns.js';
-import { junctions, trafficGrid } from './junctions.js?v=77';
+import { junctions, trafficGrid } from './junctions.js?v=78';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
 // Almost everything is drawn as instanced batches (one draw call per kind of object).
@@ -321,6 +321,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   // ordinary city traffic. The route sampler supplies straight lanes and
   // the fallback turnaround at genuinely disconnected road ends.
   const laneRadius = 3.2;
+  const cruiseFactors=[.94,1.01,1.03,.92,.83,.76,.64,.66,1.07,1.12,1.17];
   const arcLength = Math.PI * laneRadius;
   function updateBridgeCar(car, dt) {
     const route = car.bridgeRoute, straight = route.maxAlong - route.minAlong;
@@ -629,6 +630,15 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       Math.cos(car.mesh.rotation.y-yaw)<.92)return null;
     return 'pullAside';
   }
+  function movingLeaderSpeed(car,leader){
+    if(!leader)return 0;
+    const other=leader.car;
+    if(other.trafficPass||other.turnPlan?.progress!=null||other.towedBy||other.pulledOver||other.siren||
+      other.yieldingPedestrians||other.accidentHold>0)return 0;
+    if(Math.cos(car.mesh.rotation.y-other.mesh.rotation.y)<.97)return 0;
+    const speed=other===controlled?playerRoadSpeed:(other.pedestrianSpeed||other.actualSpeed||0);
+    return Math.max(0,speed);
+  }
   function stationaryObstruction(car,approach,leader){
     if(!leader)return null;
     const other=leader.car;
@@ -761,7 +771,22 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       }
       const approach=signals.approach(car);
       const playerGap=roadPedestrians.playerClearance(car);
-      const obstruction=!turning&&!car.trafficPass?stationaryObstruction(car,approach,traffic.leadingVehicle(car)):null;
+      const leader=!turning&&!car.trafficPass?traffic.leadingVehicle(car):null;
+      const obstruction=stationaryObstruction(car,approach,leader);
+      const leadingSpeed=movingLeaderSpeed(car,leader);
+      const radius=Math.max(Math.abs(car.mesh.position.x),Math.abs(car.mesh.position.z));
+      const limit=radius>waterfront[0]&&radius<waterfront[1]?80:50;
+      const overtaking=leader&&leadingSpeed>1.25&&leadingSpeed+2.7<Math.min(limit/3.6,car.speed+1.5)&&
+        leader.gap>3.5&&leader.gap<15&&!car.trafficPass&&!car.turnPlan&&!yielding&&!fleeing&&!car.pulledOver&&!car.accidentHold&&
+        !car.playerStop&&playerGap>10&&!car.yieldingPedestrians;
+      if(!overtaking||car.slowerLeader!==leader?.car){
+        car.slowerLeader=overtaking?leader.car:null;car.followWait=0;
+      }else car.followWait=(car.followWait||0)+dt;
+      if(overtaking&&car.followWait>.65&&time>=(car.nextPassCheck||0)){
+        car.nextPassCheck=time+1.1;
+        car.trafficPass=trafficPass.movingPlan(car,leader,leadingSpeed,limit/3.6);
+        if(car.trafficPass)turns.clear(car,true);
+      }
       const canPass=!car.trafficPass&&previousSpeed<.7&&!yielding&&!turning&&!fleeing&&
         !car.pulledOver&&!car.accidentHold&&time>=(car.nextPassCheck||0);
       if(canPass){
@@ -778,7 +803,9 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       // Brake far enough from a stationary vehicle to leave room for the
       // steering phase of the lane change after two warnings.
       const obstructionSpeed=obstruction?roadPedestrians.safeSpeed(Math.max(0,obstruction.gap-4.2),dt):Infinity;
-      const travelSpeed=Math.min(crossingSpeed,obstructionSpeed);
+      const followingSpeed=leader&&leadingSpeed>1.25?
+        leadingSpeed+roadPedestrians.safeSpeed(Math.max(0,leader.gap-(3.5+leadingSpeed*.35)),dt):Infinity;
+      const travelSpeed=Math.min(crossingSpeed,obstructionSpeed,followingSpeed);
       car.yieldingPedestrians=Number.isFinite(crossingGap);
       const blocked=()=>traffic.blocked(car)||roadPedestrians.blocked(car,car.mesh.position,car.mesh.rotation.y,oldTrafficPosition);
       let ignoreRed=false;
@@ -843,7 +870,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
           // Ease into queues and accelerate away smoothly after the lane clears.
           const direction=axis==='x'?Math.cos(oldYaw):-Math.sin(oldYaw);
           const ahead=car.mesh.position[axis]+Math.sign(direction)*Math.max(9,(car.actualSpeed||0)*.8);
-          const queued=Math.abs(direction)>.9&&traffic.laneBlocked(axis,ahead,car.mesh.position[across],car);
+          const queued=leadingSpeed<=1.25&&Math.abs(direction)>.9&&traffic.laneBlocked(axis,ahead,car.mesh.position[across],car);
           const turnDistance=car.turnPlan?Math.abs(car.turnPlan.along-car.mesh.position[axis]):Infinity;
           const turnPace=turnDistance<24?Math.min(1,7.5/car.speed):1;
           const pace=queued?.22:fleeing?Math.min(1.65,turnPace===1?1.65:turnPace):yielding==='pullAside'?.65:hazard?.48:turnPace;
@@ -884,8 +911,6 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       updateBrakeLights(car,dt,car.actualSpeed,previousSpeed,travelSpeed<previousSpeed,!car.moving||car.pulledOver);
       const playerBlocking=roadPedestrians.playerClearance(car,oldYaw)<=Math.min(9,crossingGap+1);
       if(!car.trafficPass&&!updatePedestrianHorn(car,dt,crossingGap,car.actualSpeed,waitingForSignal,playerBlocking))updateJamHorn(car,dt,approach,obstruction);
-      const radius=Math.max(Math.abs(car.mesh.position.x),Math.abs(car.mesh.position.z));
-      const limit=radius>waterfront[0]&&radius<waterfront[1]?80:50;
       if(!car.citationCooldown&&car.actualSpeed*3.6>limit+1)car.speedViolation=9;
       if(!car.citationCooldown&&car.moving&&signals.crossedRed(oldTrafficPosition,car.mesh.position,time))car.redViolation=18;
       traffic.reserve(car);
@@ -917,11 +942,12 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
           const id=index*1000+i;
           if (claimed.has(id) || active.has(id)) continue;
           probe.bridgeRoute=route;
-          probe.speed=route.speed;
-          probe.routeTime=time+(i+route.phase)*route.cycle/route.count;
+          const variant=(index*31+i)%11;
+          probe.speed=route.speed*cruiseFactors[variant];
+          const cycle=2*((route.maxAlong-route.minAlong)/probe.speed+Math.PI*laneRadius/4);
+          probe.routeTime=time+(i+route.phase)*cycle/route.count;
           updateBridgeCar(probe,0);
           const approach=signals.approach(probe);
-          const variant=(index*31+i)%11;
           views.setVariant(probe,variant);
           const distance=probe.mesh.position.distanceToSquared(observer);
           if (distance>390**2 || (!relocated && distance<310**2) || (priorityLanes.length&&yieldToResponder(probe)) ||
@@ -931,7 +957,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
           views.setVariant(car,variant);
           car.id=id;
           car.bridgeRoute=route;
-          car.speed=route.speed;
+          car.speed=probe.speed;
           car.paint=PAINTS[(i+Math.floor(route.phase*8))%8];
           car.routeTime=probe.routeTime;
           updateBridgeCar(car,0);
