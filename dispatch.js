@@ -1,8 +1,8 @@
 import {createCustodyTransport} from './custodyTransport.js?v=49';
 import {createTowRoad} from './towRoad.js';
-import {createVehicleRescue} from './vehicleRescue.js?v=79';
+import {createVehicleRescue} from './vehicleRescue.js?v=80';
 import {createAccidentScene} from './accidentScene.js?v=49';
-import {ambulanceModel,spin} from './fleetModels.js?v=79';
+import {ambulanceModel,spin} from './fleetModels.js?v=80';
 import {unlockAudio} from './gameAudio.js';
 // The graph follows avenue centres. The suspension bridges link
 // the two road grids. Routes are recomputed when a unit reaches a junction.

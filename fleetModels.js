@@ -1,5 +1,6 @@
 import {applyVehicleDamage,restoreVehicleVisual,clearDamage} from './vehicleDamage.js';
 import {prepareTrafficPaint,applyTrafficPaint,disposeTrafficPaint} from './trafficPaint.js';
+import {installParkingDoor,poseParkingDoor} from './parkingDoor.js';
 // Normalize the different authoring axes once. All driving uses local +X.
 const loader=new THREE.GLTFLoader();
 const load=url=>loader.loadAsync(url).then(g=>g.scene);
@@ -190,6 +191,7 @@ export function fleetViews(scene){
   function register(model,i){
     const bounds=size(model);
     dimensions[i]=[bounds.x,bounds.z,bounds.y];
+    if(i<4)installParkingDoor(model,bounds.x/2,bounds.z/2,bounds.y,['Cubara','Liga','Lexus_Is250_2_tga_baseColor','Terra'][i]);
     templates[i]=model;
   }
   sharedTrafficPack().then(models=>models.slice(0,bodies.length).forEach(register)).catch(console.error);
@@ -235,6 +237,7 @@ export function fleetViews(scene){
       const travel=car.travel??0;
       spin(view,travel,true);
       applyVehicleDamage(view,car);
+      poseParkingDoor(view,car.parking?.door||0);
       return true;
     },
     end(){

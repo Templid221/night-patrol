@@ -1,4 +1,4 @@
-import {roadServiceModel,spin} from './fleetModels.js?v=79';
+import {roadServiceModel,spin} from './fleetModels.js?v=80';
 import {clearDamage,recordDamage} from './vehicleDamage.js';
 
 export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canTow,towRoad,parkResponder}){
