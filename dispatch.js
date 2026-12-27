@@ -1,7 +1,8 @@
+import {createAccidentDuty} from './accidentDuty.js?v=84';
 import {createCustodyTransport} from './custodyTransport.js?v=49';
 import {createTowRoad} from './towRoad.js';
 import {createVehicleRescue} from './vehicleRescue.js?v=82';
-import {createAccidentScene} from './accidentScene.js?v=83';
+import {createAccidentScene} from './accidentScene.js?v=84';
 import {ambulanceModel,spin} from './fleetModels.js?v=81';
 import {unlockAudio} from './gameAudio.js';
 // The graph follows avenue centres. The suspension bridges link
@@ -143,6 +144,7 @@ export function createDispatch(world) {
   const rescue=createVehicleRescue(world,{drive,nearest,reserveUnit,engine,towRoad,parkResponder,
     canTow:car=>!car.towedBy&&!([accident,...calls].filter(Boolean).some(call=>
       call.vehicles?.includes(car)&&!call.sceneSafe&&call.phase!=='transport'&&call.phase!=='unload'))});
+  const duty=createAccidentDuty(world,incidentCalls,reportAccident,team.control,roadY);
   function incidentFor(car){
     return [accident,...calls,...incidentCalls].find(call=>call?.vehicles?.includes(car));
   }
@@ -477,7 +479,10 @@ export function createDispatch(world) {
       reportBlockage(unit,other);
       const q=other.mesh.position;
       const incidentBlocker=other.emergency||other.accidentHold>0||other.recoveryPending;
-      if(unit.siren&&incidentBlocker){
+      // A civilian held on the final approach can be blocking the very
+      // tow truck that will reopen the lane. Curb goals have no next hop.
+      const stoppedAtScene=!unit.goal.links&&(other.actualSpeed||0)<1.25;
+      if(unit.siren&&(incidentBlocker||stoppedAtScene)){
         // Prefer the right side of a stationary responder or wreck. A
         // second lane is considered only after checking its entire footprint.
 
@@ -616,8 +621,9 @@ export function createDispatch(world) {
         if(fallback)call.cop=fallback;
       }
       if(call.cop)crashUnits.set(call.cop,call);
-      else if(call.roadClear)team.control.clear(call);
+      else if(call.roadClear&&call!==duty.current)team.control.clear(call);
     }
+    duty.update(dt,driven);
     const response=objective?new Set(available.filter(unit=>!crashUnits.has(unit)).sort((a,b)=>
       (a.mesh.visible?a.mesh.position:a.home).distanceToSquared(objective)-
       (b.mesh.visible?b.mesh.position:b.home).distanceToSquared(objective)).slice(0,desired)):new Set();
@@ -650,8 +656,8 @@ export function createDispatch(world) {
         else{
           parkResponder(unit,dt);
           if(crashCall){
-            if(!incident.control&&!incident.roadClear)team.control.begin(incident,step,roadY);
-            if(incident.control)team.control.update(incident,dt,incident.roadClear);
+            if(incident!==duty.current&&!incident.control&&!incident.roadClear)team.control.begin(incident,step,roadY);
+            if(incident!==duty.current&&incident.control)team.control.update(incident,dt,incident.roadClear);
             incident.policeOnScene+=dt;
             if(incident.blocking&&incident.policeOnScene>=3)incident.sceneSafe=true;
           }
@@ -727,6 +733,7 @@ export function createDispatch(world) {
     }
   }
   function reset(){
+    duty.reset();
     for(const call of incidentCalls)team.control.clear(call);
     index=0;nextMedicalCall=0;for(const call of calls)if(call.patient)world.scene.remove(call.patient.root);calls.length=incidentCalls.length=0;finishAccident();custody.reset();rescue.reset();
     for(const unit of [...cops,engine]){
@@ -738,5 +745,5 @@ export function createDispatch(world) {
       if(unit.district){unit.routeIndex=1;unit.goal=nearest(unit.home);}
     }
   }
-  return {update,toggle,reset,cops,rescue,custody,get ambulance(){return ambulance;},get ambulances(){return ambulances;},get incidents(){return [...new Set([accident,...calls,...incidentCalls].filter(Boolean))];},serviceTask,serviceInteract,reportRescue,reportAccident,reportAircraftCrash,get accident(){return accident;},get engine(){return engine;}};
+  return {update,toggle,reset,cops,duty,rescue,custody,get ambulance(){return ambulance;},get ambulances(){return ambulances;},get incidents(){return [...new Set([accident,...calls,...incidentCalls].filter(Boolean))];},serviceTask,serviceInteract,reportRescue,reportAccident,reportAircraftCrash,get accident(){return accident;},get engine(){return engine;}};
 }

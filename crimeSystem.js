@@ -6,8 +6,8 @@ import {recordDamage} from './vehicleDamage.js';
 import {interceptors} from './interceptors.js?v=81';
 import {createRecovery} from './recovery.js';
 import {createTrafficEnforcement} from './trafficEnforcement.js';
-import {createResponderMissions} from './responderMissions.js';
-import {createDispatch} from './dispatch.js?v=83';
+import {createResponderMissions} from './responderMissions.js?v=84';
+import {createDispatch} from './dispatch.js?v=84';
 
 export function createCrimeSystem(world) {
   const {scene,nearby,camera,driving,ranRed,stations,blockSpacing:step,civilians,hitCivilian,airPatrol}=world;
@@ -1351,12 +1351,25 @@ export function createCrimeSystem(world) {
     },
     get serviceTask(){
       if(joker)return null;
+      if(dispatch.duty.current)return dispatch.duty.task();
       const call=responders.task(driving.car);
       if(!trafficEnforcement.active&&call&&['GOTHAM CITY JAIL','PRISONER TRANSPORT','ARREST'].includes(call.label))return call;
       return trafficEnforcement.task(driving.car)||call||dispatch.serviceTask(driving.car);
     },
-    serviceInteract:()=>!joker&&(trafficEnforcement.interact(driving.car,driving.speed)||(!trafficEnforcement.active&&(responders.interact(driving.car,driving.speed)||dispatch.serviceInteract(driving.car,driving.speed)))),
-    trafficStop:()=>!joker&&trafficEnforcement.request(driving.car),
+    accidentDuty(){
+      if(joker||driving.car?.emergency!=='police')return;
+      if(trafficEnforcement.active||responders.busy){
+        world.onServiceComplete?.('Finish the arrest or traffic stop first');return;
+      }
+      dispatch.duty.request(driving.car);
+    },
+    serviceInteract(){
+      if(joker)return false;
+      if(dispatch.duty.current)return dispatch.duty.interact();
+      if(trafficEnforcement.active)return trafficEnforcement.interact(driving.car,driving.speed);
+      return responders.interact(driving.car,driving.speed)||dispatch.serviceInteract(driving.car,driving.speed);
+    },
+    trafficStop:()=>!joker&&!dispatch.duty.current&&trafficEnforcement.request(driving.car),
     get serviceVehicles(){return [...dispatch.ambulances,...dispatch.rescue.units.filter(unit=>unit.emergency==='tow')];},
     get vehicleRecoveries(){return dispatch.rescue.playerRecoveries;},
     get accident(){const a=dispatch.accident;return a&&(a.phase==='respond'||a.phase==='treat')?a.pos:null;},

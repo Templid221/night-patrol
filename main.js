@@ -10,12 +10,12 @@ import {equipment} from './equipment.js?v=81';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=81';
-import {createCrimeSystem} from './crimeSystem.js?v=83';
+import {createCrimeSystem} from './crimeSystem.js?v=84';
 import { createDriving } from './driving.js?v=81';
 import { createMinimap } from './minimap.js?v=68';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
-import { buildGothamCity, landmarks } from './city.js?v=83';
+import { buildGothamCity, landmarks } from './city.js?v=84';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=53';
@@ -781,6 +781,7 @@ window.addEventListener('keydown', (e) => {
     if(e.code==='ArrowLeft'||e.code==='ArrowRight'){
       e.preventDefault();if(!e.repeat)driving.toggleSignal(e.code==='ArrowLeft'?-1:1);return;
     }
+    if(e.code==='KeyJ'&&!e.repeat&&selectedCharacter==='batman'&&driving.car.emergency==='police'){crime.accidentDuty();return;}
     if(e.code==='KeyP'&&!e.repeat&&selectedCharacter==='batman'&&driving.car.emergency==='police'){crime.trafficStop();return;}
     if(e.code==='KeyX'&&!e.repeat&&selectedCharacter==='batman'){crime.serviceInteract();return;}
     if(e.code==='KeyN' && !e.repeat)crime.buy();
@@ -1479,7 +1480,7 @@ function updateSimulation(dt) {
   if(!driving.car&&!playerHeli.riding)hints+=' · X Interact · T Call helicopter · Y Analyze · J Weapon'+(selectedCharacter==='joker'?' · Y Refill · G Steal':'');
   if (driving.car?.emergency) hints+=' · H Siren '+(driving.car.siren?'ON':'OFF');
   if(crime.serviceTask)hints+=' · X Service action';
-  if(driving.car?.emergency==='police')hints+=' · P Traffic stop / cancel';
+  if(driving.car?.emergency==='police')hints+=' · J Accident / hand off · P Traffic stop / cancel';
   if (controlHints.textContent !== hints) controlHints.textContent = hints;
 }
 

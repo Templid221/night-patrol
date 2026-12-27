@@ -1,4 +1,4 @@
-import {roadClosures,directedLane} from './trafficControl.js?v=83';
+import {roadClosures,directedLane} from './trafficControl.js?v=84';
 import {fleetViews} from './fleetModels.js?v=81';
 import {createCurbParking} from './curbParking.js';
 import {createTransitStops} from './transitStops.js';
@@ -325,7 +325,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   // Bridge traffic uses the same cars, lights, and collider dimensions as
   // ordinary city traffic. The route sampler supplies straight lanes and
   // the fallback turnaround at genuinely disconnected road ends.
-  const closures=roadClosures(scene);
+  const closures=roadClosures(scene),order={stopGap:Infinity};
   const laneRadius = 3.2;
   const cruiseFactors=[.94,1.01,1.03,.92,.83,.76,.64,.66,1.07,1.12,1.17];
   const arcLength = Math.PI * laneRadius;
@@ -809,8 +809,8 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       }
       const fleeing=car.playerStop==='flee';
       const turning=car.turnPlan?.progress!=null;
-      const laneOrder=!turning&&!car.trafficPass&&!car.parking?directedLane(closures,car):null;
-      const directed=laneOrder!==null;
+      const laneOrder=!turning&&!car.trafficPass&&!car.parking?directedLane(closures,car,order):null;
+      const directed=laneOrder!==null,held=directed&&Number.isFinite(order.stopGap);
       const yielding=!turning&&!fleeing?(priorityLanes.length?yieldToResponder(car):null)||yieldToHorn(car):null;
       if(!turning){
         if(directed||car.pulledOver||yielding||car.trafficPass||car.parking)turns.clear(car,Boolean(yielding));
@@ -858,7 +858,8 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       const obstructionSpeed=obstruction?roadPedestrians.safeSpeed(Math.max(0,obstruction.gap-4.2),dt):Infinity;
       const followingSpeed=leader&&leadingSpeed>1.25?
         leadingSpeed+roadPedestrians.safeSpeed(Math.max(0,leader.gap-(3.5+leadingSpeed*.35)),dt):Infinity;
-      const travelSpeed=Math.min(directed?5.5:Infinity,crossingSpeed,obstructionSpeed,followingSpeed);
+      const policeLimit=held?Math.min(5.5,roadPedestrians.safeSpeed(order.stopGap,dt)):directed?5.5:Infinity;
+      const travelSpeed=Math.min(policeLimit,crossingSpeed,obstructionSpeed,followingSpeed);
       car.yieldingPedestrians=Number.isFinite(crossingGap);
       const blocked=()=>traffic.blocked(car)||roadPedestrians.blocked(car,car.mesh.position,car.mesh.rotation.y,oldTrafficPosition);
       let ignoreRed=false;
@@ -961,7 +962,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       }
       // Drivers already stopped behind a wreck need room to steer out
       // before advancing. Keep signal, pedestrian and vehicle checks active.
-      if(directed&&!car.pulledOver&&!car.accidentHold&&car.mesh.position.equals(oldTrafficPosition)){
+      if(directed&&!held&&!car.pulledOver&&!car.accidentHold&&car.mesh.position.equals(oldTrafficPosition)){
         const route=car.bridgeRoute,cross=route.axis==='x'?'z':'x',p=car.mesh.position;
         const shift=THREE.MathUtils.clamp(route.offset+laneOrder-p[cross],-dt*2.5,dt*2.5);
         p[cross]+=shift;

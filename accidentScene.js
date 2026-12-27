@@ -1,4 +1,4 @@
-import {createTrafficControl} from './trafficControl.js?v=83';
+import {createTrafficControl} from './trafficControl.js?v=84';
 // One reusable response team and stretcher, shared by all accident calls.
 export function createAccidentScene(scene){
   const box=new THREE.BoxGeometry(),sphere=new THREE.SphereGeometry(1,9,7);

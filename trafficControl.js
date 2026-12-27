@@ -6,7 +6,8 @@ export function roadClosures(scene){
   return closures.get(scene);
 }
 
-export function directedLane(zones,car){
+export function directedLane(zones,car,order){
+  order.stopGap=Infinity;
   if(!zones.size)return null;
   const {axis,offset}=car.bridgeRoute,cross=axis==='x'?'z':'x';
   const heading=axis==='x'?Math.cos(car.mesh.rotation.y):-Math.sin(car.mesh.rotation.y);
@@ -19,6 +20,8 @@ export function directedLane(zones,car){
     const ahead=(sign>0?min[axis]-p[axis]:p[axis]-max[axis])-car.halfW;
     const past=sign>0?p[axis]-max[axis]:min[axis]-p[axis];
     if(ahead>30||past>car.halfW+3||ahead>=nearest)continue;
+    // Hold new arrivals short of the taper. Drivers already inside clear it.
+    if(zone.stop&&ahead>=0)order.stopGap=Math.min(order.stopGap,Math.max(0,ahead-4));
     nearest=ahead;
     // Keep right if possible. When one half of the road is closed,
     // shift both lanes toward the open shoulder to make a passing corridor.
@@ -59,7 +62,7 @@ export function createTrafficControl(scene,person,pose,atVehicle){
     });
     return {officer,baton,cones,guard:{mesh:officer.root,halfW:.4,halfD:.4}};
   }
-  function begin(call,step,roadY){
+  function begin(call,step,roadY,vehicle=call.cop){
     const kit=pool.pop()||makeKit(),p=call.pos;
     const min=new THREE.Vector3(Infinity,0,Infinity),max=new THREE.Vector3(-Infinity,0,-Infinity);
     for(const car of call.vehicles){
@@ -84,7 +87,7 @@ export function createTrafficControl(scene,person,pose,atVehicle){
       point[across]=THREE.MathUtils.lerp(min[across],max[across],side>0?v:1-v);
       point.y=roadY(point.x,point.z)+.04;
     });
-    const position=atVehicle(call.cop);
+    const position=atVehicle(vehicle);
     const post=kit.cones[7].point.clone();post[along]-=sign*1.1;
     const zone={min,max,kit,position,post,phase:'place',index:0,age:0,bend:0,
       facing:along==='x'?-sign*Math.PI/2:sign>0?Math.PI:0,side};
@@ -98,20 +101,26 @@ export function createTrafficControl(scene,person,pose,atVehicle){
     for(const cone of kit.cones)cone.placed=cone.mesh.visible=false;
     zones.delete(zone);pool.push(kit);call.control=null;
   }
-  function update(call,dt,cleared){
+  function update(call,dt,cleared,vehicle=call.cop){
     const z=call.control,{position:p,kit}=z,{officer,cones,baton}=kit;
     z.age+=dt;
+    if(cleared)z.stop=false;
     if(cleared&&(z.phase==='place'||z.phase==='direct')){
       z.phase=z.index?'collect':'return';z.index--;z.bend=0;
     }
     const cone=cones[z.index],working=z.phase==='place'||z.phase==='collect';
-    const target=working?cone.point:z.phase==='return'?atVehicle(call.cop):z.post;
-    const distance=p.distanceTo(target),walking=distance>.45;
+    const target=working?cone.point:z.phase==='return'?atVehicle(vehicle):z.post;
+    const waiting=z.manual&&z.phase==='place'&&!z.authorized;
+    const distance=p.distanceTo(target),walking=!waiting&&distance>.45;
     if(walking)p.lerp(target,Math.min(1,dt*3.9/distance));
     const yaw=walking||working?Math.atan2(target.x-p.x,target.z-p.z):z.facing;
-    pose(officer,p,yaw,z.age,walking?1:0,!walking&&working);
+    pose(officer,p,yaw,z.age,walking?1:0,!waiting&&!walking&&working);
     baton.visible=z.phase==='direct'&&!walking;
-    if(baton.visible){
+    if(baton.visible&&z.stop){
+      officer.arms[0].rotation.x=-1.55;
+      officer.arms[1].rotation.x=-2.95;
+      officer.arms[1].rotation.z=0;
+    }else if(baton.visible){
       officer.arms[0].rotation.x=-1.6;
       officer.arms[1].rotation.x=-1.65+.38*Math.cos(z.age*5);
       officer.arms[1].rotation.z=z.side*(.9+.65*Math.sin(z.age*5));
@@ -120,7 +129,7 @@ export function createTrafficControl(scene,person,pose,atVehicle){
     // back onto the stack while the officer bends down.
     let stack=0;
     for(const item of cones){
-      const handling=item===cone&&working&&!walking;
+      const handling=item===cone&&working&&!walking&&!waiting;
       if(item.placed&&!handling)continue;
       item.mesh.visible=true;
       item.mesh.position.set(p.x-.52*Math.cos(yaw)+.28*Math.sin(yaw),
@@ -131,12 +140,13 @@ export function createTrafficControl(scene,person,pose,atVehicle){
       }
     }
     if(stack)officer.arms[0].rotation.x=-.65;
-    if(walking)return false;
+    if(walking||waiting)return false;
     if(z.phase==='return'){clear(call);return true;}
     if(working){
       z.bend+=dt;
       if(z.bend>=.4){
         z.bend=0;
+        z.authorized=false;
         cone.placed=z.phase==='place';
         if(cone.placed)cone.mesh.position.copy(cone.point);
         z.index+=cone.placed?1:-1;

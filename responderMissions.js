@@ -202,5 +202,5 @@ export function createResponderMissions(world,{actor,walk,flameTemplate,onArrest
     suspect.root.visible=officer.root.visible=flames.visible=spray.visible=false;
     police=fire=null;clock=nextFire=nextPolice=0;
   }
-  return {update,interact,task,reset,get positions(){return [suspect.root,officer.root].filter(r=>r.visible).map(r=>r.position);},get missionFireProgress(){return fire?.incident?.kind==='mission'?Math.min(1,fire.progress/6):0;}};
+  return {update,interact,task,reset,get busy(){return police&&police.phase!=='respond';},get positions(){return [suspect.root,officer.root].filter(r=>r.visible).map(r=>r.position);},get missionFireProgress(){return fire?.incident?.kind==='mission'?Math.min(1,fire.progress/6):0;}};
 }
