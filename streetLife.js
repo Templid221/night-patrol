@@ -1,4 +1,5 @@
-import {fleetViews} from './fleetModels.js?v=41';
+import {fleetViews} from './fleetModels.js?v=79';
+import {trafficPaints,paintForTrafficId} from './trafficPaint.js';
 import {updateBrakeLights,resetVehicleLights} from './vehicleLights.js';
 import {createPedestrianTraffic,createRoadPedestrians} from './pedestrianTraffic.js?v=76';
 import {createTrafficPass} from './trafficPass.js?v=78';
@@ -314,7 +315,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   const carLights = merge([
     ...[0.65, -0.65].map((z) => ({ geo: box, m: at(-2.32, 0.72, z).scale(new THREE.Vector3(0.1, 0.2, 0.4)), c: 0xff2a2a }))
   ]);
-  const PAINTS = [0x15181f, 0x1d2a44, 0x4a1a22, 0x3a3f4a, 0x24352c, 0x6b6f78, 0x15181f, 0xd9a521];   // the last one is a taxi
+  const PAINTS=trafficPaints;
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x0a0d14, roughness: 0.3, metalness: 0.6 });
   const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true });
   // Bridge traffic uses the same cars, lights, and collider dimensions as
@@ -567,7 +568,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     carScale.set(car.halfW/2.4,car.height/1.55,car.halfD/1.05);
     carMatrix.copy(car.mesh.matrix).scale(carScale);
     shell.setMatrixAt(shell.count, carMatrix);
-    shell.setColorAt(shell.count++, _c.set(car.paint));
+    shell.setColorAt(shell.count++, _c.set(car.paint).convertSRGBToLinear());
     if (shell === body) wheels.setMatrixAt(wheels.count++, carMatrix);
     lights.setMatrixAt(slot, carMatrix);
     cars.push(car);
@@ -958,7 +959,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
           car.id=id;
           car.bridgeRoute=route;
           car.speed=probe.speed;
-          car.paint=PAINTS[(i+Math.floor(route.phase*8))%8];
+          car.paint=paintForTrafficId(id);
           car.routeTime=probe.routeTime;
           updateBridgeCar(car,0);
           active.set(id,car);

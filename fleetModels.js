@@ -1,4 +1,5 @@
 import {applyVehicleDamage,restoreVehicleVisual,clearDamage} from './vehicleDamage.js';
+import {prepareTrafficPaint,applyTrafficPaint,disposeTrafficPaint} from './trafficPaint.js';
 // Normalize the different authoring axes once. All driving uses local +X.
 const loader=new THREE.GLTFLoader();
 const load=url=>loader.loadAsync(url).then(g=>g.scene);
@@ -184,7 +185,7 @@ export function fleetViews(scene){
   function discardDamaged(car){
     const entry=damagedViews.get(car);
     if(!entry)return;
-    restoreVehicleVisual(entry.view);scene.remove(entry.view);damagedViews.delete(car);
+    restoreVehicleVisual(entry.view);disposeTrafficPaint(entry.view);scene.remove(entry.view);damagedViews.delete(car);
   }
   function register(model,i){
     const bounds=size(model);
@@ -220,15 +221,16 @@ export function fleetViews(scene){
         let entry=damagedViews.get(car);
         if(entry?.variant!==i){discardDamaged(car);entry=null;}
         if(!entry){
-          entry={variant:i,view:prototype.clone()};
+          entry={variant:i,view:prepareTrafficPaint(prototype.clone())};
           damagedViews.set(car,entry);scene.add(entry.view);
         }
         view=entry.view;usedDamaged.add(car);
       }else{
         const pool=pools[i],slot=used[i]++;
-        if(!pool[slot]){pool[slot]=prototype.clone();scene.add(pool[slot]);}
+        if(!pool[slot]){pool[slot]=prepareTrafficPaint(prototype.clone());scene.add(pool[slot]);}
         view=pool[slot];
       }
+      applyTrafficPaint(view,car.paint);
       view.visible=true;view.position.copy(car.mesh.position);view.rotation.copy(car.mesh.rotation);
       const travel=car.travel??0;
       spin(view,travel,true);
