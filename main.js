@@ -10,12 +10,12 @@ import {equipment} from './equipment.js?v=38';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=38';
-import {createCrimeSystem} from './crimeSystem.js?v=68';
+import {createCrimeSystem} from './crimeSystem.js?v=74';
 import { createDriving } from './driving.js?v=71';
 import { createMinimap } from './minimap.js?v=68';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
-import { buildGothamCity, landmarks } from './city.js?v=73';
+import { buildGothamCity, landmarks } from './city.js?v=74';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=53';
@@ -39,7 +39,7 @@ renderer.shadowMap.autoUpdate = false;
 document.body.appendChild(renderer.domElement);
 
 const {
-  fleet, batmobile, jokermobile, ranRed, responderMayProceed, sabotageSignals, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
+  fleet, batmobile, jokermobile, ranRed, pedestrianSpeedLimit, pedestrianBlocked, responderMayProceed, sabotageSignals, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
   updateTraffic, updatePedestrians, civilians,hitCivilian,resetCivilians,updateHarbor, updateLighting,boatBounds, islandHalf,
   mainlandEdge, mainlandOuter, waterLevel, spawnY
 } = buildGothamCity(scene);
@@ -79,7 +79,7 @@ const crime=createCrimeSystem({scene,camera,nearby,driving,onVehicleRepaired(car
   recoveryToastTime=8;
 },onServiceComplete(message){
   recoveryToast.textContent=message;recoveryToastTime=8;
-},fleet,cars,ranRed,responderMayProceed,sabotageSignals,speedLimit,gear,hit:()=>impactShake=0.45,
+},fleet,cars,ranRed,pedestrianSpeedLimit,pedestrianBlocked,responderMayProceed,sabotageSignals,speedLimit,gear,hit:()=>impactShake=0.45,
   bridgeRoutes,blockSpacing,outerGridRadius,inland,coast,stations:landmarks,civilians,hitCivilian,airPatrol,waterLevel,islandHalf,mainlandEdge,mainlandOuter,preserveCar,
   protectedTraversal:()=>playerHeli.riding || grappleActive || zipline.riding || (!grounded && !driving.car && playerVel.y<-5),
   interacting:()=>keys.has('KeyX'),canInteract:()=>grounded&&!driving.car&&!playerHeli.riding&&!grappleActive&&!zipline.riding,heading:()=>facing,

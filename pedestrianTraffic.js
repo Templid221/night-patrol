@@ -11,7 +11,7 @@ export function createPedestrianTraffic(){
       const horn=car===controlled?car.hornTimer>0:car.hornTick>0&&time-car.hornTick<1.1;
       if(Math.abs(speed)<.5&&!horn)continue;
       const p=car.mesh.position,yaw=car.mesh.rotation.y,sign=speed<0?-1:1;
-      const entry={car,p,speed:Math.abs(speed),horn,fx:Math.cos(yaw)*sign,fz:-Math.sin(yaw)*sign};
+      const entry={car,p,speed:Math.abs(speed),horn,yielding:car!==controlled&&car.yieldingPedestrians,fx:Math.cos(yaw)*sign,fz:-Math.sin(yaw)*sign};
       const key=cell(p.x,p.z);
       if(!cells.has(key))cells.set(key,[]);
       cells.get(key).push(entry);
@@ -27,12 +27,12 @@ export function createPedestrianTraffic(){
       const list=cells.get(key+i*10000+j);
       if(!list)continue;
       for(const entry of list){
-        const {car,p,speed,horn,fx,fz}=entry;
+        const {car,p,speed,horn,yielding,fx,fz}=entry;
         if(Math.abs(p.y-y)>1.6)continue;
         const dx=x-p.x,dz=z-p.z,distance=dx*dx+dz*dz;
         const ahead=dx*fx+dz*fz,side=Math.abs(dx*fz-dz*fx);
         const reach=car.halfW+Math.min(19,Math.max(horn?8:1.5,speed*1.3));
-        const danger=(speed>=.5||horn)&&ahead>=-car.halfW*.4&&ahead<=reach&&side<car.halfD+1.05;
+        const danger=(horn||speed>=.5&&!yielding)&&ahead>=-car.halfW*.4&&ahead<=reach&&side<car.halfD+1.05;
         const alert=horn&&distance<18**2;
         if((danger||!dangerOnly&&alert)&&distance<nearest){
           nearest=distance;best=entry;
@@ -42,4 +42,64 @@ export function createPedestrianTraffic(){
     return best;
   }
   return {refresh,threat};
+}
+
+// The latest pedestrian poses are indexed once per frame for the vehicles.
+// A crossing occupies the whole crosswalk until its walkers reach the curb.
+export function createRoadPedestrians(){
+  const cells=new Map(),size=32;
+  const key=(x,z)=>Math.floor(x/size)*10000+Math.floor(z/size);
+  function clear(){cells.clear();}
+  function add(person){
+    const p=person.position,id=key(p.x,p.z);
+    if(!cells.has(id))cells.set(id,[]);
+    cells.get(id).push(person);
+  }
+  function visit(x,z,callback){
+    const id=key(x,z);
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+      const people=cells.get(id+i*10000+j);
+      if(people)for(const person of people)callback(person);
+    }
+  }
+
+  function clearance(car,yaw=car.mesh.rotation.y){
+    const p=car.mesh.position,fx=Math.cos(yaw),fz=-Math.sin(yaw);
+    let gap=Infinity;
+    visit(p.x,p.z,person=>{
+      const q=person.position;
+      if(Math.abs(q.y-p.y)>1.6)return;
+      const dx=q.x-p.x,dz=q.z-p.z;
+      let forward=dx*fx+dz*fz,lateral=Math.abs(dx*fz-dz*fx);
+      // A pedestrian crossing from the opposite lane still has right of way.
+      const axis=person.crossingAxis;
+      if(axis==='x'&&Math.abs(fz)>.85&&Math.abs(p.x-person.crossingCenter)<8.6){
+        forward=dz*fz;lateral=0;
+      }else if(axis==='z'&&Math.abs(fx)>.85&&Math.abs(p.z-person.crossingCenter)<8.6){
+        forward=dx*fx;lateral=0;
+      }
+      if(forward>=0&&forward<=35&&lateral<car.halfD+.65)
+        gap=Math.min(gap,Math.max(0,forward-car.halfW-1.1));
+    });
+    return gap;
+  }
+  function safeSpeed(gap,dt){
+    // A comfortable braking distance, with a hard stop before the crossing.
+    return Math.min(Math.sqrt(2*5.5*gap),gap/Math.max(dt,.001));
+  }
+  function blocked(car,position=car.mesh.position,yaw=car.mesh.rotation.y,previous=car.mesh.position){
+    const fx=Math.cos(yaw),fz=-Math.sin(yaw);
+    let hit=false;
+    visit(position.x,position.z,person=>{
+      if(hit)return;
+      const p=person.position;
+      if(Math.abs(p.y-position.y)>1.6)return;
+      const dx=p.x-position.x,dz=p.z-position.z;
+      if(Math.abs(dx*fx+dz*fz)>=car.halfW+.4||Math.abs(dx*fz-dz*fx)>=car.halfD+.4)return;
+      // If someone stepped against a stationary vehicle, let it move away.
+      if(Math.hypot(dx,dz)<=Math.hypot(p.x-previous.x,p.z-previous.z)+.001)hit=true;
+    });
+    return hit;
+  }
+  return {clear,add,clearance,safeSpeed,blocked};
 }

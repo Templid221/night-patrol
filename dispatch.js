@@ -347,6 +347,8 @@ export function createDispatch(world) {
   }
   function blockerAt(unit,position,alongX){
     const p=unit.mesh.position;
+    const yaw=Math.atan2(p.z-position.z,position.x-p.x);
+    if(world.pedestrianBlocked?.(unit,position,yaw))return streetBlocked;
     for(const b of nearby(position,4)){
       if(b.bridgeDeck||b.max.y<=position.y+.5||b.min.y>=position.y+unit.height)continue;
       if(position.x>b.min.x-1&&position.x<b.max.x+1&&position.z>b.min.z-1&&position.z<b.max.z+1)return streetBlocked;
@@ -429,6 +431,8 @@ export function createDispatch(world) {
       }
     }
     if(world.responderMayProceed&&!world.responderMayProceed(unit,unit.goal))return;
+    speed=Math.min(speed,world.pedestrianSpeedLimit?.(unit,unit.goal,dt)??Infinity);
+    if(speed<.01)return;
     if(unit.recoveryPass&&passResponder(unit,dt,speed))return;
     const dx=unit.goal.x-p.x,dz=unit.goal.z-p.z;
     const distance=Math.hypot(dx,dz);
