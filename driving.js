@@ -2,7 +2,7 @@ import {recordDamage,clearDamage} from './vehicleDamage.js';
 import {vehicleProfile,drivePerformance} from './vehicleProfiles.js?v=64';
 import {updateBrakeLights,resetVehicleLights} from './vehicleLights.js';
 import {createTowRoad} from './towRoad.js';
-import {spin} from './fleetModels.js?v=80';
+import {spin} from './fleetModels.js?v=81';
 // Cars face local +X, like the existing traffic models. The same road profile
 // used by AI traffic supports the player across the suspension bridge ramps.
 export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, blockSpacing, islandHalf, mainlandEdge, mainlandOuter,civilians=[],onCrash,onSkid }) {
@@ -96,9 +96,10 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
   }
 
   function enter(pos, selected) {
-    role=selected;impact=0;
+    impact=0;
     const source = closest(pos);
-    if (!source || (source.serviceOnly&&!source.playerService) || source.towedBy || (source.emergency && role!=='batman') || (source.owner && source.owner!==role)) return false;
+    if (!source || (source.serviceOnly&&!source.playerService) || source.towedBy || (source.emergency && selected!=='batman') || (source.owner && source.owner!==selected)) return false;
+    role=selected;victims.clear();
     length=source.halfW;
     width=source.halfD;
     current = takeCar(source);
@@ -119,7 +120,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
       Math.abs(dx * s + dz * c) < width + hx * Math.abs(s) + hz * Math.abs(c);
   }
 
-  function canDrive(x, z, yaw, y, boxes, localCars, localPeople) {
+  function canDrive(x, z, yaw, y, boxes, localCars, localPeople,contacts=[]) {
     const c = Math.cos(yaw), s = Math.sin(yaw);
     for (const other of localCars) {
       if (other === current || other===current.towing) continue;
@@ -143,11 +144,13 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
         (box.max.x-box.min.x)/2,(box.max.z-box.min.z)/2)) return false;
     }
     for(const person of localPeople){
+      if(person.visible===false)continue;
       const q=person.position;
       if(Math.abs(q.y-y)>1.5 || Math.abs(q.x-x)>5 || Math.abs(q.z-z)>5)continue;
       if(role==='joker' && Math.abs(speed)>4){
-        if(overlaps(x,z,yaw,q.x,q.z,0.3,0.3) && !victims.has(person.key))
-          victims.set(person.key,{...person,position:q.clone()});
+        if(overlaps(x,z,yaw,q.x,q.z,.3,.3)&&
+          !overlaps(current.mesh.position.x,current.mesh.position.z,current.mesh.rotation.y,q.x,q.z,.3,.3)&&!victims.has(person.key))
+          contacts.push(person);
         continue;
       }
       if(overlaps(x,z,yaw,q.x,q.z,0.3,0.3) &&
@@ -191,7 +194,8 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     const near=p=>Math.abs(p.x-mesh.position.x)<reach && Math.abs(p.z-mesh.position.z)<reach;
     const localCars=cars.filter(car=>car!==current && near(car.mesh.position));
     const localPeople=civilians.filter(person=>near(person.position));
-    for (let i = 0; i < steps; i++) {
+    for (let i = 0; i < steps && Math.abs(speed)>.001; i++) {
+      const contacts=[];
       const angle = mesh.rotation.y + turn * step;
       candidate.copy(mesh.position);
       candidate.x += Math.cos(angle) * speed * step;
@@ -204,13 +208,14 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
         const tx=candidate.x-Math.cos(angle)*back,tz=candidate.z+Math.sin(angle)*back;
         const oldLength=length,oldWidth=width;
         length=trailer.halfW;width=trailer.halfD;
-        trailerClear=surface(tx,tz)!==null&&canDrive(tx,tz,angle,height,obstacles,localCars,localPeople);
+        trailerClear=surface(tx,tz)!==null&&canDrive(tx,tz,angle,height,obstacles,localCars,localPeople,contacts);
         length=oldLength;width=oldWidth;
       }
-      if (height === null || !trailerClear || !canDrive(candidate.x,candidate.z,angle,height,obstacles,localCars,localPeople)) {
+      if (height === null || !trailerClear || !canDrive(candidate.x,candidate.z,angle,height,obstacles,localCars,localPeople,contacts)) {
         crash();
         break;
       }
+      for(const person of contacts)victims.set(person.key,{...person,position:person.position.clone()});
       current.travel=(current.travel||0)+speed*step;
       if(current.owner)spin(mesh,speed*step);
       else if(current.playerService&&current.modelRoot)spin(current.modelRoot,speed*step);
@@ -269,7 +274,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
       if (blocked || cars.some(car => car !== current && car.mesh.position.distanceToSquared(exit) < 3.4**2)) continue;
       pos.copy(exit);
       settle();resetVehicleLights(current);leaveCar();
-      current = null;
+      current = null;victims.clear();
       speed = 0;
       return true;
     }

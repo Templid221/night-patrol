@@ -227,9 +227,9 @@ export function trafficGrid(){
     const list=buckets.get(car.cell);
     if(list){const index=list.indexOf(car);if(index>=0)list.splice(index,1);}
   }
-  function some(x,z,predicate){
+  function some(x,z,predicate,range=2){
     const center=key(x,z);
-    for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++){
+    for(let i=-range;i<=range;i++)for(let j=-range;j<=range;j++){
       const list=buckets.get(center+i*10000+j);
       if(list?.some(predicate))return true;
     }
@@ -281,6 +281,15 @@ export function trafficGrid(){
     return !separated(a,car.halfW+other.halfW*c+other.halfD*s+margin,car.halfD+other.halfW*s+other.halfD*c+margin) &&
       !separated(b,other.halfW+car.halfW*c+car.halfD*s+margin,other.halfD+car.halfW*s+car.halfD*c+margin);
   }
+  function containsPedestrian(x,y,z){
+    return some(x,z,car=>{
+      if(car.aircraftProxy||car.isAircraftWreck)return false;
+      const p=car.mesh.position,dx=x-p.x,dz=z-p.z;
+      if(y>=p.y+car.height||y+1.55<=p.y)return false;
+      const yaw=car.mesh.rotation.y,fx=Math.cos(yaw),fz=-Math.sin(yaw);
+      return Math.abs(dx*fx+dz*fz)<car.halfW-.10&&Math.abs(dx*fz-dz*fx)<car.halfD-.10;
+    },1);
+  }
   function blocked(car){return blockedAt(car,car.mesh.position,car.mesh.rotation.y);}
   function blockedAt(car,p,a,margin=.35,ignore=null){
     return some(p.x,p.z,other=>other!==car&&other!==ignore&&overlapsAt(car,p,a,other,other.mesh.position,other.mesh.rotation.y,margin));
@@ -296,5 +305,5 @@ export function trafficGrid(){
         (q[axis]-p[axis])*direction>-6 && Math.abs(q[axis]-p[axis])<25;
     });
   }
-  return {reserve,remove,blocked,blockedAt,overlapsAt,occupied,laneBlocked,leadingVehicle,accidentAhead,clear:()=>buckets.clear()};
+  return {reserve,remove,blocked,blockedAt,overlapsAt,occupied,laneBlocked,leadingVehicle,containsPedestrian,accidentAhead,clear:()=>buckets.clear()};
 }

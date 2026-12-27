@@ -191,7 +191,7 @@ export function fleetViews(scene){
   function register(model,i){
     const bounds=size(model);
     dimensions[i]=[bounds.x,bounds.z,bounds.y];
-    if(i<4)installParkingDoor(model,bounds.x/2,bounds.z/2,bounds.y,['Cubara','Liga','Lexus_Is250_2_tga_baseColor','Terra'][i]);
+    if(i<4||i===6)installParkingDoor(model,bounds.x/2,bounds.z/2,bounds.y,i===6?'citybus_baked':['Cubara','Liga','Lexus_Is250_2_tga_baseColor','Terra'][i],i===6);
     templates[i]=model;
   }
   sharedTrafficPack().then(models=>models.slice(0,bodies.length).forEach(register)).catch(console.error);
@@ -204,7 +204,7 @@ export function fleetViews(scene){
     },
     replace(car){
       this.setVariant(car,(car.variant+1)%names.length);
-      clearDamage(car);car.travel=0;
+      clearDamage(car);car.travel=0;car.taxi=false;car.taxiPassenger=false;
     },
     assign(car,parkedOnly=false){
       let index=serial++%names.length;

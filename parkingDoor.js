@@ -1,17 +1,17 @@
 // Split the curb-side front door out of the existing textured low-poly body.
 // Both halves share the source paint atlas, so an open door matches the car.
-export function installParkingDoor(root,halfW,halfD,height,materialName){
+export function installParkingDoor(root,halfW,halfD,height,materialName,bus=false){
   const body=[];
   root.updateMatrixWorld(true);
   root.traverse(mesh=>{if(mesh.isMesh&&!Array.isArray(mesh.material)&&mesh.material.name===materialName){
     for(let p=mesh;p&&p!==root;p=p.parent)if(p.name==='rolling')return;
     body.push(mesh);
   }});
-  const hinge=new THREE.Group(),front=halfW*.44,back=-halfW*.27;
+  const hinge=new THREE.Group(),front=halfW*(bus?.93:.44),back=halfW*(bus?.66:-.27);
   hinge.name='parkingDoor';hinge.position.set(front,0,halfD*.9);
   const inverse=root.matrixWorld.clone().invert();
   // Planes describe the actual passenger-door patch from sill to window.
-  const planes=[[0,front,1],[0,back,-1],[1,height*.91,1],[1,height*.21,-1],[2,halfD*.54,-1]];
+  const planes=[[0,front,1],[0,back,-1],[1,height*(bus?.94:.91),1],[1,height*(bus?.12:.21),-1],[2,halfD*(bus?.72:.54),-1]];
   for(const mesh of body){
     const source=mesh.geometry.clone().applyMatrix4(inverse.clone().multiply(mesh.matrixWorld));
     const attributes=Object.entries(source.attributes).filter(([name])=>['position','normal','uv','uv2','color'].includes(name));

@@ -1,12 +1,13 @@
-import {fleetViews} from './fleetModels.js?v=80';
+import {fleetViews} from './fleetModels.js?v=81';
 import {createCurbParking} from './curbParking.js';
+import {createTransitStops} from './transitStops.js';
 import {createParkingPeople} from './parkingPeople.js';
 import {trafficPaints,paintForTrafficId} from './trafficPaint.js';
 import {updateBrakeLights,resetVehicleLights} from './vehicleLights.js';
 import {createPedestrianTraffic,createRoadPedestrians} from './pedestrianTraffic.js?v=76';
 import {createTrafficPass} from './trafficPass.js?v=78';
 import {createTrafficTurns} from './trafficTurns.js';
-import { junctions, trafficGrid } from './junctions.js?v=78';
+import { junctions, trafficGrid } from './junctions.js?v=81';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
 // Almost everything is drawn as instanced batches (one draw call per kind of object).
@@ -375,6 +376,23 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     car.mesh.rotation.set(0, Math.atan2(-dz, dx), Math.atan(slope), 'YXZ');
   }
 
+  const isParkingLand=(x,z)=>{
+    const bx=Math.round(x/blockSpacing),bz=Math.round(z/blockSpacing),r=Math.max(Math.abs(bx),Math.abs(bz));
+    return (r<=outerGridRadius||r>=inland&&r<=coast)&&!inPark(bx,bz);
+  };
+  const busStops=createTransitStops(routes,blockSpacing,isParkingLand);
+  const stopPosts=new Batch(box,std(0x303743,.52,.6));
+  const stopSigns=new Batch(plane,new THREE.MeshBasicMaterial({map:signTexture('BUS STOP','#7fdcff'),side:THREE.DoubleSide}));
+  const stopBays=new Batch(box,new THREE.MeshStandardMaterial({color:0xc7a047,roughness:.8,polygonOffset:true,polygonOffsetFactor:-2}));
+  for(const stop of busStops.stops.values()){
+    stopPosts.add(stop.x,1.70,stop.z,.085,2.55,.085);
+    stopSigns.add(stop.x,2.88,stop.z,1.42,.5,1,stop.heading);
+    const along=stop.block,across=stop.route.offset+stop.side*7.65;
+    stopBays.add(stop.axis==='x'?along:across,.026,stop.axis==='z'?along:across,
+      stop.axis==='x'?15:.14,.024,stop.axis==='z'?15:.14);
+  }
+  [stopPosts,stopSigns,stopBays].forEach(batch=>batch.build(scene,districts));
+
   // parked cars along the kerbs (solid, but the grapple ignores them)
   const parked = [];
   const claimed = new Set();
@@ -399,7 +417,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
         car.mesh.position.set(x, 0, z);
         car.mesh.rotation.y = rot;
         car.paint = pick(PAINTS);
-        parked.push(car);
+        if(!busStops.reserved(x,z,rot))parked.push(car);
 
       }
     }
@@ -415,7 +433,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     parkingRandom();
     car.mesh.rotation.y = Math.PI;
     car.paint = PAINTS[Math.floor(parkingRandom() * PAINTS.length)];
-    parked.push(car);
+    if(!busStops.reserved(car.mesh.position.x,car.mesh.position.z,car.mesh.rotation.y))parked.push(car);
   }
 
   [recess, glass, door, awning, blade, ...fascia, metal, backing, pole, lampArm, lampHead, lampLens, hydrant, bin].forEach((b) => b.build(scene,districts));
@@ -432,11 +450,17 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   const indicators=pool(new THREE.BoxGeometry(.15,.12,.24),new THREE.MeshBasicMaterial({color:0xffa01e}),2048);
   const headlamps=pool(new THREE.BoxGeometry(.13,.16,.38),new THREE.MeshBasicMaterial({color:0xffffff}),4096,true);
   const rearLamps=pool(new THREE.BoxGeometry(.13,.15,.38),new THREE.MeshBasicMaterial({color:0xffffff}),4096,true);
+  const taxiCanvas=document.createElement('canvas');taxiCanvas.width=128;taxiCanvas.height=48;
+  const taxiCtx=taxiCanvas.getContext('2d');taxiCtx.fillStyle='#ffd65a';taxiCtx.fillRect(0,0,128,48);
+  taxiCtx.fillStyle='#281b12';taxiCtx.font='bold 32px Arial';taxiCtx.textAlign='center';taxiCtx.textBaseline='middle';taxiCtx.fillText('TAXI',64,25);
+  const taxiTexture=new THREE.CanvasTexture(taxiCanvas);taxiTexture.encoding=THREE.sRGBEncoding;
+  const taxiSigns=pool(new THREE.BoxGeometry(.34,.19,.60),new THREE.MeshStandardMaterial({map:taxiTexture,emissive:0xffbb39,emissiveIntensity:.35}),1024);
   const reverseLamps=pool(new THREE.BoxGeometry(.13,.11,.20),new THREE.MeshBasicMaterial({color:0xe9f5ff}),4096);
   const cars = [], nearbyBlocks = [];
   let time = 0, lastX, lastZ;
   const unit = new THREE.Object3D();
   function stamp(mesh, x, y, z, yaw, color, tilt = 0, heightScale = 1) {
+    if(mesh.count>=mesh.instanceMatrix.count)return;
     unit.position.set(x,y,z);
     unit.rotation.set(tilt, yaw, 0, 'YXZ');
     unit.scale.y=heightScale;
@@ -483,12 +507,9 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   });
   const turns=createTrafficTurns(routes,blockSpacing,signals,laneRadius);
   const trafficPass=createTrafficPass({traffic,roadPedestrians,signals,spacing:blockSpacing,laneRadius});
-  const curbParking=createCurbParking({traffic,roadPedestrians,spacing:blockSpacing,laneRadius,land:(x,z)=>{
-    const bx=Math.round(x/blockSpacing),bz=Math.round(z/blockSpacing),r=Math.max(Math.abs(bx),Math.abs(bz));
-    return (r<=outerGridRadius||r>=inland&&r<=coast)&&!inPark(bx,bz);
-  }});
+  const curbParking=createCurbParking({traffic,roadPedestrians,spacing:blockSpacing,laneRadius,land:isParkingLand,busStops});
   const parkingPeople=createParkingPeople(scene);
-  let nextParkingAttempt=0;
+  let nextParkingAttempt=0,nextTransitAttempt=0;
   function takeCar(source) {
     if(source.parking)curbParking.release(source);
     if (source.emergency) { controlled=source; source.claimed=true; source.siren=false;source.parkedForResponse=false;source.recoveryPass=null; return source; }
@@ -500,7 +521,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     const car = vehicle();
     car.mesh.position.copy(source.mesh.position);
     car.mesh.rotation.copy(source.mesh.rotation);
-    car.paint = source.paint;
+    car.paint = source.paint;car.taxi=source.taxi;car.taxiPassenger=false;
     car.replace=()=>views.replace(car);
     views.setVariant(car,source.variant);car.travel=source.travel;
     car.damage=source.damage||0;car.damageZones=source.damageZones?{...source.damageZones}:null;
@@ -539,6 +560,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   }
   function drawVehicleLights(car){
     if(car.aircraftProxy||car.isAircraftWreck)return;
+    if(car.taxi)lamp(taxiSigns,car,-.20,car.height+.095,0);
     const rear=-car.halfW-.035,height=car.height*.42;
     for(const side of [-1,1]){
       lamp(headlamps,car,car.halfW+.035,height,side*car.halfD*.68,car.headlights===false?headOff:headOn);
@@ -747,7 +769,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     collectPriorityLanes(observer,drivenSpeed);
     refreshBlocks(Math.round(observer.x/blockSpacing), Math.round(observer.z/blockSpacing));
     views.begin();
-    headlamps.count=rearLamps.count=reverseLamps.count=indicators.count=lights.count=cars.length=body.count=wheels.count=distantCars.count=0;
+    taxiSigns.count=headlamps.count=rearLamps.count=reverseLamps.count=indicators.count=lights.count=cars.length=body.count=wheels.count=distantCars.count=0;
     signals.refresh(observer,time);
     traffic.clear();
     for (const list of [parked,freeCars]) for (const car of list) {
@@ -789,11 +811,11 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       const approach=signals.approach(car);
       const playerGap=roadPedestrians.playerClearance(car);
       const leader=!turning&&!car.trafficPass&&!car.parking?traffic.leadingVehicle(car):null;
-      if(!car.parking&&!turning&&!yielding&&!fleeing&&!car.accidentHold&&previousSpeed>2&&
-        time>=nextParkingAttempt&&time>=(car.nextParking||0)&&time>=(car.nextParkingCheck||0)&&
-        (!leader||leader.gap>6)&&car.mesh.position.distanceToSquared(observer)<115**2){
-        car.nextParkingCheck=time+2+(Math.abs(car.id)%4)*.2;
-        if(curbParking.plan(car,observer)){nextParkingAttempt=time+3;turns.clear(car,true);}
+      if(!car.parking&&!turning&&!yielding&&!fleeing&&!car.accidentHold&&previousSpeed>((car.variant===6||car.taxi)? .7:2)&&
+        time>=(car.variant===6||car.taxi?nextTransitAttempt:nextParkingAttempt)&&time>=(car.nextParking||0)&&time>=(car.nextParkingCheck||0)&&
+        (!leader||leader.gap>6)&&car.mesh.position.distanceToSquared(observer)<((car.variant===6||car.taxi)?235:115)**2){
+        car.nextParkingCheck=time+(car.variant===6?.16:car.taxi?.4:2+(Math.abs(car.id)%4)*.2);
+        if(curbParking.plan(car,observer)){if(car.variant===6||car.taxi)nextTransitAttempt=time+1.2;else nextParkingAttempt=time+3;turns.clear(car,true);}
       }
       const obstruction=stationaryObstruction(car,approach,leader);
       const leadingSpeed=movingLeaderSpeed(car,leader);
@@ -935,7 +957,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       const waitingForSignal=Boolean(approach&&approach.distance>=12&&approach.distance<27&&!signals.greenFor(approach,time)&&!ignoreRed);
       updateBrakeLights(car,dt,car.actualSpeed,previousSpeed,travelSpeed<previousSpeed,!car.moving||car.pulledOver);
       const playerBlocking=roadPedestrians.playerClearance(car,oldYaw)<=Math.min(9,crossingGap+1);
-      if(car.parking&&!car.moving&&!["arrive","depart","mergeWait"].includes(car.parking.phase))car.brakeLights=false;
+      if(car.parking?.kind==='private'&&!car.moving&&!["arrive","depart","mergeWait"].includes(car.parking.phase))car.brakeLights=false;
       if(!car.parking&&!car.trafficPass&&!updatePedestrianHorn(car,dt,crossingGap,car.actualSpeed,waitingForSignal,playerBlocking))updateJamHorn(car,dt,approach,obstruction);
       if(!car.citationCooldown&&car.actualSpeed*3.6>limit+1)car.speedViolation=9;
       if(!car.citationCooldown&&car.moving&&signals.crossedRed(oldTrafficPosition,car.mesh.position,time))car.redViolation=18;
@@ -984,7 +1006,8 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
           car.id=id;
           car.bridgeRoute=route;
           car.speed=probe.speed;
-          car.paint=paintForTrafficId(id);
+          car.taxi=variant<=3&&((Math.imul(id,31)>>>0)%5===0);
+          car.paint=car.taxi?0xf4bd27:paintForTrafficId(id);
           car.routeTime=probe.routeTime;
           updateBridgeCar(car,0);
           active.set(id,car);
@@ -1001,7 +1024,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       if(!car.mesh.visible||car.aircraftProxy||car.isAircraftWreck||car.mesh.position.distanceToSquared(observer)>390**2)continue;
       sampleFleetLights(car,dt);drawVehicleLights(car);
     }
-    for (const batch of [body,wheels,lights,distantCars,indicators,headlamps,rearLamps,reverseLamps]) upload(batch);
+    for (const batch of [body,wheels,lights,distantCars,indicators,headlamps,rearLamps,reverseLamps,taxiSigns]) upload(batch);
   }
 
   // Dedicated sidewalk circuits keep people clear of moving vehicles.
@@ -1029,7 +1052,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   function recordCivilian(key,x,y,z,yaw,id,crossingAxis,crossingCenter){
     let sample=samplePool[civilians.length];
     if(!sample){sample={key,position:new THREE.Vector3(),yaw,id};samplePool.push(sample);}
-    sample.key=key;sample.position.set(x,y,z);sample.yaw=yaw;sample.id=id;
+    sample.key=key;sample.position.set(x,y,z);sample.yaw=yaw;sample.id=id;sample.visible=true;
     sample.crossingAxis=crossingAxis;sample.crossingCenter=crossingCenter;
     civilians.push(sample);roadPedestrians.add(sample);
   }
@@ -1044,6 +1067,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     }
   }
   function hitCivilian(sample){
+    if(!sample?.key||sample.visible===false||(civilianState.get(sample.key)?.health??2)<=0)return 'ignored';
     const health=(civilianState.get(sample.key)?.health??2)-1;
     civilianState.set(sample.key,{health,until:time+25});
     if(health<=0){
@@ -1086,6 +1110,9 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     if(state && state.health<=0)return;
     const reaction=key.startsWith('cross:')?null:reactOnSidewalk(x,y,z,yaw,phase,key,seated);
     if(reaction)({x,z,yaw,phase}=reaction);
+    if(traffic.containsPedestrian(x,y,z)||torsos.count>=torsos.instanceMatrix.count||
+      heads.count>=heads.instanceMatrix.count||limbs.count+6>limbs.instanceMatrix.count||
+      shoulders.count>=shoulders.instanceMatrix.count||shoes.count+2>shoes.instanceMatrix.count)return;
     recordCivilian(key,x,y,z,yaw,id,crossingAxis,crossingCenter);
     if(state)phase*=0.55;
     const c=Math.cos(yaw),s=Math.sin(yaw),coat=coats[id%coats.length];
@@ -1313,14 +1340,33 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     riverPedestrians(observer);
     bridgePedestrians(observer);
     parkingPeople.begin();
+    const serving=new Set();
     for(const car of curbParking.trips){
-      const pose=car.parking?.pose,key='parking:'+car.id;
-      if(!pose)continue;
-      if(civilianState.get(key)?.health<=0){curbParking.passengerLost(car);continue;}
-      if(Math.hypot(pose.x-observer.x,pose.z-observer.z)>150)continue;
-      parkingPeople.draw(pose,time);
-      // Inside the passenger seat is not an exposed pedestrian collision.
-      if(pose.seat<.70)recordCivilian(key,pose.x,pose.y,pose.z,pose.yaw,pose.id,null,0);
+      const trip=car.parking;
+      if(!trip)continue;
+      if(trip.kind==='bus'&&trip.phase==='busStop')serving.add(trip.stop.id);
+      const poses=trip.poses||(trip.pose?[trip.pose]:[]);
+      for(const pose of poses){
+        const key='parking:'+car.id+':'+trip.stopKey+':'+(pose.key||'passenger');
+        if(civilianState.get(key)?.health<=0){
+          if(trip.kind!=='bus')curbParking.passengerLost(car);
+          continue;
+        }
+        if(Math.hypot(pose.x-observer.x,pose.z-observer.z)>150)continue;
+        parkingPeople.draw(pose,time);
+        // Occupants and people occluded by a vehicle never become invisible targets.
+        if(pose.seat<.65&&!traffic.containsPedestrian(pose.x,pose.y,pose.z))
+          recordCivilian(key,pose.x,pose.y,pose.z,pose.yaw,pose.id,null,0);
+      }
+    }
+    for(const stop of busStops.nearby(observer.x,observer.z)){
+      if(serving.has(stop.id))continue;
+      for(let i=0;i<2;i++){
+        const along=stop.block+stop.sign*(-.8-i*1.35),across=stop.route.offset+stop.side*9.15;
+        walk(stop.axis==='x'?along:across,.42,stop.axis==='z'?along:across,
+          stop.axis==='x'?(stop.side>0?Math.PI:0):(stop.side>0?-Math.PI/2:Math.PI/2),0,
+          Math.abs(Math.round(stop.block+i*7))%60,'bus-wait:'+stop.id+':'+i);
+      }
     }
     parkingPeople.end();
     for (const mesh of [torsos,heads,limbs,hair,hands,shoes,shoulders,collars,cones,scoops,cups,straws,bottles,bottleNecks]) upload(mesh);

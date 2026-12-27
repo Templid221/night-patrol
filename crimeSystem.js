@@ -3,11 +3,11 @@ import {createHackTerminal} from './hackTerminal.js?v=47';
 import {batTypes,jokerTypes,createMissionPlan,currentTask,taskProgress,nextTask,inTimingWindow} from './missionObjectives.js?v=46';
 import {playCrimeSound,playFlightSound} from './gameAudio.js';
 import {recordDamage} from './vehicleDamage.js';
-import {interceptors} from './interceptors.js?v=80';
+import {interceptors} from './interceptors.js?v=81';
 import {createRecovery} from './recovery.js';
 import {createTrafficEnforcement} from './trafficEnforcement.js';
 import {createResponderMissions} from './responderMissions.js';
-import {createDispatch} from './dispatch.js?v=80';
+import {createDispatch} from './dispatch.js?v=81';
 
 export function createCrimeSystem(world) {
   const {scene,nearby,camera,driving,ranRed,stations,blockSpacing:step,civilians,hitCivilian,airPatrol}=world;
@@ -644,8 +644,9 @@ export function createCrimeSystem(world) {
 
   }
   function hurtCivilian(person,lethal=false){
-    if(freeRoam)return false;
+    if(!joker||freeRoam||person?.visible===false)return false;
     let result=hitCivilian(person);
+    if(result==='ignored')return false;
     if(lethal && result!=='fatal')result=hitCivilian(person);
     burst.position.copy(person.position);burst.position.y+=0.8;flash=0.33;
     violentHeat=25;
@@ -1052,7 +1053,7 @@ export function createCrimeSystem(world) {
       stolen.add(car);pending++;arrestGrace=8;playCrimeSound('switch',.6);
       raise('Grand theft auto · evade police',2);
     }
-    if(joker)for(const person of driving.victims.values()){
+    if(joker&&car&&car.owner!=='batman')for(const person of driving.victims.values()){
       hurtCivilian(person,true);
     }
     driving.victims.clear();
