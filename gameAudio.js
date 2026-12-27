@@ -488,18 +488,21 @@ export function createHornAudio(){
       lastPlayer=now;honk(car,.14);
     },
     update(cars,player,controlled,camera,enabled){
-      let nearest=null,distance=75;
+      let nearest=null,distance=75,targeted=false;
       for(const car of cars){
         if(!car.hornTick||heard.get(car)===car.hornTick)continue;
         heard.set(car,car.hornTick);
         if(!enabled||car===controlled)continue;
         const d=car.mesh.position.distanceTo(player);
-        if(d<distance){nearest=car;distance=d;}
+        const targeting=controlled&&car.hornTarget===controlled;
+        if(d<75&&(!nearest||targeting&&!targeted||Boolean(targeting)===targeted&&d<distance)){
+          nearest=car;distance=d;targeted=Boolean(targeting);
+        }
       }
       if(!nearest||!context||context.currentTime-lastTraffic<.65)return;
       const p=nearest.mesh.position,right=camera.matrixWorld.elements;
       const pan=Math.max(-1,Math.min(1,((p.x-player.x)*right[0]+(p.z-player.z)*right[2])/Math.max(distance,1)));
-      if(honk(nearest,.095*(1-distance/75)**2,pan,true))lastTraffic=context.currentTime;
+      if(honk(nearest,(targeted?.17:.095)*(1-distance/75)**2,pan,true))lastTraffic=context.currentTime;
     }
   };
 }

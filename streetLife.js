@@ -1,5 +1,6 @@
 import {fleetViews} from './fleetModels.js?v=41';
 import {updateBrakeLights,resetVehicleLights} from './vehicleLights.js';
+import {createPedestrianTraffic} from './pedestrianTraffic.js';
 import {createTrafficTurns} from './trafficTurns.js';
 import { junctions, trafficGrid } from './junctions.js?v=69';
 // streetLife.js
@@ -467,6 +468,8 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   const routePopulation=new Map();
   const lastTrafficObserver=new THREE.Vector3(Infinity,0,Infinity);
   const traffic = trafficGrid();
+  const pedestrianTraffic=createPedestrianTraffic();
+  let playerRoadSpeed=0;
   const signals = junctions(scene,blockSpacing,(x,z)=>{
     const r=Math.max(Math.abs(x),Math.abs(z))/blockSpacing;
     if (r>coast+0.5 || (r>outerGridRadius+0.5 && r<inland-0.5)) return false;
@@ -494,7 +497,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   function preserveCar(car){
     if(car.owner || car.emergency || parked.includes(car) || freeCars.includes(car))return;
     if(car.id!==undefined){claimed.add(car.id);active.delete(car.id);turns.clear(car);}
-    car.bridgeRoute=null;car.moving=false;car.actualSpeed=0;resetVehicleLights(car);
+    car.bridgeRoute=null;car.moving=false;car.actualSpeed=car.pedestrianSpeed=0;resetVehicleLights(car);
     car.replace=()=>views.replace(car);freeCars.push(car);
   }
   function leaveCar() {
@@ -503,6 +506,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       if(controlled.playerService){controlled.claimed=false;controlled.goal=null;controlled.curb=null;controlled.serviceBusy=false;}
     }
     if(controlled)controlled.hornTimer=0;
+    if(controlled)controlled.pedestrianSpeed=0;
     controlled=null;
   }
 
@@ -547,6 +551,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     if(car.towedBy||car.recoveryPending)resetVehicleLights(car);
     else updateBrakeLights(car,dt,speed,distance>12?0:sample.speed,false,holding);
     sample.x=p.x;sample.z=p.z;sample.speed=speed;
+    car.pedestrianSpeed=speed;
   }
   function drawCar(car, observer) {
     views.updateBounds(car);
@@ -621,9 +626,30 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       Math.cos(car.mesh.rotation.y-yaw)<.92)return null;
     return 'pullAside';
   }
+  function playerBlocks(car,approach){
+    if(!controlled||Math.abs(playerRoadSpeed)>2.5)return false;
+    const p=car.mesh.position,q=controlled.mesh.position,yaw=car.mesh.rotation.y;
+    if(Math.abs(q.y-p.y)>1.7)return false;
+    const dx=q.x-p.x,dz=q.z-p.z,heading=controlled.mesh.rotation.y-yaw;
+    const ahead=dx*Math.cos(yaw)-dz*Math.sin(yaw);
+    const side=Math.abs(dx*Math.sin(yaw)+dz*Math.cos(yaw));
+    const width=controlled.halfD*Math.abs(Math.cos(heading))+controlled.halfW*Math.abs(Math.sin(heading));
+    const length=controlled.halfW*Math.abs(Math.cos(heading))+controlled.halfD*Math.abs(Math.sin(heading));
+    if(ahead<=0||ahead>car.halfW+length+5||side>car.halfD+width+.4)return false;
+    // Respect a driver legitimately waiting behind a red stop line.
+    if(approach&&approach.distance-ahead>=12&&approach.distance-ahead<19&&!signals.greenFor(approach,time))return false;
+    return true;
+  }
   function updateJamHorn(car,dt,approach){
     if(car.actualSpeed>1.2||car.pulledOver||car.accidentHold>0||car.playerStop||car.towedBy){
-      car.jamWait=0;
+      car.jamWait=car.playerJamWait=0;
+      return;
+    }
+    const blockedByPlayer=playerBlocks(car,approach);
+    car.playerJamWait=blockedByPlayer?(car.playerJamWait||0)+dt:0;
+    if(car.playerJamWait>1.4+(car.id%3)*.2&&time>=(car.nextPlayerHorn||0)){
+      car.hornTick=time;car.hornTarget=controlled;
+      car.nextPlayerHorn=time+4+(car.id%4)*.6;car.nextHorn=time+8;
       return;
     }
     car.jamWait=(car.jamWait||0)+dt;
@@ -635,13 +661,14 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     const heading=axis==='x'?Math.cos(car.mesh.rotation.y):-Math.sin(car.mesh.rotation.y);
     if(Math.abs(heading)<.9)return;
     if(!traffic.laneBlocked(axis,p[axis]+Math.sign(heading)*(car.halfW+4),p[cross],car))return;
-    car.hornTick=time;
+    car.hornTick=time;car.hornTarget=null;
     car.nextHorn=time+9+(car.id%7)*1.2;
   }
   const oldTrafficPosition=new THREE.Vector3();
   let spawnClock=0;
   function updateTraffic(dt, observer,freeRoam=false,drivenSpeed=0) {
     time+=dt;
+    playerRoadSpeed=drivenSpeed;
     if(controlled?.hornTimer)controlled.hornTimer=Math.max(0,controlled.hornTimer-dt);
     collectPriorityLanes(observer,drivenSpeed);
     refreshBlocks(Math.round(observer.x/blockSpacing), Math.round(observer.z/blockSpacing));
@@ -771,7 +798,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       car.moving=travelled>.001;
       if(!car.moving)car.motionFactor=THREE.MathUtils.damp(car.motionFactor,0,8,dt);
       car.travel+=travelled;
-      car.actualSpeed=travelled/Math.max(dt,.001);
+      car.actualSpeed=car.pedestrianSpeed=travelled/Math.max(dt,.001);
       updateBrakeLights(car,dt,car.actualSpeed,previousSpeed,false,!car.moving||car.pulledOver);
       updateJamHorn(car,dt,approach);
       const radius=Math.max(Math.abs(car.mesh.position.x),Math.abs(car.mesh.position.z));
@@ -890,10 +917,39 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     }
     return 'injured';
   }
-  function resetCivilians(){civilianState.clear();fallen.clear();}
+  const pedestrianReactions=new Map();
+  let pedestrianDt=0;
+  function resetCivilians(){civilianState.clear();fallen.clear();pedestrianReactions.clear();}
+  function reactOnSidewalk(x,y,z,yaw,phase,key,seated){
+    const threat=pedestrianTraffic.threat(x,y,z);
+    let reaction=pedestrianReactions.get(key);
+    if(threat&&!reaction){reaction={offset:0,until:time+1.6};pedestrianReactions.set(key,reaction);}
+    if(!reaction)return null;
+    if(threat)reaction.until=time+1.6;
+    const reacting=time<reaction.until;
+    // Block sidewalks have an extra two metres between the walking loop
+    // and the curb. Step toward the block on hearing a close horn.
+    const block=key.startsWith('block:');
+    if(block){
+      const cx=Math.round(x/blockSpacing)*blockSpacing,cz=Math.round(z/blockSpacing)*blockSpacing;
+      const dx=x-cx,dz=z-cz;
+      reaction.offset=THREE.MathUtils.damp(reaction.offset,reacting?.65:0,reacting?9:4,pedestrianDt);
+      if(Math.abs(dx)>Math.abs(dz))x-=Math.sign(dx)*reaction.offset;
+      else z-=Math.sign(dz)*reaction.offset;
+    }
+    if(threat&&reacting){
+      const p=threat.p;
+      if(!seated)yaw=Math.atan2(p.x-x,p.z-z);
+      if(block&&!seated)phase=time*9;
+    }
+    if(!reacting&&reaction.offset<.015)pedestrianReactions.delete(key);
+    return {x,z,yaw,phase,reacting};
+  }
   function walk(x,y,z,yaw,phase,id,key,seated=false,refreshment=0) {
     const state=civilianState.get(key);
     if(state && state.health<=0)return;
+    const reaction=key.startsWith('cross:')?null:reactOnSidewalk(x,y,z,yaw,phase,key,seated);
+    if(reaction)({x,z,yaw,phase}=reaction);
     recordCivilian(key,x,y,z,yaw,id);
     if(state)phase*=0.55;
     const c=Math.cos(yaw),s=Math.sin(yaw),coat=coats[id%coats.length];
@@ -903,7 +959,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     stamp(hair,x-s*0.023,y+hy+0.043,z-c*0.023,yaw,[0x211821,0x694032,0xc29565,0x37353c][id%4]);
     if(seated){
       stamp(torsos,x,y+0.38,z,yaw,coat);
-      stamp(heads,x,y+0.86,z,yaw,skin);
+      stamp(heads,x,y+0.86,z,yaw+(reaction?.reacting?.35:0),skin);
       for(const side of [-1,1]){
         stamp(limbs,x+c*side*0.13+s*0.26,y+0.03,z-s*side*0.13+c*0.26,yaw,0x222633,Math.PI/2);
         stamp(limbs,x+c*side*0.13+s*0.5,y-0.23,z-s*side*0.13+c*0.5,yaw,0x222633,0);
@@ -1018,6 +1074,11 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   }
   const crossingStates=new Map();
   function updatePedestrians(dt, observer) {
+    pedestrianDt=dt;
+    pedestrianTraffic.refresh(cars,controlled,playerRoadSpeed,time);
+    if(pedestrianReactions.size>500)for(const [key,reaction] of pedestrianReactions){
+      if(time>reaction.until+3)pedestrianReactions.delete(key);
+    }
     shoulders.count=collars.count=hair.count=hands.count=shoes.count=torsos.count=heads.count=limbs.count=cones.count=scoops.count=cups.count=straws.count=bottles.count=bottleNecks.count=0;
     civilians.length=0;
     for(const [key,state] of civilianState)if(state.until<=time)civilianState.delete(key);
@@ -1049,7 +1110,10 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       const key=i+':'+j;
       let state=crossingStates.get(key);
       if(!state || state.cycle!==cycle){
-        state={cycle,allowed:null,direction:state?.allowed?-state.direction:(state?.direction ?? (cycle%2===0?1:-1))};
+        const directions=state?state.directions.map((direction,k)=>
+          state.escape[k]?Math.sign(state.escape[k].target):state.allowed?-direction:direction):
+          [cycle%2===0?1:-1,cycle%2===0?1:-1];
+        state={cycle,allowed:null,directions,escape:[null,null]};
         crossingStates.set(key,state);
       }
       if(progress>=0 && state.allowed===null){
@@ -1062,12 +1126,32 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       for(let k=0;k<2;k++){
         const passed=cycleTime>=signals.walkEnd;
         const u=state.allowed?(passed?1:Math.max(0,Math.min(1,(progress-0.12*k)/0.82))):0;
-        const direction=state.direction;
-        const along=direction*(10.1-20.2*u);
-        const px=x+(axis==='x'?along:across-k*0.8);
-        const pz=z+(axis==='z'?along:across-k*0.8);
-        walk(px,Math.abs(along)>8?0.42:0,pz,axis==='z'?(direction>0?Math.PI:0):(direction>0?-Math.PI/2:Math.PI/2),
-          u>0&&u<1?time*9:0,k+Math.abs(i+j),'cross:'+i+':'+j+':'+k);
+        const direction=state.directions[k];
+        let along=direction*(10.1-20.2*u);
+        let escape=state.escape[k];
+        const lateral=across-k*.8;
+        const px=x+(axis==='x'?along:lateral),pz=z+(axis==='z'?along:lateral);
+        if(!escape&&u>0&&u<1){
+          const danger=pedestrianTraffic.threat(px,Math.abs(along)>8?.42:0,pz,true);
+          if(danger){
+            // Run to whichever curb is on this side of the vehicle's lane.
+            const center=danger.p[axis]-(axis==='x'?x:z);
+            const target=Math.sign(along-center||along||direction)*10.1;
+            escape=state.escape[k]={along,target};
+          }
+        }
+        let heading=-direction,pace=u>0&&u<1?time*9:0;
+        if(escape){
+          const delta=escape.target-escape.along;
+          escape.along+=Math.sign(delta)*Math.min(Math.abs(delta),dt*5.2);
+          along=escape.along;heading=Math.sign(delta)||Math.sign(escape.target);
+          pace=Math.abs(delta)>.03?time*15:0;
+        }else{
+          const alert=pedestrianTraffic.threat(px,Math.abs(along)>8?.42:0,pz);
+          if(alert&&u===0)heading=Math.sign(alert.p[axis]-(axis==='x'?px:pz))||heading;
+        }
+        walk(x+(axis==='x'?along:lateral),Math.abs(along)>8?0.42:0,z+(axis==='z'?along:lateral),
+          axis==='z'?(heading>0?0:Math.PI):(heading>0?Math.PI/2:-Math.PI/2),pace,k+Math.abs(i+j),'cross:'+i+':'+j+':'+k);
       }
     }
     if(crossingStates.size>1000){
