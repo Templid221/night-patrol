@@ -1,5 +1,5 @@
-// A low-speed, three-part lane change around a stationary player.
-export function createPlayerPass({traffic,roadPedestrians,signals,spacing,laneRadius}){
+// A low-speed, three-part lane change around a stationary pedestrian or vehicle.
+export function createTrafficPass({traffic,roadPedestrians,signals,spacing,laneRadius}){
   const probe=new THREE.Vector3();
   const speed=3.2,edge=7.8;
   const smooth=t=>t*t*(3-2*t);
@@ -39,21 +39,24 @@ export function createPlayerPass({traffic,roadPedestrians,signals,spacing,laneRa
     }
     return true;
   }
-  function plan(car){
-    const {position:player,radius}=roadPedestrians.player;
-    if(!player||car.turnPlan?.progress!=null||Math.abs(car.bypassOffset||0)>.5)return null;
+  function plan(car,leader=null){
+    const player=roadPedestrians.player;
+    const obstacle=leader?leader.car.mesh.position:player.position;
+    const obstacleLength=leader?leader.longitudinal:player.radius;
+    const obstacleWidth=leader?leader.lateral:player.radius;
+    if(!obstacle||car.turnPlan?.progress!=null||Math.abs(car.bypassOffset||0)>1.95)return null;
     const route=car.bridgeRoute,axis=route.axis,cross=axis==='x'?'z':'x',p=car.mesh.position;
     const heading=axis==='x'?Math.cos(car.mesh.rotation.y):-Math.sin(car.mesh.rotation.y);
-    if(Math.abs(heading)<.97||Math.abs(p.y-player.y)>1.6)return null;
-    const sign=Math.sign(heading),start=p[axis],ahead=(player[axis]-start)*sign;
+    if(Math.abs(heading)<.97||Math.abs(p.y-obstacle.y)>1.6)return null;
+    const sign=Math.sign(heading),start=p[axis],ahead=(obstacle[axis]-start)*sign;
     const lane=p[cross]-(car.bypassOffset||0),side=Math.sign(lane-route.offset);
-    if(!side||ahead<car.halfW+radius+1.5||ahead>12)return null;
-    const shift=Math.min(4.8,ahead-car.halfW-radius-.55);
-    const leave=ahead+car.halfW+radius+1.2,length=leave+5.4;
+    if(!side||ahead<car.halfW+obstacleLength+1.5||ahead>car.halfW+obstacleLength+9)return null;
+    const shift=Math.min(4.8,ahead-car.halfW-obstacleLength-.55);
+    const leave=ahead+car.halfW+obstacleLength+1.2,length=leave+5.4;
     if(start+sign*length<route.minAlong+1||start+sign*length>route.maxAlong-1)return null;
-    const clearance=car.halfD+radius+.9;
+    const clearance=car.halfD+obstacleWidth+(leader ? .65 : .9);
     for(const direction of [side,-side]){
-      const target=player[cross]+direction*clearance;
+      const target=obstacle[cross]+direction*clearance;
       if(Math.abs(target-route.offset)+car.halfD>edge||Math.abs(target-lane)<1.3)continue;
       const pass={route,axis,cross,sign,start,initial:p[cross],target,lane,shift,leave,length,progress:0,startTime:car.routeTime};
       if(!clearJunctions(pass,car))continue;
@@ -76,7 +79,7 @@ export function createPlayerPass({traffic,roadPedestrians,signals,spacing,laneRa
     return null;
   }
   function advance(car,dt){
-    const pass=car.playerPass;
+    const pass=car.trafficPass;
     const next=Math.min(pass.length,pass.progress+speed*dt);
     const lookahead=Math.min(pass.length,next+.8);
     // Recheck every frame because cars and pedestrians can enter the detour.
@@ -89,8 +92,8 @@ export function createPlayerPass({traffic,roadPedestrians,signals,spacing,laneRa
     car.routeTime=pass.startTime+next/car.speed;
     car.bypassOffset=probe[pass.cross]-pass.lane;
     if(next>=pass.length){
-      car.playerPass=null;car.bypassOffset=0;
-      car.footHornCount=0;car.pedestrianWait=0;car.motionFactor=speed/car.speed;
+      car.trafficPass=null;car.bypassOffset=0;
+      car.footHornCount=0;car.vehicleHornCount=0;car.vehicleWait=0;car.pedestrianWait=0;car.motionFactor=speed/car.speed;
     }
     return true;
   }

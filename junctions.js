@@ -253,6 +253,25 @@ export function trafficGrid(){
         Math.abs(q[cross]-across)<car.halfD+otherWide+0.25;
     });
   }
+  // Find the nearest vehicle whose oriented footprint overlaps this lane.
+  function leadingVehicle(car){
+    const p=car.mesh.position,yaw=car.mesh.rotation.y,fx=Math.cos(yaw),fz=-Math.sin(yaw);
+    let leader=null;
+    some(p.x+fx*8,p.z+fz*8,other=>{
+      if(other===car||other.aircraftProxy||other.isAircraftWreck||
+        Math.abs(other.mesh.position.y-p.y)>1.7)return false;
+      const q=other.mesh.position,dx=q.x-p.x,dz=q.z-p.z;
+      const forward=dx*fx+dz*fz,side=Math.abs(dx*fz-dz*fx);
+      if(forward<=0||forward>25)return false;
+      const angle=other.mesh.rotation.y-yaw,c=Math.abs(Math.cos(angle)),s=Math.abs(Math.sin(angle));
+      const longitudinal=other.halfW*c+other.halfD*s,lateral=other.halfD*c+other.halfW*s;
+      if(side>=car.halfD+lateral+.25)return false;
+      const gap=forward-car.halfW-longitudinal;
+      if(!leader||gap<leader.gap)leader={car:other,forward,longitudinal,lateral,gap};
+      return false;
+    });
+    return leader;
+  }
   function blocked(car){return blockedAt(car,car.mesh.position,car.mesh.rotation.y);}
   function blockedAt(car,p,a,margin=.35){
     return some(p.x,p.z,other=>{
@@ -277,5 +296,5 @@ export function trafficGrid(){
         (q[axis]-p[axis])*direction>-6 && Math.abs(q[axis]-p[axis])<25;
     });
   }
-  return {reserve,remove,blocked,blockedAt,occupied,laneBlocked,accidentAhead,clear:()=>buckets.clear()};
+  return {reserve,remove,blocked,blockedAt,occupied,laneBlocked,leadingVehicle,accidentAhead,clear:()=>buckets.clear()};
 }
