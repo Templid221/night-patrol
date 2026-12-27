@@ -1,7 +1,7 @@
 import {createCustodyTransport} from './custodyTransport.js?v=49';
 import {createTowRoad} from './towRoad.js';
 import {createVehicleRescue} from './vehicleRescue.js?v=82';
-import {createAccidentScene} from './accidentScene.js?v=82';
+import {createAccidentScene} from './accidentScene.js?v=83';
 import {ambulanceModel,spin} from './fleetModels.js?v=81';
 import {unlockAudio} from './gameAudio.js';
 // The graph follows avenue centres. The suspension bridges link
@@ -595,8 +595,12 @@ export function createDispatch(world) {
     const crashUnits=new Map();
     for(let i=incidentCalls.length-1;i>=0;i--){
       const call=incidentCalls[i];
-      call.policeAge+=dt;
-      if(call.policeAge>240||call.policeOnScene>=18||call.phase==='transport'||call.phase==='unload'){
+      // A medical handoff does not reopen the road. Wait until the last
+      // trailer leaves the work area, then let the officer collect the cones.
+      call.roadClear=!call.vehicles.some(car=>car.recoveryPending&&
+        car.mesh.position.distanceToSquared(call.pos)<22**2);
+      if(call.roadClear&&!call.control){
+        call.policeDone=true;
         incidentCalls.splice(i,1);
         continue;
       }
@@ -612,12 +616,13 @@ export function createDispatch(world) {
         if(fallback)call.cop=fallback;
       }
       if(call.cop)crashUnits.set(call.cop,call);
+      else if(call.roadClear)team.control.clear(call);
     }
     const response=objective?new Set(available.filter(unit=>!crashUnits.has(unit)).sort((a,b)=>
       (a.mesh.visible?a.mesh.position:a.home).distanceToSquared(objective)-
       (b.mesh.visible?b.mesh.position:b.home).distanceToSquared(objective)).slice(0,desired)):new Set();
     for(const unit of response)deploy(unit);
-    const roadIncident=accident&&accident.kind!=='hostage'&&accident.kind!=='medical'&&!incidentCalls.includes(accident)&&
+    const roadIncident=accident&&!accident.policeDone&&accident.kind!=='hostage'&&accident.kind!=='medical'&&!incidentCalls.includes(accident)&&
       (accident.phase==='respond'||accident.phase==='treat');
     const freeForAccident=unit=>!response.has(unit)&&!crashUnits.has(unit)&&!unit.disabled;
     let accidentCop=null;
@@ -634,19 +639,21 @@ export function createDispatch(world) {
     if(fire)deploy(engine,true);
     for(const [i,unit] of cops.entries()){
       if(!unit.mesh.visible||unit===driven||unit.claimed||unit.recoveryPending)continue;
-      const aircraftCall=crashUnits.get(unit);
-      const incident=aircraftCall||(unit===accidentCop?accident:null);
+      const crashCall=crashUnits.get(unit);
+      const incident=crashCall||(unit===accidentCop?accident:null);
       const wasParked=unit.parkedForResponse;
       unit.accident=Boolean(incident);unit.parkedForResponse=false;
       if(incident){
         unit.siren=true;release(unit);
         const p=unit.mesh.position;
-        if(Math.hypot(p.x-incident.pos.x,p.z-incident.pos.z)>(wasParked?20:17))drive(unit,incident.pos,dt,aircraftCall?25:20);
+        if(Math.hypot(p.x-incident.pos.x,p.z-incident.pos.z)>(wasParked?20:17))drive(unit,incident.pos,dt,crashCall?25:20);
         else{
           parkResponder(unit,dt);
-          if(aircraftCall){
-            aircraftCall.policeOnScene+=dt;
-            if(aircraftCall.blocking&&aircraftCall.policeOnScene>=3)aircraftCall.sceneSafe=true;
+          if(crashCall){
+            if(!incident.control&&!incident.roadClear)team.control.begin(incident,step,roadY);
+            if(incident.control)team.control.update(incident,dt,incident.roadClear);
+            incident.policeOnScene+=dt;
+            if(incident.blocking&&incident.policeOnScene>=3)incident.sceneSafe=true;
           }
         }
         continue;
@@ -720,6 +727,7 @@ export function createDispatch(world) {
     }
   }
   function reset(){
+    for(const call of incidentCalls)team.control.clear(call);
     index=0;nextMedicalCall=0;for(const call of calls)if(call.patient)world.scene.remove(call.patient.root);calls.length=incidentCalls.length=0;finishAccident();custody.reset();rescue.reset();
     for(const unit of [...cops,engine]){
       release(unit);unit.siren=false;unit.accident=false;unit.parkedForResponse=false;unit.recoveryPass=null;unit.disabled=0;unit.goal=unit.curb=unit.avoid=null;

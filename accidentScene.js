@@ -1,3 +1,4 @@
+import {createTrafficControl} from './trafficControl.js?v=83';
 // One reusable response team and stretcher, shared by all accident calls.
 export function createAccidentScene(scene){
   const box=new THREE.BoxGeometry(),sphere=new THREE.SphereGeometry(1,9,7);
@@ -114,5 +115,5 @@ export function createAccidentScene(scene){
     stretcher.visible=true;stretcher.position.copy(center);stretcher.rotation.y=heading;
     if(carrying)patientAt(center,heading,true,call);
   }
-  return {begin,update,hide};
+  return {begin,update,hide,control:createTrafficControl(scene,person,pose,atVehicle)};
 }
