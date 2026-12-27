@@ -1,4 +1,4 @@
-import {nightWeather} from './nightWeather.js?v=86';
+import {nightWeather} from './nightWeather.js?v=87';
 import {applyVehicleDamage} from './vehicleDamage.js';
 import {createHeadlights} from './headlights.js?v=86';
 import {createHornAudio,createTurnSignalAudio,createEngineAudio,createCityAudio,createSirenAudio,createHelicopterAudio,playFlightSound,unlockAudio,setVolume,pauseAudio,setMenuMusic,setMusicVolume,playVehicleCrash,playTireSkid} from './gameAudio.js';
@@ -16,7 +16,7 @@ import { createDriving } from './driving.js?v=81';
 import { createMinimap } from './minimap.js?v=68';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
-import { buildGothamCity, landmarks } from './city.js?v=86';
+import { buildGothamCity, landmarks } from './city.js?v=87';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=53';

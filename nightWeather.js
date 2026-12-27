@@ -38,6 +38,7 @@ function streetReflection(scene,renderer,uniforms){
 // Rain wraps around the camera in world space, so turning doesn't drag
 // streaks across the screen. The depth buffer shelters streets under roofs.
 function rainField(scene){
+  scene.userData.rainIntensity=1;
   const count=6500,vertices=new Float32Array(count*6);
   for(let i=0;i<count;i++){
     const x=Math.random()*52,y=Math.random()*32,z=Math.random()*52;
@@ -66,7 +67,7 @@ function rainField(scene){
   });
   const rain=new THREE.LineSegments(geometry,material);
   rain.frustumCulled=false;rain.renderOrder=6;scene.add(rain);
-  return (t,low)=>{material.uniforms.time.value=t;geometry.setDrawRange(0,low?5400:count*2);};
+  return (t,low)=>{material.uniforms.time.value=t;geometry.setDrawRange(0,2*Math.round((low?2700:count)*scene.userData.rainIntensity));};
 }
 
 export function nightWeather(scene,renderer,reflection){

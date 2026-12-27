@@ -131,5 +131,19 @@ export const brickPaving=()=>surface(true);
 export function wetAsphalt(){
   const reflection={streetMirror:{value:null},mirrorProjection:{value:new THREE.Matrix4()},
     mirrorAmount:{value:0},stormTime:{value:0}};
-  return {material:surface(false,reflection),reflection};
+  const material=surface(false,reflection);
+  // Mirror the fragment shader's repeat, flipped V and blue channel.
+  const {data,width,height}=material.roughnessMap.image;
+  function moisture(u,v){
+    const x=Math.floor((u-Math.floor(u))*width);
+    const y=height-1-Math.floor((v-Math.floor(v))*height);
+    return data[(x+y*width)*4+2]/255;
+  }
+  function puddleAt(x,z){
+    const u=x/9,v=z/9;
+    const across=Math.min(Math.abs(x-58*Math.floor(x/58)-29),Math.abs(z-58*Math.floor(z/58)-29));
+    const gutter=THREE.MathUtils.smoothstep(across,5.8,8.1);
+    return Math.min(1,moisture(u,v)*.78+gutter*.3+moisture(u*.31+.21,v*.31+.53)*.24);
+  }
+  return {material,reflection,puddleAt};
 }

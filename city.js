@@ -1,11 +1,11 @@
 import {createBenches} from './benches.js?v=57';
 import {personalCars} from './fleetModels.js?v=81';
 import {createBatmobile} from './batmobile.js';
-import {brickPaving,wetAsphalt} from './paving.js?v=86';
+import {brickPaving,wetAsphalt} from './paving.js?v=87';
 export { landmarks };
 import {buildCivic, landmarks, districtSites} from './civic.js?v=57';
 import { createDistricts } from './spatial.js';
-import { buildStreetLife } from './streetLife.js?v=86';
+import { buildStreetLife } from './streetLife.js?v=87';
 import { buildHarborTraffic, BRIDGE_LAYOUT, BRIDGE_DECK_WIDTH, shoreSegments } from './harborTraffic.js?v=86';
 
 function createSeededRandom(seed) {
@@ -559,7 +559,7 @@ export function buildGothamCity(scene) {
   scene.add(cityBounceLight);
 
   // Gotham ends at the quay, with harbor water beyond it.
-  const {material:streetMat,reflection}=wetAsphalt();
+  const {material:streetMat,reflection,puddleAt}=wetAsphalt();
   const streetMesh = new THREE.Mesh(new THREE.PlaneGeometry(islandHalf * 2, islandHalf * 2), streetMat);
   streetMesh.rotation.x = -Math.PI / 2;
   streetMesh.position.y = 0;
@@ -1521,7 +1521,7 @@ export function buildGothamCity(scene) {
 
   const batmobile=createBatmobile(scene,envMap);
   const jokermobile=personalCars(scene,batmobile);
-  const street = buildStreetLife(scene, { fleet, batmobile, jokermobile, districts, blocks: shopBlocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes, outerGridRadius, inland, coast,waterfront:[islandHalf,mainlandEdge],benchSeats:benches.seats });
+  const street = buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile, districts, blocks: shopBlocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes, outerGridRadius, inland, coast,waterfront:[islandHalf,mainlandEdge],benchSeats:benches.seats });
   buildRoofProps();
 
   // Traffic (moving cars on every street) comes from streetLife.js

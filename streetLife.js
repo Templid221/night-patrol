@@ -1,9 +1,11 @@
+import {crowdDetail} from './crowdDetail.js?v=87';
+import {createTireSpray} from './tireSpray.js?v=87';
 import {fixtures,lampMist} from './streetDetail.js?v=86';
 import {roadClosures,directedLane} from './trafficControl.js?v=84';
 import {fleetViews} from './fleetModels.js?v=81';
 import {createCurbParking} from './curbParking.js';
 import {createTransitStops} from './transitStops.js';
-import {createParkingPeople} from './parkingPeople.js';
+import {createParkingPeople} from './parkingPeople.js?v=87';
 import {trafficPaints,paintForTrafficId} from './trafficPaint.js';
 import {updateBrakeLights,resetVehicleLights} from './vehicleLights.js';
 import {createPedestrianTraffic,createRoadPedestrians} from './pedestrianTraffic.js?v=76';
@@ -113,7 +115,7 @@ function displayGlass(){
   return new THREE.MeshBasicMaterial({map});
 }
 
-export function buildStreetLife(scene, { fleet, batmobile, jokermobile, districts, blocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes = [], outerGridRadius, inland, coast,waterfront=[],benchSeats=[] }) {
+export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile, districts, blocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes = [], outerGridRadius, inland, coast,waterfront=[],benchSeats=[] }) {
   const rand = seeded(2024);
   const pick = (arr) => arr[Math.floor(rand() * arr.length)];
   const box = new THREE.BoxGeometry(1, 1, 1), plane = new THREE.PlaneGeometry(1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
@@ -440,6 +442,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   const claimed = new Set();
   const freeCars = [];
   const views=fleetViews(scene);
+  const spray=createTireSpray(scene,puddleAt);
   function vehicle(parkedOnly=false){
     const car={mesh:new THREE.Object3D(),halfW:2.4,halfD:1.05,height:1.55,travel:0};
     views.assign(car,parkedOnly);
@@ -501,10 +504,10 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   const cars = [], nearbyBlocks = [];
   let time = 0, lastX, lastZ;
   const unit = new THREE.Object3D();
-  function stamp(mesh, x, y, z, yaw, color, tilt = 0, heightScale = 1) {
+  function stamp(mesh, x, y, z, yaw, color, tilt = 0, heightScale = 1, roll = 0) {
     if(mesh.count>=mesh.instanceMatrix.count)return;
     unit.position.set(x,y,z);
-    unit.rotation.set(tilt, yaw, 0, 'YXZ');
+    unit.rotation.set(tilt, yaw, roll, 'YXZ');
     unit.scale.y=heightScale;
     unit.updateMatrix();
     if (color !== undefined) mesh.setColorAt(mesh.count, _c.set(color));
@@ -1100,20 +1103,22 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       if(!car.mesh.visible||car.aircraftProxy||car.isAircraftWreck||car.mesh.position.distanceToSquared(observer)>390**2)continue;
       sampleFleetLights(car,dt);drawVehicleLights(car);
     }
+    spray(dt,time,cars,observer,controlled);
     for (const batch of [body,wheels,lights,distantCars,indicators,headlamps,rearLamps,reverseLamps,taxiSigns]) upload(batch);
   }
 
   // Dedicated sidewalk circuits keep people clear of moving vehicles.
   // Their spacing is fixed on each circuit, so no pairwise collision scan.
+  const detail=crowdDetail({pool,stamp,upload,merge,at});
   const coats = [0x714934,0x324767,0x834141,0x356057,0x514456,0x38383c];
-  const torsos = pool(new THREE.CylinderGeometry(0.225,0.17,0.65,10).scale(1,1,0.77),std(0xffffff),1500,true);
-  const heads = pool(new THREE.SphereGeometry(0.15,9,7).scale(0.92,1.13,1),std(0xffffff),1500,true);
-  const limbs = pool(new THREE.CylinderGeometry(0.062,0.075,0.63,6),std(0xffffff),9000,true);
+  const torsos = pool(detail.coat,std(0xffffff),1500,true);
+  const heads = pool(detail.head,std(0xffffff),1500,true);
+  const limbs = pool(new THREE.CylinderGeometry(.081,.061,.63,8),std(0xffffff),12000,true);
   const hair=pool(new THREE.SphereGeometry(0.157,8,5,0,Math.PI*2,0,1.55),std(0xffffff),1600,true);
-  const shoes=pool(new THREE.BoxGeometry(0.145,0.115,0.285),std(0x181a21),3200);
+  const shoes=pool(new THREE.SphereGeometry(1,8,5).scale(.078,.068,.143),std(0x181a21),3200);
   const shoulders=pool(new THREE.SphereGeometry(1,8,5).scale(0.296,0.12,0.157),std(0xffffff),1500,true);
   const collars=pool(new THREE.CylinderGeometry(0.115,0.14,0.12,8),std(0xffffff),1500,true);
-  const hands=pool(new THREE.SphereGeometry(0.078,6,4),std(0xffffff),3200,true);
+  const hands=pool(new THREE.SphereGeometry(.066,7,5).scale(.88,1.23,.94),std(0xffffff),3200,true);
   const cones=pool(new THREE.CylinderGeometry(.076,.016,.21,8),std(0xc99b61),64);
   const scoops=pool(new THREE.SphereGeometry(.093,9,7),std(0xffffff),64,true);
   const cups=pool(new THREE.CylinderGeometry(.068,.052,.16,8),std(0xffffff),64,true);
@@ -1181,27 +1186,49 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     if(!reacting&&reaction.offset<.015)pedestrianReactions.delete(key);
     return {x,z,yaw,phase,reacting};
   }
+  // Connect joints in a pedestrian's local vertical plane. Angles follow
+  // the endpoints so fingers remain on the umbrella and feet meet the ground.
+  function segment(x,y,z,yaw,c,s,side,top,front,bottom,end,color){
+    const length=Math.hypot(top-bottom,front-end),f=(front+end)*.5;
+    stamp(limbs,x+c*side+s*f,y+(top+bottom)*.5,z-s*side+c*f,yaw,color,
+      Math.atan2(front-end,top-bottom),length/.63);
+  }
   function walk(x,y,z,yaw,phase,id,key,seated=false,refreshment=0,crossingAxis=null,crossingCenter=0) {
     const state=civilianState.get(key);
     if(state && state.health<=0)return;
     const reaction=key.startsWith('cross:')?null:reactOnSidewalk(x,y,z,yaw,phase,key,seated);
     if(reaction)({x,z,yaw,phase}=reaction);
     if(traffic.containsPedestrian(x,y,z)||torsos.count>=torsos.instanceMatrix.count||
-      heads.count>=heads.instanceMatrix.count||limbs.count+6>limbs.instanceMatrix.count||
+      heads.count>=heads.instanceMatrix.count||limbs.count+8>limbs.instanceMatrix.count||
       shoulders.count>=shoulders.instanceMatrix.count||shoes.count+2>shoes.instanceMatrix.count)return;
     recordCivilian(key,x,y,z,yaw,id,crossingAxis,crossingCenter);
     if(state)phase*=0.55;
     const c=Math.cos(yaw),s=Math.sin(yaw),coat=coats[id%coats.length];
-    const skin=tones[id%tones.length],hy=seated?0.86:1.48;
-    stamp(shoulders,x,y+hy-0.235,z,yaw,coat);
-    stamp(collars,x,y+hy-0.16,z,yaw,id%3===0?0xcac3b7:0x272633);
-    stamp(hair,x-s*0.023,y+hy+0.043,z-c*0.023,yaw,[0x211821,0x694032,0xc29565,0x37353c][id%4]);
+    const moving=!seated&&phase!==0;
+    const bob=moving?.026*Math.cos(phase*2):0;
+    const skin=tones[id%tones.length],hy=seated?.86:1.58+bob;
+    const headYaw=yaw+(reaction?.reacting?.35:.09*Math.sin(time*.95+id));
+    stamp(shoulders,x,y+hy-.235,z,yaw,coat);
+    stamp(collars,x,y+hy-.16,z,yaw,id%3===0?0xcac3b7:0x272633);
+    stamp(hair,x-Math.sin(headYaw)*.023,y+hy+.043,z-Math.cos(headYaw)*.023,headYaw,detail.styles[id%detail.styles.length]);
+    stamp(heads,x,y+hy,z,headYaw,skin);
+    detail.face(x,y+hy,z,headYaw,id,skin);
+    const sheltered=scene.userData.rainIntensity>0;
+    if(sheltered){
+      const gripY=hy-.35+.018*Math.sin(time*2+id),hx=x+.24*c+.27*s,hz=z-.24*s+.27*c;
+      segment(x,y,z,yaw,c,s,.24,hy-.24,0,hy-.51,.1,coat);
+      segment(x,y,z,yaw,c,s,.24,hy-.51,.1,gripY,.27,coat);
+      stamp(hands,hx,y+gripY,hz,yaw,skin);
+      detail.umbrella(hx,y+gripY,hz,yaw,id,time);
+    }
     if(seated){
       stamp(torsos,x,y+0.38,z,yaw,coat);
-      stamp(heads,x,y+0.86,z,yaw+(reaction?.reacting?.35:0),skin);
+
       for(const side of [-1,1]){
         stamp(limbs,x+c*side*0.13+s*0.26,y+0.03,z-s*side*0.13+c*0.26,yaw,0x222633,Math.PI/2);
         stamp(limbs,x+c*side*0.13+s*0.5,y-0.23,z-s*side*0.13+c*0.5,yaw,0x222633,0);
+        stamp(shoes,x+c*side*.13+s*.54,y-.49,z-s*side*.13+c*.54,yaw);
+        if(side>0&&sheltered)continue;
         if(side<0&&refreshment){
           // Stagger each lift, sip or bite so neighboring diners move independently.
           const cycle=(time+id*.73)%6.4;
@@ -1228,19 +1255,28 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
           }
         }else{
           const gesture=side===1&&!refreshment?Math.max(0,Math.sin(time*1.6+id))*.45:0;
-          stamp(limbs,x+c*side*.24,y+.33,z-s*side*.24,yaw,coat,-.35-gesture);
+          const arm=side*.24,handY=.14+gesture*.65;
+          segment(x,y,z,yaw,c,s,arm,.62,0,.31,.08,coat);
+          segment(x,y,z,yaw,c,s,arm,.31,.08,handY,.35,coat);
+          stamp(hands,x+c*arm+s*.35,y+handY,z-s*arm+c*.35,yaw,skin);
         }
       }
       return;
     }
-    stamp(torsos,x,y+1,z,yaw,coat);
-    stamp(heads,x,y+1.48,z,yaw,skin);
-    for (const side of [-1,1]) {
-      const tilt=side*Math.sin(phase)*0.44,swing=Math.sin(tilt)*0.31;
-      stamp(shoes,x+c*side*0.11+s*(0.055-swing*2),y+0.065+0.07*Math.max(0,side*Math.cos(phase)),z-s*side*0.11+c*(0.055-swing*2),yaw);
-      stamp(hands,x+c*side*0.24+s*swing*2,y+0.66,z-s*side*0.24+c*swing*2,yaw,skin);
-      stamp(limbs,x+c*side*0.11-s*swing,y+0.35,z-s*side*0.11-c*swing,yaw,0x222633,tilt);
-      stamp(limbs,x+c*side*0.24+s*swing,y+0.99,z-s*side*0.24+c*swing,yaw,coat,-tilt);
+    stamp(torsos,x,y+hy-.48,z,yaw,coat);
+    const pants=id%3===0?0x303846:0x202330;
+    for(const side of [-1,1]){
+      const stride=moving?side*Math.sin(phase):0;
+      const lift=moving?Math.max(0,-side*Math.cos(phase)):0;
+      const foot=-stride*.30,knee=foot*.52+.15*lift+.025,ankle=.095+.115*lift;
+      segment(x,y,z,yaw,c,s,.108*side,.826+bob,0,.466+.07*lift,knee,pants);
+      segment(x,y,z,yaw,c,s,.108*side,.466+.07*lift,knee,ankle,foot,pants);
+      stamp(shoes,x+c*side*.108+s*(foot+.047),y+ankle-.026,z-s*side*.108+c*(foot+.047),yaw,undefined,.22*lift);
+      if(side>0&&sheltered)continue;
+      const arm=side*.24,wrist=stride*.224+.065,elbow=stride*.12-.037;
+      segment(x,y,z,yaw,c,s,arm,hy-.24,0,hy-.535,elbow,coat);
+      segment(x,y,z,yaw,c,s,arm,hy-.535,elbow,hy-.81,wrist,coat);
+      stamp(hands,x+c*arm+s*wrist,y+hy-.81,z-s*arm+c*wrist,yaw,skin);
     }
   }
   const riverWalks=[];
@@ -1313,6 +1349,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   }
   const crossingStates=new Map();
   function updatePedestrians(dt, observer) {
+    detail.begin(observer);
     pedestrianDt=dt;
     pedestrianTraffic.refresh(cars,controlled,playerRoadSpeed,time);
     if(pedestrianReactions.size>500)for(const [key,reaction] of pedestrianReactions){
@@ -1429,7 +1466,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
           continue;
         }
         if(Math.hypot(pose.x-observer.x,pose.z-observer.z)>150)continue;
-        parkingPeople.draw(pose,time);
+        parkingPeople.draw(pose,time,detail,scene.userData.rainIntensity>0);
         // Occupants and people occluded by a vehicle never become invisible targets.
         if(pose.seat<.65&&!traffic.containsPedestrian(pose.x,pose.y,pose.z))
           recordCivilian(key,pose.x,pose.y,pose.z,pose.yaw,pose.id,null,0);
@@ -1444,7 +1481,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
           Math.abs(Math.round(stop.block+i*7))%60,'bus-wait:'+stop.id+':'+i);
       }
     }
-    parkingPeople.end();
+    parkingPeople.end();detail.end();
     for (const mesh of [torsos,heads,limbs,hair,hands,shoes,shoulders,collars,cones,scoops,cups,straws,bottles,bottleNecks]) upload(mesh);
   }
   const ranRed=(from,to)=>signals.crossedRed(from,to,time);

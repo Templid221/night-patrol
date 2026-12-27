@@ -38,7 +38,8 @@ export function createParkingPeople(scene){
   }
   let used=0;
   function begin(){used=0;}
-  function draw(p,time){
+  const contact=new THREE.Vector3();
+  function draw(p,time,detail,raining){
     const a=actors[used]||(actors[used]=actor());used++;
     const skin=mat(skins[p.id%skins.length]),coat=mat(coats[p.id%coats.length]);
     a.jacket.material=coat;a.head.material=skin;a.sleeves.forEach(m=>m.material=coat);a.hands.forEach(m=>m.material=skin);
@@ -54,6 +55,16 @@ export function createParkingPeople(scene){
       arm.rotation.x=.36*stride*(1-seat)-1.05*reach*(i===0?1:.22)-.20*seat;
       arm.rotation.z=(i===0?1:-1)*.13;
       elbow.rotation.x=-.15-.78*reach*(i===0?1:.22)-.45*seat;
+    }
+    if(seat<.02&&reach<.45){
+      a.head.getWorldPosition(contact);
+      detail.face(contact.x,contact.y,contact.z,p.yaw,p.id,skins[p.id%skins.length]);
+      if(raining){
+        a.arms[1].arm.rotation.set(-.32,0,0);
+        a.arms[1].elbow.rotation.x=-1.78;
+        a.hands[1].getWorldPosition(contact);
+        detail.umbrella(contact.x,contact.y,contact.z,p.yaw,p.id,time);
+      }
     }
   }
   function end(){for(let i=used;i<actors.length;i++)actors[i].root.visible=false;}
