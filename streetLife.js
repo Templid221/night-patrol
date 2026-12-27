@@ -1,8 +1,9 @@
 import {fleetViews} from './fleetModels.js?v=41';
 import {updateBrakeLights,resetVehicleLights} from './vehicleLights.js';
-import {createPedestrianTraffic,createRoadPedestrians} from './pedestrianTraffic.js?v=75';
+import {createPedestrianTraffic,createRoadPedestrians} from './pedestrianTraffic.js?v=76';
+import {createPlayerPass} from './trafficPass.js';
 import {createTrafficTurns} from './trafficTurns.js';
-import { junctions, trafficGrid } from './junctions.js?v=69';
+import { junctions, trafficGrid } from './junctions.js?v=76';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
 // Almost everything is drawn as instanced batches (one draw call per kind of object).
@@ -477,6 +478,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     return !(x===park && z===park);
   });
   const turns=createTrafficTurns(routes,blockSpacing,signals,laneRadius);
+  const playerPass=createPlayerPass({traffic,roadPedestrians,signals,spacing:blockSpacing,laneRadius});
   function takeCar(source) {
     if (source.emergency) { controlled=source; source.claimed=true; source.siren=false;source.parkedForResponse=false;source.recoveryPass=null; return source; }
     if(source.owner){controlled=source;return source;}
@@ -498,7 +500,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   function preserveCar(car){
     if(car.owner || car.emergency || parked.includes(car) || freeCars.includes(car))return;
     if(car.id!==undefined){claimed.add(car.id);active.delete(car.id);turns.clear(car);}
-    car.bridgeRoute=null;car.moving=false;car.actualSpeed=car.pedestrianSpeed=0;resetVehicleLights(car);
+    car.bridgeRoute=null;car.playerPass=null;car.moving=false;car.actualSpeed=car.pedestrianSpeed=0;resetVehicleLights(car);
     car.replace=()=>views.replace(car);freeCars.push(car);
   }
   function leaveCar() {
@@ -531,7 +533,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       lamp(rearLamps,car,rear,height,side*car.halfD*.68,car.brakeLights?brakeColor:tailColor);
       if(car.reverseLights)lamp(reverseLamps,car,rear,height,side*car.halfD*.32);
     }
-    const signal=car===controlled?car.turnSignal:car.turnPlan&&(!car.pulledOver||car.turnPlan.progress!=null)?car.turnPlan.side:0;
+    const signal=car===controlled?car.turnSignal:car.playerPass?playerPass.signal(car.playerPass):car.turnPlan&&(!car.pulledOver||car.turnPlan.progress!=null)?car.turnPlan.side:0;
     if(car===controlled)car.signalBlinkTick=Math.floor(time*3);
     if(signal&&Math.floor(time*3)%2===0){
       const side=signal*(car.halfD-.10);
@@ -667,17 +669,22 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
   }
   function updatePedestrianHorn(car,dt,gap,speed,waitingForSignal=false,playerBlocking=false){
     if(gap>9||speed>1.2||waitingForSignal||car.siren||car.accidentHold>0||car.pulledOver){
+      if(!playerBlocking||gap>9)car.footHornCount=0;
       car.pedestrianWait=0;
       return false;
     }
     if(car.pedestrianWaitForPlayer!==playerBlocking){
-      car.pedestrianWaitForPlayer=playerBlocking;car.pedestrianWait=0;
+      car.pedestrianWaitForPlayer=playerBlocking;car.pedestrianWait=0;car.footHornCount=0;
     }
     car.pedestrianWait=(car.pedestrianWait||0)+dt;
     const delay=(playerBlocking?1.8:3.8)+((car.id||0)%5)*.45;
     if(car.pedestrianWait>=delay&&time>=(car.nextPedestrianHorn||0)){
       car.hornTick=time;car.hornTarget=playerBlocking?'player-on-foot':null;
-      car.nextPedestrianHorn=time+6+((car.id||0)%4)*.8;
+      if(playerBlocking){
+        car.footHornCount=(car.footHornCount||0)+1;
+        car.lastFootHorn=time;
+      }
+      car.nextPedestrianHorn=time+(playerBlocking?2.8:6)+((car.id||0)%4)*.55;
       car.nextHorn=time+6;
     }
     return true;
@@ -732,10 +739,17 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       const turning=car.turnPlan?.progress!=null;
       const yielding=!turning&&!fleeing?(priorityLanes.length?yieldToResponder(car):null)||yieldToHorn(car):null;
       if(!turning){
-        if(car.pulledOver||yielding)turns.clear(car,Boolean(yielding));
+        if(car.pulledOver||yielding||car.playerPass)turns.clear(car,Boolean(yielding));
         else if(!car.accidentHold)turns.plan(car);
       }
       const approach=signals.approach(car);
+      const playerGap=roadPedestrians.playerClearance(car);
+      if(!car.playerPass&&car.footHornCount>=2&&time-car.lastFootHorn>=.7&&previousSpeed<.7&&
+        playerGap<2&&!yielding&&!turning&&!fleeing&&!car.pulledOver&&!car.accidentHold&&time>=(car.nextPassCheck||0)){
+        car.nextPassCheck=time+.65;
+        car.playerPass=playerPass.plan(car);
+        if(car.playerPass)turns.clear(car,true);
+      }
       const crossingGap=roadPedestrians.clearance(car);
       const crossingSpeed=roadPedestrians.safeSpeed(crossingGap,dt);
       car.yieldingPedestrians=Number.isFinite(crossingGap);
@@ -747,7 +761,9 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
         ignoreRed=fleeing||car.ignoreSignal;
       }else if(!approach||Math.abs(approach.distance)>22)car.lastSignal=null;
       if(car.accidentHold>0){car.accidentHold=Math.max(0,car.accidentHold-dt);}
-      else if(crossingSpeed<=.01){
+      else if(car.playerPass){
+        playerPass.advance(car,dt);
+      }else if(crossingSpeed<=.01){
         // Hold the current route and turn reservation until the crossing clears.
       }else if(turning){
         const progress=car.turnPlan.progress;
@@ -840,7 +856,7 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       const waitingForSignal=Boolean(approach&&approach.distance>=12&&approach.distance<27&&!signals.greenFor(approach,time)&&!ignoreRed);
       updateBrakeLights(car,dt,car.actualSpeed,previousSpeed,crossingSpeed<previousSpeed,!car.moving||car.pulledOver);
       const playerBlocking=roadPedestrians.playerClearance(car,oldYaw)<=Math.min(9,crossingGap+1);
-      if(!updatePedestrianHorn(car,dt,crossingGap,car.actualSpeed,waitingForSignal,playerBlocking))updateJamHorn(car,dt,approach);
+      if(!car.playerPass&&!updatePedestrianHorn(car,dt,crossingGap,car.actualSpeed,waitingForSignal,playerBlocking))updateJamHorn(car,dt,approach);
       const radius=Math.max(Math.abs(car.mesh.position.x),Math.abs(car.mesh.position.z));
       const limit=radius>waterfront[0]&&radius<waterfront[1]?80:50;
       if(!car.citationCooldown&&car.actualSpeed*3.6>limit+1)car.speedViolation=9;

@@ -79,7 +79,8 @@ export function createRoadPedestrians(){
     }
     const margin=person.radius==null?.65:person.radius+.2;
     if(forward<0||forward>35||lateral>=car.halfD+margin)return Infinity;
-    return Math.max(0,forward-car.halfW-(person.radius==null?1.1:person.radius+.7));
+    // Leave room for a low-speed lane change if the player stays in the road.
+    return Math.max(0,forward-car.halfW-(person.radius==null?1.1:person.radius+4.0));
   }
   function playerClearance(car,yaw=car.mesh.rotation.y){
     return gapTo(car,player,Math.cos(yaw),-Math.sin(yaw));
@@ -94,7 +95,7 @@ export function createRoadPedestrians(){
     // A comfortable braking distance, with a hard stop before the crossing.
     return Math.min(Math.sqrt(2*5.5*gap),gap/Math.max(dt,.001));
   }
-  function blocked(car,position=car.mesh.position,yaw=car.mesh.rotation.y,previous=car.mesh.position){
+  function blocked(car,position=car.mesh.position,yaw=car.mesh.rotation.y,previous=car.mesh.position,margin=0){
     const fx=Math.cos(yaw),fz=-Math.sin(yaw);
     let hit=false;
     function test(person){
@@ -102,7 +103,7 @@ export function createRoadPedestrians(){
       const p=person.position;
       if(!p||Math.abs(p.y-position.y)>1.6)return;
       const dx=p.x-position.x,dz=p.z-position.z;
-      const radius=person.radius??.4;
+      const radius=(person.radius??.4)+margin;
       if(Math.abs(dx*fx+dz*fz)>=car.halfW+radius||Math.abs(dx*fz-dz*fx)>=car.halfD+radius)return;
       // If someone stepped against a stationary vehicle, let it move away.
       if(Math.hypot(dx,dz)<=Math.hypot(p.x-previous.x,p.z-previous.z)+.001)hit=true;
@@ -111,5 +112,5 @@ export function createRoadPedestrians(){
     if(!hit)visit(position.x,position.z,test);
     return hit;
   }
-  return {clear,add,setPlayer,playerClearance,clearance,safeSpeed,blocked};
+  return {clear,add,setPlayer,playerClearance,clearance,safeSpeed,blocked,get player(){return player;}};
 }

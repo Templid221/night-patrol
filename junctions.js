@@ -253,13 +253,13 @@ export function trafficGrid(){
         Math.abs(q[cross]-across)<car.halfD+otherWide+0.25;
     });
   }
-  function blocked(car){
-    const p=car.mesh.position,a=car.mesh.rotation.y;
+  function blocked(car){return blockedAt(car,car.mesh.position,car.mesh.rotation.y);}
+  function blockedAt(car,p,a,margin=.35){
     return some(p.x,p.z,other=>{
       if(other===car)return false;
       const q=other.mesh.position,dx=p.x-q.x,dz=p.z-q.z,b=other.mesh.rotation.y;
       if(Math.abs(p.y-q.y)>1.7 || dx*dx+dz*dz>144)return false;
-      const c=Math.abs(Math.cos(a-b)),s=Math.abs(Math.sin(a-b)),margin=0.35;
+      const c=Math.abs(Math.cos(a-b)),s=Math.abs(Math.sin(a-b));
       const separated=(angle,long,short)=>Math.abs(dx*Math.cos(angle)-dz*Math.sin(angle))>=long ||
         Math.abs(dx*Math.sin(angle)+dz*Math.cos(angle))>=short;
       return !separated(a,car.halfW+other.halfW*c+other.halfD*s+margin,car.halfD+other.halfD*c+other.halfW*s+margin) &&
@@ -277,5 +277,5 @@ export function trafficGrid(){
         (q[axis]-p[axis])*direction>-6 && Math.abs(q[axis]-p[axis])<25;
     });
   }
-  return {reserve,remove,blocked,occupied,laneBlocked,accidentAhead,clear:()=>buckets.clear()};
+  return {reserve,remove,blocked,blockedAt,occupied,laneBlocked,accidentAhead,clear:()=>buckets.clear()};
 }
