@@ -11,7 +11,7 @@ import {updateBrakeLights,resetVehicleLights} from './vehicleLights.js';
 import {createPedestrianTraffic,createRoadPedestrians} from './pedestrianTraffic.js?v=76';
 import {createTrafficPass} from './trafficPass.js?v=78';
 import {createTrafficTurns} from './trafficTurns.js';
-import { junctions, trafficGrid } from './junctions.js?v=81';
+import { junctions, signalMounts, trafficGrid } from './junctions.js?v=89';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
 // Almost everything is drawn as instanced batches (one draw call per kind of object).
@@ -230,7 +230,7 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
     const b=new THREE.Box3(new THREE.Vector3(x-w/2,y,z-d/2),new THREE.Vector3(x+w/2,y+h,z+d/2));
     b.noGrapple=true;colliders.push(b);
   }
-  for(const batch of [pole,hydrant,bin,backing,metal,awning,lampArm,lampHead]){
+  for(const batch of [pole,hydrant,bin,backing,metal,awning,blade,lampArm,lampHead,lampLens]){
     for(const matrix of batch.m){
       const b=new THREE.Box3(new THREE.Vector3(-0.5,-0.5,-0.5),new THREE.Vector3(0.5,0.5,0.5)).applyMatrix4(matrix);
       b.noGrapple=true;colliders.push(b);
@@ -239,14 +239,24 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
   for(let i=-coast;i<=coast;i++)for(let j=-coast;j<=coast;j++){
     const r=Math.max(Math.abs(i),Math.abs(j));
     if(r<=5 || (r>outerGridRadius && r<inland))continue;
-    for(const side of [-1,1])solid(i*blockSpacing+side*20,0.42,j*blockSpacing+side*15,0.22,5.8,0.22);
+    for(const side of [-1,1]){
+      solid(i*blockSpacing+side*20,0.42,j*blockSpacing+side*15,0.22,5.8,0.22);
+      solid(i*blockSpacing+side*20,6.11,j*blockSpacing+side*15.45,.55,.22,1.25);
+    }
   }
+  const mount=signalMounts(bridgeRoutes,blockSpacing);
   for(let i=-coast-1;i<=coast;i++)for(let j=-coast-1;j<=coast;j++){
     const r=Math.max(Math.abs(i+0.5),Math.abs(j+0.5));
     if(r>outerGridRadius+0.5&&r<inland-0.5)continue;
     if(i===3&&j===3)continue;
-    for(const x of [-9,9])for(const z of [-9,9])
-      solid((i+0.5)*blockSpacing+x,0,(j+0.5)*blockSpacing+z,0.22,6.3,0.22);
+    // Match the four rotated mast arms, signals and crosswalk signs.
+    for(let k=0;k<4;k++){
+      const {c,s,px,pz,arm,ax,az,hx,hz}=mount((i+.5)*blockSpacing,(j+.5)*blockSpacing,k);
+      solid(px,0,pz,.22,6.3,.22);
+      solid(px,2.35,pz,c ? .57 : .37,.8,c ? .37 : .57);
+      solid(ax,6.125,az,c ? arm : .15,.15,c ? .15 : arm);
+      solid(hx+.15*s,4.59,hz+.15*c,c ? .59 : .73,1.6,c ? .73 : .59);
+    }
   }
 
   // Reuse one set of buffers around the observer. Routes and pedestrians
@@ -428,6 +438,8 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
   const stopSigns=new Batch(plane,new THREE.MeshBasicMaterial({map:signTexture('BUS STOP','#7fdcff')}));
   const stopBays=new Batch(box,new THREE.MeshStandardMaterial({color:0xc7a047,roughness:.8,polygonOffset:true,polygonOffsetFactor:-2}));
   for(const stop of busStops.stops.values()){
+    solid(stop.x,.425,stop.z,.085,2.55,.085);
+    solid(stop.x,2.63,stop.z,1.42*Math.abs(Math.cos(stop.heading))+.12,.5,1.42*Math.abs(Math.sin(stop.heading))+.12);
     stopPosts.add(stop.x,1.70,stop.z,.085,2.55,.085);
     for(const side of [-1,1])stopSigns.add(stop.x+side*.055*Math.sin(stop.heading),2.88,
       stop.z+side*.055*Math.cos(stop.heading),1.42,.5,1,stop.heading+(side<0?Math.PI:0));
@@ -564,7 +576,7 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
     const r=Math.max(Math.abs(x),Math.abs(z))/blockSpacing;
     if (r>coast+0.5 || (r>outerGridRadius+0.5 && r<inland-0.5)) return false;
     return !(x===park && z===park);
-  });
+  },mount);
   const turns=createTrafficTurns(routes,blockSpacing,signals,laneRadius);
   const trafficPass=createTrafficPass({traffic,roadPedestrians,signals,spacing:blockSpacing,laneRadius});
   const curbParking=createCurbParking({traffic,roadPedestrians,spacing:blockSpacing,laneRadius,land:isParkingLand,busStops});

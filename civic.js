@@ -42,6 +42,7 @@ export function buildCivic(scene, colliders, bridges, shores,benches) {
     colliders.push(b);
   }
   function person(x,y,z,role,side) {
+    wall(ox+x*Math.cos(yaw)+z*Math.sin(yaw),oz+z*Math.cos(yaw)-x*Math.sin(yaw),.68,.55,y,role==='guest'?1.65:1.98);
     const seated=role==='guest', fire=role==='fire';
     const coat=seated?(side>0?0x96553a:0x3f646f):fire?0x343330:0x162b48;
     const skin=side>0?0xc88660:0x875036;
@@ -261,6 +262,14 @@ export function buildCivic(scene, colliders, bridges, shores,benches) {
     }
     const bounds=new THREE.Box3(new THREE.Vector3(ox-17,0.42,oz-18),new THREE.Vector3(ox+17,height+0.42,oz+8));
     colliders.push(bounds);
+    wall(ox,oz+8.23,34,.48,.42,height);
+    wall(ox,oz+8.65,34.6,1.44,5.13,.22);
+    wall(ox,oz+8.35,34.5,1.06,6.745,.25);
+    for(const side of [-1,1]){
+      wall(ox+side*14,oz+9,.12,.12,.38,6);
+      wall(ox+side*14,oz+9,1.23,.18,4.615,1.67);
+      if(jail)wall(ox+side*8.55,oz+11,10,.17,.45,2.82);
+    }
     for (let row=0;row<levels;row++) {
       const y=8.6+row*3.6;
       part(chrome,0,y+1.62,-5,34.6,0.25,26.6);

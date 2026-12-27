@@ -1,4 +1,5 @@
 // All crossings follow the city's half-block avenue coordinates.
+import {solidMember} from './collisionShapes.js';
 export const BRIDGE_DECK_WIDTH=22;
 export const BRIDGE_LAYOUT = [
   { axis:'x',sign:1,offset:-377,name:'Eastgate Bridge' },
@@ -98,6 +99,7 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
     position.copy(a).lerp(b, 0.5);
     matrix.compose(position, rotation, scale.set(diameter, length, diameter));
     queue(rodBatches, mat);
+    solidMember(colliders,a,b,diameter);
   }
 
   // Each mainland strip has a single solid top surface. This avoids the
@@ -121,7 +123,7 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
         for(const [lo,hi] of segments) {
           const mid=(lo+hi)/2,length=hi-lo;
           box(axis==='x'?center:mid,0.04,axis==='x'?mid:center,
-            axis==='x'?width:length,0.08,axis==='x'?length:width,paving);
+            axis==='x'?width:length,0.08,axis==='x'?length:width,paving,true);
         }
       }
     }
@@ -129,7 +131,8 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
 
   const bridgeRoutes = [];
   const deckWidth=BRIDGE_DECK_WIDTH,roadWidth=16,deckHeight=8.5;
-  const start=-9,end=channelWidth+9;
+  // Meet the quay rails without extending into the cross street.
+  const start=-.65,end=channelWidth+.65;
   const deckLength=end-start;
   const deckY=along=>{
     if(along<=start || along>=end)return 0;
@@ -210,7 +213,7 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
       if(along<start || along>end || across>deckWidth/2)return null;
       return deckY(along)+(across>=8?0.15:0);
     };
-    function bridgeBox(along, across, y, length, width, height, mat, solid = false, noGrapple = true) {
+    function bridgeBox(along, across, y, length, width, height, mat, solid = true, noGrapple = true) {
       const p = world(along, across, y);
       box(p.x, p.y, p.z, axis === 'x' ? length : width, height,
         axis === 'x' ? width : length, mat, solid, noGrapple);
@@ -233,13 +236,14 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
       bounds.bridgeDeck=true;
       bounds.noGrapple=true;
       bounds.surfaceY=surfaceY;
+      bounds.undersideY=(x,z)=>deckY(sign*(axis==='x'?x:z)-islandHalf)-.94;
       colliders.push(bounds);
       for(const edge of [-1,1]) {
         const rail=world(along,edge*10.8,0);
         const railX=axis==='x'?segmentLength/2:0.08;
         const railZ=axis==='x'?0.08:segmentLength/2;
         const railBounds=new THREE.Box3(
-          new THREE.Vector3(rail.x-railX,low+0.15,rail.z-railZ),
+          new THREE.Vector3(rail.x-railX,low-.94,rail.z-railZ),
           new THREE.Vector3(rail.x+railX,high+1.3,rail.z+railZ)
         );
         railBounds.noGrapple=true;
@@ -277,7 +281,14 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
       return 15 + (towerTop - 15) * Math.pow(2 * t - 1, 2);
     }
     for (const edge of [-1, 1]) {
-      const across = edge * 11.1;
+      // Carry the hangers onto the outer deck girder. Anchor each end
+      // in a capped stone pier, tying the promenade rail into the bridge.
+      const across = edge * 10.86;
+      for(const endPoint of [start,end]){
+        bridgeBox(endPoint,across,2.16,1.85,1.28,4.68,concrete);
+        bridgeBox(endPoint,across,4.52,2.05,1.47,.35,steel);
+        bridgeBox(endPoint,across,4.78,1.46,1.04,.18,warm);
+      }
       // Sample each cable span independently so both tower tops are exact.
       const anchors = [start, ...towerLocations, end];
       for (let span = 0; span < anchors.length - 1; span++) {
@@ -288,8 +299,11 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
           const along = THREE.MathUtils.lerp(a, b, i / count);
           const next = world(along, across, cableY(along));
           rod(previous, next, 0.44, steel);
-          if (i % 2 === 0 && next.y > deckY(along) + 1.1) {
-            rod(world(along, across, deckY(along) + 0.2), next, 0.14, steel);
+          if (i < count && i % 2 === 0 && next.y > deckY(along) + 1.1) {
+            const base=deckY(along);
+            bridgeBox(along,across,base+.36,.58,.52,1.72,steel);
+            bridgeBox(along,across,next.y,.55,.55,.64,steel);
+            rod(world(along, across, base + 1.1), next, 0.14, steel);
           }
           previous = next;
         }
@@ -484,8 +498,9 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
       const decks=[[width,length,-0.48,1.07,0]];
       if(boat.type===0)decks.push([width*0.82,length*0.67,1.07,3.175,-0.65]);
       else if(boat.type===1)decks.push([width*0.74,length*0.23,1.07,3.65,-length*0.29],
+        [.7,.7,3.65,5,-length*.35],
         [width*0.7,length*0.465,1.07,2.275,length*0.11]);
-      else decks.push([width*0.71,length*0.33,1.07,2.475,-length*0.06]);
+      else decks.push([width*0.71,length*0.33,1.07,2.475,-length*0.06],[.12,.12,2.475,3.55,-length*.12]);
       for(const [w,l,bottom,top,offset] of decks){
         const hx=(w*c+l*s)/2,hz=(w*s+l*c)/2;
         const x=p.x+Math.sin(root.rotation.y)*offset,z=p.z+Math.cos(root.rotation.y)*offset;

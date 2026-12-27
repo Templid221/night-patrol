@@ -5,7 +5,7 @@ import {createHeadlights} from './headlights.js?v=86';
 import {createHornAudio,createTurnSignalAudio,createEngineAudio,createCityAudio,createSirenAudio,createHelicopterAudio,playFlightSound,unlockAudio,setVolume,pauseAudio,setMenuMusic,setMusicVolume,playVehicleCrash,playTireSkid} from './gameAudio.js';
 import {createImpactEffects} from './aircraftEffects.js';
 import {createHackingDevice} from './hackingDevice.js?v=47';
-import {createPlayerHelicopter} from './playerHelicopter.js?v=59';
+import {createPlayerHelicopter} from './playerHelicopter.js?v=89';
 import {createCallPhone} from './callPhone.js?v=50';
 import {poseMissionAction} from './missionActions.js?v=85';
 import {equipment} from './equipment.js?v=81';
@@ -16,8 +16,8 @@ import {createCrimeSystem} from './crimeSystem.js?v=85';
 import { createDriving } from './driving.js?v=81';
 import { createMinimap } from './minimap.js?v=68';
 import { indexBounds } from './spatial.js';
-import { buildZipline, createRush } from './transit.js?v=hub31';
-import { buildGothamCity, landmarks } from './city.js?v=88';
+import { buildZipline, createRush } from './transit.js?v=89';
+import { buildGothamCity, landmarks } from './city.js?v=89';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=53';
@@ -391,7 +391,7 @@ const playerPos = new THREE.Vector3(0, spawnY, 10);      // starts on top of the
 const playerVel = new THREE.Vector3(0, 0, 0);
 const PLAYER_RADIUS = 0.45 * HERO_SCALE;
 const PLAYER_HEIGHT = 1.9 * HERO_SCALE;
-const STEP_HEIGHT = 0.5;      // ledges and curbs lower than this are stepped onto instead of blocking
+const STEP_HEIGHT = 0.54;      // ledges and curbs lower than this are stepped onto instead of blocking
 let grounded = false;
 let flipAge=-1,flipDuration=.7,flipLanding=false,flipStyle=0;
 let vehicleLookYaw=0;
@@ -399,6 +399,15 @@ let gliding = false;
 let yaw = 0;
 let pitch = 0.12;
 let smoothedCamDist = CAM_DIST;
+const viewRay=new THREE.Ray(),viewHit=new THREE.Vector3();
+function clearViewDistance(origin,unitDirection,distance,boxes){
+  viewRay.set(origin,unitDirection);
+  for(const box of boxes){
+    if(viewRay.intersectBox(box,viewHit))
+      distance=Math.min(distance,Math.max(.05,origin.distanceTo(viewHit)-.18));
+  }
+  return distance;
+}
 let shoulderOffset = 0;
 let flightView = 0;
 let hackView = 0,missionPoseBlend=0;
@@ -1002,7 +1011,7 @@ function triggerSmoke() {
 }
 
 function getDynamicColliders() {
-  const dynamicBoxes=nearby(playerPos,16).filter(b=>b.max.y>=playerPos.y-8 && b.min.y<=playerPos.y+13);
+  const dynamicBoxes=nearby(playerPos,16).filter(b=>b.max.y>=playerPos.y-16 && b.min.y<=playerPos.y+17);
   for (let c = 0; c < cars.length; c++) {
     const car = cars[c];
     if (car === driving.car || (playerHeli.riding&&car.mesh===playerHeli.unit.mesh)) continue;
@@ -1041,6 +1050,9 @@ function getDynamicColliders() {
 
 function resolveCollisions(pos, vel, activeColliders,stepDt=lastDt) {
   const wasGrounded=grounded;
+  // Only a grounded walker can step up. A rising grapple must hit the
+  // side of narrow objects even when its feet are near the upper edge.
+  const step=wasGrounded && vel.y<=0 ? STEP_HEIGHT : 0;
   grounded = false;
 
   pos.x += vel.x * stepDt;
@@ -1049,7 +1061,7 @@ function resolveCollisions(pos, vel, activeColliders,stepDt=lastDt) {
     if(b.bridgeDeck)continue;
     if (
       pos.y + PLAYER_HEIGHT > b.min.y &&
-      pos.y < b.max.y - STEP_HEIGHT &&
+      pos.y < b.max.y - step &&
       pos.z + PLAYER_RADIUS > b.min.z &&
       pos.z - PLAYER_RADIUS < b.max.z
     ) {
@@ -1069,7 +1081,7 @@ function resolveCollisions(pos, vel, activeColliders,stepDt=lastDt) {
     if(b.bridgeDeck)continue;
     if (
       pos.y + PLAYER_HEIGHT > b.min.y &&
-      pos.y < b.max.y - STEP_HEIGHT &&
+      pos.y < b.max.y - step &&
       pos.x + PLAYER_RADIUS > b.min.x &&
       pos.x - PLAYER_RADIUS < b.max.x
     ) {
@@ -1085,12 +1097,15 @@ function resolveCollisions(pos, vel, activeColliders,stepDt=lastDt) {
 
   const previousY = pos.y;
   pos.y += vel.y * stepDt;
-  let bridgeFloor=null;
+  let bridgeFloor=null,bridgeCeiling=null;
   for (let i = 0; i < activeColliders.length; i++) {
     const b = activeColliders[i];
     if(b.bridgeDeck){
       const floor=b.surfaceY(pos.x,pos.z);
-      if(floor!==null)bridgeFloor=bridgeFloor===null?floor:Math.max(bridgeFloor,floor);
+      if(floor!==null){
+        bridgeFloor=floor;
+        bridgeCeiling=b.undersideY(pos.x,pos.z);
+      }
       continue;
     }
     if (
@@ -1099,7 +1114,7 @@ function resolveCollisions(pos, vel, activeColliders,stepDt=lastDt) {
       pos.z + PLAYER_RADIUS > b.min.z &&
       pos.z - PLAYER_RADIUS < b.max.z
     ) {
-      if (vel.y <= 0 && pos.y <= b.max.y && previousY >= b.max.y - STEP_HEIGHT) {
+      if (vel.y <= 0 && pos.y <= b.max.y && previousY >= b.max.y - step) {
         pos.y = b.max.y;
         vel.y = 0;
         grounded = true;
@@ -1118,15 +1133,16 @@ function resolveCollisions(pos, vel, activeColliders,stepDt=lastDt) {
       vel.y=0;
       grounded=true;
       gliding=false;
-    } else if(vel.y>0 && previousY+PLAYER_HEIGHT<=bridgeFloor-0.94 && pos.y+PLAYER_HEIGHT>=bridgeFloor-0.94) {
-      pos.y=bridgeFloor-0.94-PLAYER_HEIGHT;
-      vel.y=0;
+    } else if(!closeToDeck && pos.y+PLAYER_HEIGHT>bridgeCeiling && pos.y<bridgeFloor) {
+      // The underside slopes down towards shore, even for level flight.
+      pos.y=bridgeCeiling-PLAYER_HEIGHT;
+      vel.y=Math.min(0,vel.y);
     }
   }
 
   for(let iteration=0;iteration<2;iteration++){
     for(const b of activeColliders){
-      if(b.bridgeDeck || pos.y>=b.max.y-STEP_HEIGHT || pos.y+PLAYER_HEIGHT<=b.min.y ||
+      if(b.bridgeDeck || pos.y>=b.max.y-1e-6 || pos.y+PLAYER_HEIGHT<=b.min.y ||
         pos.x+PLAYER_RADIUS<=b.min.x || pos.x-PLAYER_RADIUS>=b.max.x ||
         pos.z+PLAYER_RADIUS<=b.min.z || pos.z-PLAYER_RADIUS>=b.max.z)continue;
       const choices=[
@@ -1216,10 +1232,15 @@ function updateSimulation(dt) {
   const beforeRide=riding?playerPos.clone():null;
   zipline.update(dt,playerPos,deployed);
   if(beforeRide){
-    const obstacles=nearby(playerPos,5);
-    if(obstacles.some(b=>!b.bridgeDeck && b.max.y>playerPos.y+0.5 && b.min.y<playerPos.y+PLAYER_HEIGHT &&
-      playerPos.x+PLAYER_RADIUS>b.min.x&&playerPos.x-PLAYER_RADIUS<b.max.x&&playerPos.z+PLAYER_RADIUS>b.min.z&&playerPos.z-PLAYER_RADIUS<b.max.z)){
-      zipline.stop();playerPos.copy(beforeRide);playerVel.set(0,-1,0);
+    const distance=beforeRide.distanceTo(playerPos);
+    const obstacles=nearby(playerPos,distance+PLAYER_RADIUS);
+    const steps=Math.max(1,Math.ceil(distance/.28));
+    const sample=new THREE.Vector3();
+    for(let i=1;i<=steps;i++){
+      sample.lerpVectors(beforeRide,playerPos,i/steps);
+      if(!obstacles.some(b=>!b.bridgeDeck && b.max.y>sample.y+1e-5 && b.min.y<sample.y+PLAYER_HEIGHT &&
+        sample.x+PLAYER_RADIUS>b.min.x&&sample.x-PLAYER_RADIUS<b.max.x&&sample.z+PLAYER_RADIUS>b.min.z&&sample.z-PLAYER_RADIUS<b.max.z))continue;
+      zipline.stop();playerPos.copy(beforeRide);playerVel.set(0,-1,0);break;
     }
   }
   if(deployed){
@@ -1390,7 +1411,10 @@ function updateSimulation(dt) {
   const interactionView=Math.max(phonePosed ? .7 : 0,hackingDevice.pose,missionPosed&&!crime.onAccidentDuty?(missionAction.kind==='carry' ? .40 : .78):0);
   hackView=THREE.MathUtils.damp(hackView,interactionView*(1-Math.min(1,horizSpeed/3)),8,dt);
   shoulderOffset += ((grappleActive ? -1.65 : (hackingDevice.pose||missionPosed||phonePosed) ? (phonePosed?-.60:.60)*hackView : armed && gear.mode ? 1.25 : 0) - shoulderOffset) * (1-Math.exp(-dt*14));
-  pivot.addScaledVector(right,shoulderOffset);
+  if(shoulderOffset){
+    const side=right.clone().multiplyScalar(Math.sign(shoulderOffset));
+    pivot.addScaledVector(side,clearViewDistance(pivot,side,Math.abs(shoulderOffset),activeColliders));
+  }
   // Leave the left side of the live city view open for loadout cards.
   const previewOffset = !deployed && gameOver.hidden && window.innerWidth > 650 ? -camera.getFilmWidth() * 0.23 : 0;
   if (camera.filmOffset !== previewOffset) {
@@ -1407,19 +1431,11 @@ function updateSimulation(dt) {
     Math.cos(viewYaw) * Math.cos(viewPitch)
   ).multiplyScalar(cameraDistance);
 
-  let targetDist = cameraDistance;
+  // Sweep the whole camera boom so a thin rail cannot fall between
+  // point samples. Retract immediately, ease back out once clear.
   const probeDir = camOffset.normalize();
-  const probe = new THREE.Vector3();
-  for (let d = 1.0; d <= cameraDistance; d += 0.35) {
-    const p = probe.copy(pivot).addScaledVector(probeDir, d);
-    const hit = activeColliders.some((b) => b.containsPoint(p));
-    if (hit) {
-      targetDist = Math.max(1.2, d - 0.35);
-      break;
-    }
-  }
-
-  smoothedCamDist = THREE.MathUtils.lerp(smoothedCamDist, targetDist, Math.min(1, 14 * dt));
+  const targetDist=clearViewDistance(pivot,probeDir,cameraDistance,activeColliders);
+  smoothedCamDist=Math.min(targetDist,THREE.MathUtils.lerp(smoothedCamDist,targetDist,Math.min(1,14*dt)));
   impactShake = Math.max(0, impactShake - dt * 1.9);
   camera.position.copy(pivot).addScaledVector(probeDir, smoothedCamDist);
   if (settings.shake && impactShake > 0) { camera.position.x += (Math.random() - 0.5) * impactShake; camera.position.y += (Math.random() - 0.5) * impactShake * 0.7; }

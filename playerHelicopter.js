@@ -18,7 +18,7 @@ export function createPlayerHelicopter(scene,{nearby,pads,fleet,cars,aircraft,wa
   const land=(x,z)=>{const r=Math.max(Math.abs(x),Math.abs(z));return r<islandHalf-5||r>mainlandEdge+5&&r<mainlandOuter-5;};
   function blocked(p,r=radius){
     return nearby(p,r+3).some(b=>{
-      if(b.bridgeDeck){const y=b.surfaceY(p.x,p.z);return y!==null&&p.y<y-.12&&p.y+3>y-1;}
+      if(b.bridgeDeck){const y=b.surfaceY(p.x,p.z);return y!==null&&p.y<y-.12&&p.y+3.6>b.undersideY(p.x,p.z);}
       return b.max.y>p.y+.20&&b.min.y<p.y+3.6&&p.x+r>b.min.x&&p.x-r<b.max.x&&p.z+r>b.min.z&&p.z-r<b.max.z;
     });
   }

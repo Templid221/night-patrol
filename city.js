@@ -3,10 +3,10 @@ import {personalCars} from './fleetModels.js?v=81';
 import {createBatmobile} from './batmobile.js';
 import {brickPaving,wetAsphalt} from './paving.js?v=88';
 export { landmarks };
-import {buildCivic, landmarks, districtSites} from './civic.js?v=57';
+import {buildCivic, landmarks, districtSites} from './civic.js?v=89';
 import { createDistricts } from './spatial.js';
-import { buildStreetLife } from './streetLife.js?v=87';
-import { buildHarborTraffic, BRIDGE_LAYOUT, BRIDGE_DECK_WIDTH, shoreSegments } from './harborTraffic.js?v=86';
+import { buildStreetLife } from './streetLife.js?v=89';
+import { buildHarborTraffic, BRIDGE_LAYOUT, BRIDGE_DECK_WIDTH, shoreSegments } from './harborTraffic.js?v=89';
 
 function createSeededRandom(seed) {
   let state = seed >>> 0;
@@ -304,7 +304,7 @@ function buildOvercastSky(scene) {
 
 // The island extends past the last city block, leaving room for a continuous
 // waterfront promenade. Water shares the city's fog so its horizon is seamless.
-function buildGothamHarbor(scene, islandHalf, waterLevel, walkway) {
+function buildGothamHarbor(scene, islandHalf, waterLevel, walkway, solidBounds) {
   const uniforms = THREE.UniformsUtils.merge([
     THREE.UniformsLib.fog,
     {
@@ -394,6 +394,7 @@ function buildGothamHarbor(scene, islandHalf, waterLevel, walkway) {
     const mesh = new THREE.Mesh(unit, material);
     mesh.position.set(x, y, z);
     mesh.scale.set(w, h, d);
+    solidBounds(x,z,w,d,y-h/2,y+h/2,true);
     scene.add(mesh);
   }
 
@@ -432,6 +433,7 @@ function buildGothamHarbor(scene, islandHalf, waterLevel, walkway) {
       const edge = side * (islandHalf - 2.1);
       for (const [axis,x,z] of [['z',along,edge],['x',edge,along]]) {
         if(BRIDGE_LAYOUT.some(b=>b.axis===axis && b.sign===side && Math.abs(b.offset-along)<BRIDGE_DECK_WIDTH/2+2))continue;
+        solidBounds(x,z,.52,.52,.05,.92,true);
         posts.setMatrixAt(index, matrix.makeTranslation(x, 0.425, z));
         heads.setMatrixAt(index, matrix.makeTranslation(x, 0.86, z));
         index++;
@@ -448,6 +450,7 @@ function buildGothamHarbor(scene, islandHalf, waterLevel, walkway) {
   };
 }
 
+import {solidMember} from './collisionShapes.js';
 export function buildGothamCity(scene) {
   const rand = createSeededRandom(4099);
   const colliders = [];
@@ -470,7 +473,8 @@ export function buildGothamCity(scene) {
     _q.setFromEuler(_e.set(0, ry, 0));
     const matrix=new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),_q,new THREE.Vector3(sx,sy,sz));
     props[kind].push(matrix);
-    if(!kind.startsWith('beacon')){
+    if(kind==='cone')taper(x,z,y-sy/2,sy,sx,4);
+    else{
       const b=new THREE.Box3(new THREE.Vector3(-0.5,-0.5,-0.5),new THREE.Vector3(0.5,0.5,0.5)).applyMatrix4(matrix);
       b.noGrapple=true;colliders.push(b);
     }
@@ -572,7 +576,7 @@ export function buildGothamCity(scene) {
   islandGround.noGrapple = true;
   colliders.push(islandGround);
   const sidewalkMat = brickPaving();
-  const updateWater = buildGothamHarbor(scene, islandHalf, waterLevel, sidewalkMat);
+  const updateWater = buildGothamHarbor(scene, islandHalf, waterLevel, sidewalkMat, solidBounds);
   const { updateVessels, boatBounds, bridgeRoutes, mainlandEdge, mainlandOuter } = buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, envMap, asphalt:streetMat, paving:sidewalkMat });
   const {update:updateCivic,fleet} = buildCivic(scene, colliders, bridgeRoutes, [islandHalf, mainlandEdge, mainlandOuter],benches);
   const updateHarbor = (dt,rider) => {
@@ -713,7 +717,16 @@ export function buildGothamCity(scene) {
   archBatch('crownGlow', unitBox, crownGlowMat, false);
   archBatch('spire', unitSpire, new THREE.MeshStandardMaterial({color:0x87919f,metalness:0.63,roughness:0.35,envMap}), true);
 
+  // Match the taper of the octagonal stone spires, including each
+  // flared base tier. Retain a usable perch at the narrow tip.
+  function taper(x,z,y,height,width,slices){
+    for(let i=0;i<slices;i++){
+      const span=width*(1-.95*i/slices);
+      solidBounds(x,z,span,span,y+height*i/slices,y+height*(i+1)/slices,true);
+    }
+  }
   function archBox(kind, x, y, z, w, h, d) {
+    if(kind==='spire')taper(x,z,y-h/2,h,w,h>5?10:3);
     architecture.get(kind).matrices.push(new THREE.Matrix4().compose(
       archPosition.set(x, y, z), archRotation, archScale.set(w, h, d)
     ));
@@ -764,9 +777,8 @@ export function buildGothamCity(scene) {
     const add = (x, z, pw, pd) => {
       archBox('parapet', x, centerY, z, pw, height, pd);
       if (detailed) archBox('cornice', x, roofY + height + 0.055, z, pw + 0.10, 0.11, pd + 0.1);
-      // The taller walkable top-floor parapets are solid. Lower setback
-      // coping is deliberately within the normal player step height.
-      solidBounds(x,z,pw,pd,roofY,roofY+height,true);
+      const lip=detailed ? .1 : 0;
+      solidBounds(x,z,pw+lip,pd+lip,roofY,roofY+height+(detailed ? .11 : 0),true);
     };
     add(cx, cz - d / 2 + thickness / 2, w, thickness);
     if (station) {
@@ -897,9 +909,9 @@ export function buildGothamCity(scene) {
         archBox('spire',cx,y+0.8+spireH*(0.045+i*0.08),cz,w,spireH*0.09,w);
       }
       archBox('spire', cx, y + 0.8 + spireH / 2, cz, diameter, spireH, diameter);
-      solidBounds(cx, cz, diameter * 0.65, diameter * 0.65, y + 0.8, y + 0.8 + spireH);
+      solidBounds(cx,cz,crownW+.32,crownD+.32,y,y+.8,true);
       inst(random() > 0.5 ? 'beacon' : 'beaconAlt', cx, y + spireH + 1.01, cz, 0.52, 0.52, 0.52);
-      if (detailed) roofPerches.push(new THREE.Vector3(cx, y + 0.8 + spireH, cz));
+      if (detailed) roofPerches.push(new THREE.Vector3(cx, y + 1.27 + spireH, cz));
       if (w > 11 && d > 11 && random() > 0.60) {
         addWaterTower(cx - w * 0.35, cz + d * 0.35, y - crownH, 0.72);
       }
@@ -972,8 +984,9 @@ export function buildGothamCity(scene) {
     wing.rotation.x = 0.4;
     scene.add(wing);
 
-    solidBounds(cx,cz,1.4,1.4,roofY+1.35,roofY+2.65,true);
-    roofPerches.push(new THREE.Vector3(cx,roofY+2.7,cz));
+    const wingBounds=new THREE.Box3().setFromObject(wing);
+    wingBounds.noGrapple=true;colliders.push(wingBounds);
+    roofPerches.push(new THREE.Vector3(cx,wingBounds.max.y,cz));
   }
 
   function addJusticeHall(cx, cz) {
@@ -1047,7 +1060,7 @@ export function buildGothamCity(scene) {
     solidBounds(cx,cz+2,25,25,20.9,26.7,true);
     for(let i=0;i<6;i++){
       const angle=i*Math.PI/12,radius=8.4*Math.cos(angle);
-      solidBounds(cx,cz+2,radius*1.6,radius*1.6,26.4,26.4+8.4*Math.sin((i+1)*Math.PI/12),true);
+      solidBounds(cx,cz+2,radius*2,radius*2,26.4,26.4+8.4*Math.sin((i+1)*Math.PI/12),true);
     }
     solidBounds(cx,cz+2,4.4,4.4,32.4,35.6,true);
     solidBounds(cx,cz+2,2.2,1.4,35.8,38.9,true);
@@ -1240,7 +1253,14 @@ export function buildGothamCity(scene) {
     const airship = new THREE.Group();
     // Place it beyond the central rooftops and near the default view line.
     airship.position.set(29, 227, -154);
-    solidBounds(29,-154,62,43,206,248,true);
+    for(let i=-6;i<6;i++){
+      const fraction=Math.min(Math.abs(i),Math.abs(i+1))/6;
+      const scale=Math.sqrt(1-fraction*fraction);
+      solidBounds(29,-154,72*scale+1,50*scale+1,227+i*4,231+i*4,true);
+    }
+    solidBounds(29,-154,7.5,6,194.35,197.65,true);
+    for(const dx of [-3,3])for(const dz of [-2.25,2.25])
+      solidBounds(29+dx,-154+dz,.12,.12,196.25,203.75,true);
     const envelope = new THREE.Mesh(
       new THREE.SphereGeometry(1, 32, 20),
       new THREE.MeshStandardMaterial({ color: 0x982d3c, roughness: 0.38, metalness: 0.28, emissive: 0x26080e, emissiveIntensity: 0.32 })
@@ -1336,8 +1356,7 @@ export function buildGothamCity(scene) {
     function pin(dx,dz,y,h,w) {
       archBox('spire',x+dx,y+h/2,z+dz,w,h,w);
       inst('beacon',x+dx,y+h,z+dz,0.65,0.65,0.65);
-      roofPerches.push(new THREE.Vector3(x+dx,y+h,z+dz));
-      solidBounds(x+dx,z+dz,w*0.45,w*0.45,y,y+h);
+      roofPerches.push(new THREE.Vector3(x+dx,y+h+.325,z+dz));
     }
     if(kind==='clock') {
       const neck=tier(0,0,24,24,roof,166,0);
@@ -1364,6 +1383,7 @@ export function buildGothamCity(scene) {
         clock.position.set(x+Math.sin(angle)*10.6,neck+12,z+Math.cos(angle)*10.6);
         clock.rotation.y=angle;
         scene.add(clock);
+        solidBounds(clock.position.x,clock.position.z,i%2?.1:16.2,i%2?16.2:.1,neck+3.9,neck+20.1,true);
       }
     } else if(kind==='observatory') {
       const drum=tier(0,0,30,30,roof,36,1);
@@ -1372,7 +1392,7 @@ export function buildGothamCity(scene) {
       scene.add(dome);
       for(let i=0;i<7;i++) {
         const radius=14*Math.cos(i*Math.PI/14);
-        solidBounds(x,z,radius*1.56,radius*1.56,drum,drum+14*Math.sin((i+1)*Math.PI/14));
+        solidBounds(x,z,radius*2,radius*2,drum,drum+14*Math.sin((i+1)*Math.PI/14));
       }
       const telescope=new THREE.Mesh(new THREE.CylinderGeometry(1.65,2,17,16),trimMat);
       telescope.position.set(x,drum+13,z+10);
@@ -1386,6 +1406,8 @@ export function buildGothamCity(scene) {
       telescope.add(rim,lens);
       telescope.rotation.z=-0.38;
       scene.add(telescope);
+      solidMember(colliders,telescope.localToWorld(new THREE.Vector3(0,-8.5,0)),
+        telescope.localToWorld(new THREE.Vector3(0,9.12,0)),4);
       roofPerches.push(new THREE.Vector3(x,drum+14,z));
     } else if(kind==='cathedral') {
       for(const side of [-1,1]) {
@@ -1422,6 +1444,7 @@ export function buildGothamCity(scene) {
         new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(glass)}));
       rose.position.set(x,roof+9,z+5.2);
       scene.add(rose);
+      solidBounds(x,z+5.2,14.6,.1,roof+1.7,roof+16.3,true);
     } else {
       // Riveted gantries, counterweights, cables and suspended cargo hooks.
       for(const side of [-1,1]) {
@@ -1430,10 +1453,16 @@ export function buildGothamCity(scene) {
           archBox('bronze',x+dx+leg*2,roof+17,z,1.3,34,3);
           solidBounds(x+dx+leg*2,z,1.3,3,roof,roof+34);
         }
-        for(let h=2;h<34;h+=4) archBox('rib',x+dx,roof+h,z,4,0.52,1.3);
+        for(let h=2;h<34;h+=4){
+          archBox('rib',x+dx,roof+h,z,4,0.52,1.3);
+          solidBounds(x+dx,z,4,1.3,roof+h-.26,roof+h+.26,true);
+        }
         archBox('bronze',x+dx,roof+34,z+6,4,2,32);
         solidBounds(x+dx,z+6,4,32,roof+33,roof+35);
         archBox('towerFar3',x+dx,roof+37,z-6,5,4,6);
+        solidBounds(x+dx,z-6,5,6,roof+35,roof+39,true);
+        solidBounds(x+dx,z+20,.16,.16,roof+18.5,roof+33.5,true);
+        solidBounds(x+dx,z+20,1.5,1.5,roof+17.25,roof+18.75,true);
         archBox('rib',x+dx,roof+26,z+20,0.16,15,0.16);
         archBox('bronze',x+dx,roof+18,z+20,1.5,1.5,1.5);
         inst('beacon',x+dx,roof+35.5,z+21,0.7,0.7,0.7);
@@ -1450,6 +1479,7 @@ export function buildGothamCity(scene) {
       new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(board)}));
     plaque.position.set(x,8,z+18);
     scene.add(plaque);
+    solidBounds(x,z+18,22,.12,6.8,9.2,true);
   }
 
   function buildBlock(gx, gz, random, detailed) {
@@ -1510,6 +1540,7 @@ export function buildGothamCity(scene) {
   const curbMesh = new THREE.InstancedMesh(curbGeo, curbMat, curbInstances.length);
   curbInstances.forEach((c, i) => {
     _sidewalkPos.set(c.x, c.y, c.z); _sidewalkQuat.identity(); _sidewalkScale.set(c.w, c.h, c.d);
+    solidBounds(c.x,c.z,c.w,c.d,c.y-c.h/2,c.y+c.h/2,true);
     curbMesh.setMatrixAt(i, new THREE.Matrix4().compose(_sidewalkPos, _sidewalkQuat, _sidewalkScale));
   });
   curbMesh.instanceMatrix.needsUpdate = true;

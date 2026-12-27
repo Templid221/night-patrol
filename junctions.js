@@ -8,7 +8,31 @@ function phase(axis,time) {
   const t=time%PERIOD-(axis==='x'?0:10);
   return t>=0 && t<6.5 ? 2 : t>=6.5 && t<8.5 ? 1 : 0;
 }
-export function junctions(scene,spacing,land) {
+// The renderer and collision index share the same mounting coordinates.
+// Keep the bridge-side corners clear for pedestrians at either end.
+export function signalMounts(bridges,spacing){
+  const approaches=new Map();
+  const key=(x,z)=>x*10000+z;
+  for(const b of bridges){
+    for(const end of [b.start,b.end]){
+      const along=b.sign*(b.islandHalf+end);
+      const center=(Math.floor(along/spacing)+.5)*spacing;
+      const id=b.axis==='x'?key(center,b.offset):key(b.offset,center);
+      approaches.set(id,{axis:b.axis,direction:Math.sign(along-center),margin:b.width/2+1});
+    }
+  }
+  return (x,z,k)=>{
+    const yaw=k*Math.PI/2,c=Math.round(Math.cos(yaw)),s=Math.round(Math.sin(yaw));
+    let dx=9*(c-s),dz=-9*(s+c);
+    const bridge=approaches.get(key(x,z));
+    if(bridge?.axis==='x' && Math.sign(dx)===bridge.direction)dz=Math.sign(dz)*bridge.margin;
+    if(bridge?.axis==='z' && Math.sign(dz)===bridge.direction)dx=Math.sign(dx)*bridge.margin;
+    const px=x+dx,pz=z+dz,reach=Math.abs(dx*c-dz*s)-3.2;
+    const arm=reach+.4;
+    return {yaw,c,s,px,pz,arm,ax:px-(arm/2-.1)*c,az:pz+(arm/2-.1)*s,hx:px-reach*c,hz:pz+reach*s};
+  };
+}
+export function junctions(scene,spacing,land,mount=signalMounts([],spacing)) {
   const heads=[];
   const hardware=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial({
     color:0x252730,metalness:0.48,roughness:0.52
@@ -126,11 +150,9 @@ export function junctions(scene,spacing,land) {
         const x=(i+0.5)*spacing,z=(j+0.5)*spacing;
         if(!valid(x,z)) continue;
         for(let k=0;k<4;k++){
-          const yaw=k*Math.PI/2,c=Math.cos(yaw),s=Math.sin(yaw);
-          const px=x+9*c-9*s,pz=z-9*s-9*c;
-          const hx=px-5.8*c,hz=pz+5.8*s;
+          const {yaw,c,s,px,pz,arm,ax,az,hx,hz}=mount(x,z,k);
           add(hardware,px,3.15,pz,0.19,6.3,0.19,yaw);
-          add(hardware,px-3*c,6.2,pz+3*s,6.2,0.15,0.15,yaw);
+          add(hardware,ax,6.2,az,arm,0.15,0.15,yaw);
           add(hardware,hx,5.39,hz,0.59,1.6,0.43,yaw);
           heads.push({axis:k%2?'x':'z',x,z});
           for(let row=0;row<3;row++){

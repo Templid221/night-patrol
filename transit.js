@@ -1,3 +1,4 @@
+import {solidMember} from './collisionShapes.js';
 // Four avenue-aligned cables share a hub on the central clock tower.
 export function buildZipline(scene,colliders,startY,endX,endY) {
   const rail=new THREE.MeshStandardMaterial({color:0x384657,metalness:0.68,roughness:0.38});
@@ -12,26 +13,35 @@ export function buildZipline(scene,colliders,startY,endX,endY) {
     {name:'West Coventry',start:hub,end:new THREE.Vector3(-endX,endY,29)},
     {name:'South Docks',start:junction,end:new THREE.Vector3(29,endY,endX)}
   ];
-  function part(parent,mat,x,y,z,w,h,d){
+  function part(parent,mat,x,y,z,w,h,d,register=true){
     const mesh=new THREE.Mesh(box,mat);
-    mesh.position.set(x,y,z);mesh.scale.set(w,h,d);parent.add(mesh);return mesh;
+    mesh.position.set(x,y,z);mesh.scale.set(w,h,d);parent.add(mesh);
+    if(parent===scene && register){
+      const bounds=new THREE.Box3().setFromObject(mesh);
+      bounds.noGrapple=true;colliders.push(bounds);
+    }
+    return mesh;
   }
   function deck(x,y,z,w,d){
-    part(scene,rail,x,y-0.35,z,w,0.7,d);
+    part(scene,rail,x,y-0.35,z,w,0.7,d,false);
     colliders.push(new THREE.Box3(new THREE.Vector3(x-w/2,y-0.7,z-d/2),new THREE.Vector3(x+w/2,y,z+d/2)));
   }
   // The old departure platform stays accessible from the starting rooftop,
   // and a short walkway links it to the north and south boarding junction.
   deck(0,startY,18.5,7,29);
   deck(14.5,startY,29,36,7);
-  for(const x of [-3.25,3.25])part(scene,amber,x,startY+0.03,18.5,0.15,0.06,29);
+  for(const x of [-3.25,3.25])part(scene,amber,x,startY+0.03,14.5,0.15,0.06,21);
   function gate(position,axisX){
+    // Set posts back to the corners so intersecting routes and the
+    // clock tower approach have unobstructed boarding lanes.
+    const shift=position===hub||position===junction?3.5:0;
+    const px=position.x+(axisX?shift:0),pz=position.z+(axisX?0:shift);
     for(const side of [-1,1]){
-      part(scene,rail,position.x+(axisX?0:side*3.5),position.y+2.1,position.z+(axisX?side*3.5:0),0.38,4.2,0.38);
-      part(scene,ice,position.x+(axisX?0:side*3.5),position.y+2.6,position.z+(axisX?side*3.5:0),0.41,1.9,0.41);
+      part(scene,rail,px+(axisX?0:side*3.5),position.y+2.1,pz+(axisX?side*3.5:0),0.38,4.2,0.38);
+      part(scene,ice,px+(axisX?0:side*3.5),position.y+2.6,pz+(axisX?side*3.5:0),0.41,1.9,0.41);
     }
-    part(scene,rail,position.x,position.y+4.2,position.z,axisX?0.48:7.4,0.36,axisX?7.4:0.48);
-    part(scene,amber,position.x,position.y+4.45,position.z,axisX?0.5:7.4,0.15,axisX?7.4:0.5);
+    part(scene,rail,px,position.y+4.2,pz,axisX?0.48:7.4,0.36,axisX?7.4:0.48);
+    part(scene,amber,px,position.y+4.45,pz,axisX?0.5:7.4,0.15,axisX?7.4:0.5);
   }
   gate(hub,true);gate(junction,false);
   function sign(position,name,axisX){
@@ -43,6 +53,8 @@ export function buildZipline(scene,colliders,startY,endX,endY) {
     mesh.position.copy(position);mesh.position.y+=5.5;
     if(axisX)mesh.rotation.y=Math.PI/2;
     scene.add(mesh);
+    const bounds=new THREE.Box3().setFromObject(mesh).expandByScalar(.04);
+    bounds.noGrapple=true;colliders.push(bounds);
   }
   sign(hub,'ZIPLINE HUB',true);
   const riders=[];
@@ -71,7 +83,10 @@ export function buildZipline(scene,colliders,startY,endX,endY) {
         const p=sample(route,new THREE.Vector3(),i/96,lane);p.y+=4;path.push(p);
         if(!lane && i%4===2)part(scene,ice,p.x,p.y,p.z,axisX?1.6:0.18,0.18,axisX?0.18:1.6);
       }
-      scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path),96,0.055,5,false),rail));
+      const curve=new THREE.CatmullRomCurve3(path);
+      const centers=curve.getSpacedPoints(96);
+      for(let i=1;i<centers.length;i++)solidMember(colliders,centers[i-1],centers[i],.11);
+      scene.add(new THREE.Mesh(new THREE.TubeGeometry(curve,96,0.055,5,false),rail));
     }
     for(const direction of [-1,1])for(let i=0;i<4;i++){
       const rider=new THREE.Group();
@@ -109,7 +124,7 @@ export function buildZipline(scene,colliders,startY,endX,endY) {
     ride={route,returning,age:0,start:pos.clone()};
     return {heading:route.heading+(returning?Math.PI:0),destination:returning?'Central Hub':route.name};
   }
-  const handle=part(scene,amber,0,0,0,0.13,1,0.13);handle.visible=false;
+  const handle=part(scene,amber,0,0,0,0.13,1,0.13,false);handle.visible=false;
   function update(dt,pos,active){
     elapsed+=dt;
     for(const {rider,route,direction,phase} of riders){
@@ -122,7 +137,10 @@ export function buildZipline(scene,colliders,startY,endX,endY) {
     ride.age+=dt;
     const t=THREE.MathUtils.clamp((ride.age-0.65)*89/ride.route.length,0,1);
     sample(ride.route,pos,ride.returning?1-t:t);
-    pos.lerp(ride.start,1-THREE.MathUtils.smoothstep(ride.age,0,0.65));
+    if(!ride.returning && ride.route.start===junction && ride.start.z<25){
+      if(ride.age<.3)pos.copy(ride.start).lerp(hub,THREE.MathUtils.smoothstep(ride.age,0,.3));
+      else pos.lerp(hub,1-THREE.MathUtils.smoothstep(ride.age,.3,.65));
+    }else pos.lerp(ride.start,1-THREE.MathUtils.smoothstep(ride.age,0,.65));
     handle.visible=ride.age>=0.65;handle.position.copy(pos);handle.position.y+=3.52;
     if(t===1)stop();
   }
