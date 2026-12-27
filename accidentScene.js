@@ -76,12 +76,19 @@ export function createAccidentScene(scene){
     if(call.cop && call.cop.mesh.visible && call.cop.mesh.position.distanceTo(call.pos)<20 && call.phase!=='unload' && call.phase!=='transport'){
       call.investigate=(call.investigate||0)+dt;
       const start=atVehicle(call.cop,-1);
-      const a=call.phase==='treat'&&t>10?Math.max(0,1-(t-10)/5):Math.min(1,call.investigate/3);
-      const target=loc.clone().add(new THREE.Vector3(-1.7,0,1.3));
-      const p=start.clone().lerp(target,a);
-      if(a===1){p.x+=Math.sin(call.investigate*.7)*.8;p.z+=Math.cos(call.investigate*.7)*.65;}
-      pose(officer,p,Math.atan2(loc.x-p.x,loc.z-p.z),call.investigate,a<1?1:.32);
-      officer.arms[0].rotation.x=a===1?-.8:officer.arms[0].rotation.x;
+      // Check the casualty until the stretcher team arrives, then clear their path.
+      const handoff=call.phase==='treat'?THREE.MathUtils.smoothstep(t,1,3.5):0;
+      const progress=THREE.MathUtils.smoothstep(call.investigate,0,3)*(1-handoff);
+      const target=loc.clone().add(new THREE.Vector3(-.88,0,.25));
+      const p=start.clone().lerp(target,progress);
+      const assisting=progress>.97;
+      pose(officer,p,Math.atan2(loc.x-p.x,loc.z-p.z),call.investigate,assisting?0:1,assisting);
+      if(assisting){
+        officer.root.rotation.x=.42+.05*Math.sin(call.investigate*3);
+        officer.arms[0].rotation.x=-1.35+.13*Math.sin(call.investigate*3);
+        officer.arms[1].rotation.x=-1.18;
+      }
+      if(handoff===1)officer.root.visible=false;
     }
     if(call.phase==='transport')return;
     rear.copy(atVehicle(ambulance,0,ambulance.halfW+.9));

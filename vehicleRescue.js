@@ -126,6 +126,16 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
   function newJob(car,phase){
     return {car,phase,age:0,work:0,origin:car.mesh.position.clone(),retryAt:0};
   }
+  // Reserve the winching area through departure, including the trailer.
+  // Distant incidents still get independent crews.
+  function pickupBusy(car){
+    const p=car.mesh.position;
+    for(const [unit,job] of jobs){
+      if(job.phase==='deliver' ? unit.mesh.position.distanceToSquared(p)<32**2 :
+        job.car.mesh.position.distanceToSquared(p)<24**2)return true;
+    }
+    return false;
+  }
   function start(driven){
     for(let i=queue.length-1;i>=0;i--)if(!queue[i].damage){
       const car=queue[i];car.recoveryPending=false;car.playerRecovery=false;car.accidentHold=0;
@@ -153,7 +163,7 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
     for(const unit of ordered){
       if(!unit.ready||unit.recoveryPending||jobs.has(unit)||unit.claimed&&unit!==driven)continue;
       const index=queue.findIndex(car=>car!==unit&&!car.onFire&&!car.needsFireResponse&&
-        (car!==driven||car.playerRecovery)&&(car.recoveryRetryAt||0)<=clock);
+        (car!==driven||car.playerRecovery)&&(unit===driven||canTow(car))&&!pickupBusy(car)&&(car.recoveryRetryAt||0)<=clock);
       if(index<0)continue;
       const car=queue[index];
       if(!activate(unit,car.mesh.position,unit===driven))continue;
@@ -248,8 +258,8 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
     if(!fireJob)return;
     const car=fireJob.car,p=car.mesh.position;
     if(car.onFire||car.needsFireResponse){
-      if(tender.mesh.position.distanceTo(p)>15){tender.parkedForResponse=false;drive(tender,p,dt,23);return;}
-      tender.parkedForResponse=true;fireJob.work+=dt;
+      if(tender.mesh.position.distanceTo(p)>(tender.parkedForResponse?20:15)){tender.parkedForResponse=false;drive(tender,p,dt,23);return;}
+      parkResponder(tender,dt);fireJob.work+=dt;
       if(car.onFire)extinguish(dt,target.copy(p).add(new THREE.Vector3(0,car.height*.5,0)));
       car.fireIntensity=Math.max(.08,1-fireJob.work/8);
       if(fireJob.work<8)return;
@@ -295,7 +305,9 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
       if(alpha===1){
         job.shop=nearestShop(job.origin);job.destination=job.shop.clone();job.destination.z+=10;
         const pickup=playerRecoveries.get(car);if(pickup)pickup.point=job.shop;
-        job.phase='deliver';job.age=0;unit.serviceBusy=false;unit.parkedForResponse=false;unit.siren=true;unit.goal=unit.curb=null;
+        job.phase='deliver';job.age=0;unit.serviceBusy=false;unit.parkedForResponse=false;unit.siren=true;
+        // Start the return route on this street, never across town at the depot.
+        unit.goal=nearest(mesh.position);unit.curb=unit.avoid=unit.recoveryPass=null;unit.trafficWait=0;
       }
     }else{
       const before=mesh.position.clone();
