@@ -1,6 +1,6 @@
 import {fleetViews} from './fleetModels.js?v=41';
 import {updateBrakeLights,resetVehicleLights} from './vehicleLights.js';
-import {createPedestrianTraffic,createRoadPedestrians} from './pedestrianTraffic.js?v=74';
+import {createPedestrianTraffic,createRoadPedestrians} from './pedestrianTraffic.js?v=75';
 import {createTrafficTurns} from './trafficTurns.js';
 import { junctions, trafficGrid } from './junctions.js?v=69';
 // streetLife.js
@@ -665,14 +665,18 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     car.hornTick=time;car.hornTarget=null;
     car.nextHorn=time+9+(car.id%7)*1.2;
   }
-  function updatePedestrianHorn(car,dt,gap,speed,waitingForSignal=false){
+  function updatePedestrianHorn(car,dt,gap,speed,waitingForSignal=false,playerBlocking=false){
     if(gap>9||speed>1.2||waitingForSignal||car.siren||car.accidentHold>0||car.pulledOver){
       car.pedestrianWait=0;
       return false;
     }
+    if(car.pedestrianWaitForPlayer!==playerBlocking){
+      car.pedestrianWaitForPlayer=playerBlocking;car.pedestrianWait=0;
+    }
     car.pedestrianWait=(car.pedestrianWait||0)+dt;
-    if(car.pedestrianWait>=3.8+((car.id||0)%5)*.45&&time>=(car.nextPedestrianHorn||0)){
-      car.hornTick=time;car.hornTarget=null;
+    const delay=(playerBlocking?1.8:3.8)+((car.id||0)%5)*.45;
+    if(car.pedestrianWait>=delay&&time>=(car.nextPedestrianHorn||0)){
+      car.hornTick=time;car.hornTarget=playerBlocking?'player-on-foot':null;
       car.nextPedestrianHorn=time+6+((car.id||0)%4)*.8;
       car.nextHorn=time+6;
     }
@@ -684,13 +688,15 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
     const gap=roadPedestrians.clearance(unit,yaw);
     const limit=roadPedestrians.safeSpeed(gap,dt);
     unit.yieldingPedestrians=Number.isFinite(gap);
-    updatePedestrianHorn(unit,dt,gap,Math.min(Math.abs(unit.pedestrianSpeed||0),limit));
+    updatePedestrianHorn(unit,dt,gap,Math.min(Math.abs(unit.pedestrianSpeed||0),limit),false,roadPedestrians.playerClearance(unit,yaw)<=Math.min(9,gap+1));
     return limit;
   }
   const oldTrafficPosition=new THREE.Vector3();
   let spawnClock=0;
-  function updateTraffic(dt, observer,freeRoam=false,drivenSpeed=0) {
+  function updateTraffic(dt, observer,freeRoam=false,drivenSpeed=0,onFoot=false,playerRadius=.75) {
     time+=dt;
+    // The player participates in road avoidance only, never in civilian combat targets.
+    roadPedestrians.setPlayer(onFoot&&!controlled?observer:null,playerRadius);
     playerRoadSpeed=drivenSpeed;
     if(controlled?.hornTimer)controlled.hornTimer=Math.max(0,controlled.hornTimer-dt);
     collectPriorityLanes(observer,drivenSpeed);
@@ -833,7 +839,8 @@ export function buildStreetLife(scene, { fleet, batmobile, jokermobile, district
       car.actualSpeed=car.pedestrianSpeed=travelled/Math.max(dt,.001);
       const waitingForSignal=Boolean(approach&&approach.distance>=12&&approach.distance<27&&!signals.greenFor(approach,time)&&!ignoreRed);
       updateBrakeLights(car,dt,car.actualSpeed,previousSpeed,crossingSpeed<previousSpeed,!car.moving||car.pulledOver);
-      if(!updatePedestrianHorn(car,dt,crossingGap,car.actualSpeed,waitingForSignal))updateJamHorn(car,dt,approach);
+      const playerBlocking=roadPedestrians.playerClearance(car,oldYaw)<=Math.min(9,crossingGap+1);
+      if(!updatePedestrianHorn(car,dt,crossingGap,car.actualSpeed,waitingForSignal,playerBlocking))updateJamHorn(car,dt,approach);
       const radius=Math.max(Math.abs(car.mesh.position.x),Math.abs(car.mesh.position.z));
       const limit=radius>waterfront[0]&&radius<waterfront[1]?80:50;
       if(!car.citationCooldown&&car.actualSpeed*3.6>limit+1)car.speedViolation=9;

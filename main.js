@@ -15,7 +15,7 @@ import { createDriving } from './driving.js?v=71';
 import { createMinimap } from './minimap.js?v=68';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=hub31';
-import { buildGothamCity, landmarks } from './city.js?v=74';
+import { buildGothamCity, landmarks } from './city.js?v=75';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=53';
@@ -1221,7 +1221,8 @@ function updateSimulation(dt) {
   }
   if(playerHeli.riding){grounded=false;playerVel.set(0,0,0);}
   if (driving.car && deployed) driving.update(dt,keys,playerPos,crime.movementFactor);
-  updateTraffic(dt,playerPos,selectedMode==='roam',driving.car?driving.speed:0);
+  const onFoot=deployed&&!driving.car&&!playerHeli.riding&&!zipline.riding&&!grappleActive;
+  updateTraffic(dt,playerPos,selectedMode==='roam',driving.car?driving.speed:0,onFoot,PLAYER_RADIUS);
   if (grappleActive) pullGrapple(dt);
   const activeColliders = getDynamicColliders();
 

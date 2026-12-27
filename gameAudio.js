@@ -494,7 +494,7 @@ export function createHornAudio(){
         heard.set(car,car.hornTick);
         if(!enabled||car===controlled)continue;
         const d=car.mesh.position.distanceTo(player);
-        const targeting=controlled&&car.hornTarget===controlled;
+        const targeting=controlled?car.hornTarget===controlled:car.hornTarget==='player-on-foot';
         if(d<75&&(!nearest||targeting&&!targeted||Boolean(targeting)===targeted&&d<distance)){
           nearest=car;distance=d;targeted=Boolean(targeting);
         }

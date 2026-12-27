@@ -48,8 +48,10 @@ export function createPedestrianTraffic(){
 // A crossing occupies the whole crosswalk until its walkers reach the curb.
 export function createRoadPedestrians(){
   const cells=new Map(),size=32;
+  const player={position:null,radius:.75};
   const key=(x,z)=>Math.floor(x/size)*10000+Math.floor(z/size);
   function clear(){cells.clear();}
+  function setPlayer(position,radius=.75){player.position=position;player.radius=radius;}
   function add(person){
     const p=person.position,id=key(p.x,p.z);
     if(!cells.has(id))cells.set(id,[]);
@@ -63,24 +65,29 @@ export function createRoadPedestrians(){
     }
   }
 
+  function gapTo(car,person,fx,fz){
+    const p=car.mesh.position,q=person.position;
+    if(!q||Math.abs(q.y-p.y)>1.6)return Infinity;
+    const dx=q.x-p.x,dz=q.z-p.z;
+    let forward=dx*fx+dz*fz,lateral=Math.abs(dx*fz-dz*fx);
+    // A pedestrian crossing from the opposite lane still has right of way.
+    const axis=person.crossingAxis;
+    if(axis==='x'&&Math.abs(fz)>.85&&Math.abs(p.x-person.crossingCenter)<8.6){
+      forward=dz*fz;lateral=0;
+    }else if(axis==='z'&&Math.abs(fx)>.85&&Math.abs(p.z-person.crossingCenter)<8.6){
+      forward=dx*fx;lateral=0;
+    }
+    const margin=person.radius==null?.65:person.radius+.2;
+    if(forward<0||forward>35||lateral>=car.halfD+margin)return Infinity;
+    return Math.max(0,forward-car.halfW-(person.radius==null?1.1:person.radius+.7));
+  }
+  function playerClearance(car,yaw=car.mesh.rotation.y){
+    return gapTo(car,player,Math.cos(yaw),-Math.sin(yaw));
+  }
   function clearance(car,yaw=car.mesh.rotation.y){
     const p=car.mesh.position,fx=Math.cos(yaw),fz=-Math.sin(yaw);
-    let gap=Infinity;
-    visit(p.x,p.z,person=>{
-      const q=person.position;
-      if(Math.abs(q.y-p.y)>1.6)return;
-      const dx=q.x-p.x,dz=q.z-p.z;
-      let forward=dx*fx+dz*fz,lateral=Math.abs(dx*fz-dz*fx);
-      // A pedestrian crossing from the opposite lane still has right of way.
-      const axis=person.crossingAxis;
-      if(axis==='x'&&Math.abs(fz)>.85&&Math.abs(p.x-person.crossingCenter)<8.6){
-        forward=dz*fz;lateral=0;
-      }else if(axis==='z'&&Math.abs(fx)>.85&&Math.abs(p.z-person.crossingCenter)<8.6){
-        forward=dx*fx;lateral=0;
-      }
-      if(forward>=0&&forward<=35&&lateral<car.halfD+.65)
-        gap=Math.min(gap,Math.max(0,forward-car.halfW-1.1));
-    });
+    let gap=gapTo(car,player,fx,fz);
+    visit(p.x,p.z,person=>{gap=Math.min(gap,gapTo(car,person,fx,fz));});
     return gap;
   }
   function safeSpeed(gap,dt){
@@ -90,16 +97,19 @@ export function createRoadPedestrians(){
   function blocked(car,position=car.mesh.position,yaw=car.mesh.rotation.y,previous=car.mesh.position){
     const fx=Math.cos(yaw),fz=-Math.sin(yaw);
     let hit=false;
-    visit(position.x,position.z,person=>{
+    function test(person){
       if(hit)return;
       const p=person.position;
-      if(Math.abs(p.y-position.y)>1.6)return;
+      if(!p||Math.abs(p.y-position.y)>1.6)return;
       const dx=p.x-position.x,dz=p.z-position.z;
-      if(Math.abs(dx*fx+dz*fz)>=car.halfW+.4||Math.abs(dx*fz-dz*fx)>=car.halfD+.4)return;
+      const radius=person.radius??.4;
+      if(Math.abs(dx*fx+dz*fz)>=car.halfW+radius||Math.abs(dx*fz-dz*fx)>=car.halfD+radius)return;
       // If someone stepped against a stationary vehicle, let it move away.
       if(Math.hypot(dx,dz)<=Math.hypot(p.x-previous.x,p.z-previous.z)+.001)hit=true;
-    });
+    }
+    test(player);
+    if(!hit)visit(position.x,position.z,test);
     return hit;
   }
-  return {clear,add,clearance,safeSpeed,blocked};
+  return {clear,add,setPlayer,playerClearance,clearance,safeSpeed,blocked};
 }
