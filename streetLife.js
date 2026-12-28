@@ -1,6 +1,6 @@
 import {lampLayout} from './vehicleLampLayout.js';
 import {streetSolids,pedestrianSpace} from './streetCollision.js?v=92';
-import {crowdDetail} from './crowdDetail.js?v=92';
+import {crowdDetail} from './crowdDetail.js?v=93';
 import {createTireSpray} from './tireSpray.js?v=87';
 import {fixtures,lampMist} from './streetDetail.js?v=86';
 import {roadClosures,directedLane} from './trafficControl.js?v=84';
@@ -1173,6 +1173,92 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
   const straws=pool(new THREE.CylinderGeometry(.010,.010,.09,6),std(0xfff6d7),64);
   const bottles=pool(new THREE.CylinderGeometry(.054,.054,.19,9),std(0x80cae9),64);
   const bottleNecks=pool(new THREE.CylinderGeometry(.027,.054,.055,9),std(0xc8f4ff),64);
+  const caneShaft=pool(new THREE.CylinderGeometry(.017,.024,1,8),std(0x4b3523),450);
+  const caneGrip=pool(new THREE.SphereGeometry(1,8,5),std(0x2d2621),450);
+  const caneTip=pool(new THREE.SphereGeometry(.035,6,5),std(0x151719),450);
+  const socialWalks=[],socialGroups=new Map(),handTransitions=new Map();
+  const socialPose=new THREE.Object3D(),socialUp=new THREE.Vector3(0,1,0),socialDelta=new THREE.Vector3();
+  function worldPart(batch,position,quaternion,scale,color){
+    if(batch.count>=batch.instanceMatrix.count)return;
+    socialPose.position.copy(position);socialPose.quaternion.copy(quaternion);socialPose.scale.copy(scale);socialPose.updateMatrix();
+    if(color!==undefined)batch.setColorAt(batch.count,_c.set(color));
+    batch.setMatrixAt(batch.count++,socialPose.matrix);
+  }
+  function worldSegment(batch,a,b,width,baseLength,color){
+    socialDelta.subVectors(b,a);
+    const length=socialDelta.length();
+    if(length<.001)return;
+    socialPose.quaternion.setFromUnitVectors(socialUp,socialDelta.normalize());
+    worldPart(batch,a.clone().lerp(b,.5),socialPose.quaternion,new THREE.Vector3(width,length/baseLength,width),color);
+  }
+  function localPoint(person,side,height,forward=0){
+    const {x,y,z,yaw,look}=person,c=Math.cos(yaw),s=Math.sin(yaw);
+    return new THREE.Vector3(x+look.width*(c*side+s*forward),y+look.height*height,z+look.width*(-s*side+c*forward));
+  }
+  function linkedArm(person,side,hand,coat,skin,hy){
+    const shoulder=localPoint(person,side*.24,hy-.24);
+    const elbow=shoulder.clone().lerp(hand,.49);
+    elbow.y-=.045;elbow.addScaledVector(new THREE.Vector3(Math.sin(person.yaw),0,Math.cos(person.yaw)),.07);
+    worldSegment(limbs,shoulder,elbow,person.look.width,.63,coat);
+    worldSegment(limbs,elbow,hand,person.look.width,.63,coat);
+    worldPart(hands,hand,new THREE.Quaternion(),new THREE.Vector3(person.look.width,person.look.height,person.look.width),skin);
+  }
+  function prepareSocialPoses(){
+    for(const group of socialGroups.values()){
+      group.sort((a,b)=>a.member-b.member);
+      if(group.length<2)continue;
+      const [first,second]=group;
+      const sameDirection=Math.cos(first.yaw-second.yaw)>.65;
+      const separation=Math.hypot(first.x-second.x,first.z-second.z);
+      if(first.groupType==='friends'&&separation<2.1&&sameDirection){
+        for(const [i,person] of group.entries()){
+          const other=group[1-i];
+          const target=Math.atan2(other.x-person.x,other.z-person.z);
+          const angle=Math.atan2(Math.sin(target-person.yaw),Math.cos(target-person.yaw));
+          const turn=Math.sin(time*1.1+group[0].id*.21);
+          person.conversation={turn:Math.max(-.65,Math.min(.65,angle))*(.55+.35*Math.abs(turn)),speaking:i===Number(turn<0)};
+        }
+      }
+      if(!['family','couple'].includes(first.groupType))continue;
+      // One parent walks beside the child. The other follows closely.
+      if(first.groupType==='family'&&(first.role!=='parent'||second.role!=='child'))continue;
+      if(!sameDirection||separation>1.08||separation<.65||Math.abs(first.y-second.y)>.25)continue;
+      const sideA=Math.sign(Math.cos(first.yaw)*(second.x-first.x)-Math.sin(first.yaw)*(second.z-first.z))||1;
+      const sideB=Math.sign(Math.cos(second.yaw)*(first.x-second.x)-Math.sin(second.yaw)*(first.z-second.z))||-1;
+      const a=localPoint(first,sideA*.28,.83),b=localPoint(second,sideB*.28,second.role==='child'?1.16:.83);
+      const grip=a.clone().lerp(b,.5);
+      grip.y=second.role==='child'?b.y:(a.y+b.y)/2;
+      grip.y+=.018*Math.sin(time*4+first.id);
+      const reach=(person,side)=>localPoint(person,side*.24,1.34).distanceTo(grip)<person.look.height*.66;
+      if(!reach(first,sideA)||!reach(second,sideB))continue;
+      first.link={side:sideA,grip};second.link={side:sideB,grip};
+    }
+    for(const person of socialWalks){
+      let transition=handTransitions.get(person.key);
+      if(person.link){
+        if(!transition||transition.side!==person.link.side){
+          transition={side:person.link.side,weight:0,grip:person.link.grip.clone(),seen:time};
+          handTransitions.set(person.key,transition);
+        }
+        transition.grip.copy(person.link.grip);
+        transition.weight=Math.min(1,transition.weight+pedestrianDt*5);
+      }else if(transition){
+        transition.weight=Math.max(0,transition.weight-pedestrianDt*7);
+        if(transition.weight===0){handTransitions.delete(person.key);continue;}
+      }
+      if(transition){
+        transition.seen=time;
+        const shoulder=localPoint(person,transition.side*.24,1.34);
+        if(shoulder.distanceTo(transition.grip)>person.look.height*.8){handTransitions.delete(person.key);continue;}
+        person.linkPose=transition;
+      }
+    }
+    for(const [key,transition] of handTransitions)if(time-transition.seen>1)handTransitions.delete(key);
+  }
+  function partySpacing(party,member){
+    if(party.roles.length===1)return {back:0,lateral:0};
+    return {back:member===2?1.2:0,lateral:member%2?.43:-.43};
+  }
   const flavors=[0xffe4ad,0xff9aaf,0xa8edbf,0xb98f6b,0xb8bbfb];
   const tones=[0x915940,0xe4b796,0xc48661,0x764634,0xefc2aa];
   const civilians=[],civilianState=new Map();
@@ -1208,7 +1294,7 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
   }
   const pedestrianReactions=new Map();
   let pedestrianDt=0;
-  function resetCivilians(){walkers.clear();civilianState.clear();fallen.clear();pedestrianReactions.clear();roadPedestrians.clear();}
+  function resetCivilians(){handTransitions.clear();walkers.clear();civilianState.clear();fallen.clear();pedestrianReactions.clear();roadPedestrians.clear();}
   function reactOnSidewalk(x,y,z,yaw,phase,key,seated){
     const threat=pedestrianTraffic.threat(x,y,z);
     let reaction=pedestrianReactions.get(key);
@@ -1260,9 +1346,7 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
     if(state && state.health<=0)return;
     const reaction=key.startsWith('cross:')?null:reactOnSidewalk(x,y,z,yaw,phase,key,seated);
     if(reaction)({x,z,yaw,phase}=reaction);
-    if(torsos.count>=torsos.instanceMatrix.count||
-      heads.count>=heads.instanceMatrix.count||limbs.count+8>limbs.instanceMatrix.count||
-      shoulders.count>=shoulders.instanceMatrix.count||shoes.count+2>shoes.instanceMatrix.count)return;
+    if(socialWalks.length>=Math.min(torsos.instanceMatrix.count,Math.floor(limbs.instanceMatrix.count/8)))return;
     const accepted=walkers.place(key,x,y,z,yaw,seated);
     if(!accepted)return;
     ({x,y,z,yaw}=accepted);
@@ -1276,6 +1360,17 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
     recordCivilian(key,x,y,z,yaw,id,crossingAxis,crossingCenter);
     const sample=civilians[civilians.length-1];
     sample.height=1.82*look.height;sample.radius=.34*look.width;sample.role=role;sample.groupType=groupType;
+    const person={x,y,z,yaw,phase,id,key,seated,refreshment,role,groupType,look,state,reaction};
+    socialWalks.push(person);
+    if(!seated&&groupType!=='solo'){
+      const groupKey=key.slice(0,key.lastIndexOf(':'));
+      person.member=Number(key.slice(key.lastIndexOf(':')+1));
+      if(!socialGroups.has(groupKey))socialGroups.set(groupKey,[]);
+      socialGroups.get(groupKey).push(person);
+    }
+  }
+  function renderWalker(person){
+    let {x,y,z,yaw,phase,id,seated,refreshment,look,state,reaction}=person;
     personOriginX=x;personOriginY=y;personOriginZ=z;
     personScale=look.height;personWidth=look.width;
     if(state)phase*=0.55;
@@ -1283,17 +1378,20 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
     const moving=!seated&&phase!==0;
     const bob=moving?.026*Math.cos(phase*2):0;
     const skin=tones[id%tones.length],hy=seated?.86:1.58+bob;
-    const headYaw=yaw+(reaction?.reacting?.35:.09*Math.sin(time*.95+id));
+    const headYaw=yaw+(person.conversation?.turn??(reaction?.reacting?.35:.09*Math.sin(time*.95+id)));
     stamp(shoulders,x,y+hy-.235,z,yaw,coat);
     stamp(collars,x,y+hy-.16,z,yaw,id%3===0?0xcac3b7:0x272633);
     stamp(hair,x-Math.sin(headYaw)*.023,y+hy+.043,z-Math.cos(headYaw)*.023,headYaw,look.elder?0xb6b3ae:detail.styles[id%detail.styles.length]);
     stamp(heads,x,y+hy,z,headYaw,skin);
-    detail.face(x,y+hy,z,headYaw,id,skin,look.elder);
+    detail.face(x,y+hy,z,headYaw,id,skin,look.elder,person.conversation?.speaking?time:undefined);
+    const usesCane=!seated&&look.elder&&id%3!==0;
+    const caneSide=-1;
+    const umbrellaSide=person.linkPose?.side===1?-1:1;
     const sheltered=scene.userData.rainIntensity>0;
     if(sheltered){
-      const gripY=hy-.35+.018*Math.sin(time*2+id),hx=x+.24*c+.27*s,hz=z-.24*s+.27*c;
-      segment(x,y,z,yaw,c,s,.24,hy-.24,0,hy-.51,.1,coat);
-      segment(x,y,z,yaw,c,s,.24,hy-.51,.1,gripY,.27,coat);
+      const gripY=hy-.35+.018*Math.sin(time*2+id),hx=x+umbrellaSide*.24*c+.27*s,hz=z-umbrellaSide*.24*s+.27*c;
+      segment(x,y,z,yaw,c,s,umbrellaSide*.24,hy-.24,0,hy-.51,.1,coat);
+      segment(x,y,z,yaw,c,s,umbrellaSide*.24,hy-.51,.1,gripY,.27,coat);
       stamp(hands,hx,y+gripY,hz,yaw,skin);
       detail.umbrella(hx,y+gripY,hz,yaw,id,time);
     }
@@ -1304,7 +1402,7 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
         stamp(limbs,x+c*side*0.13+s*0.26,y+0.03,z-s*side*0.13+c*0.26,yaw,0x222633,Math.PI/2);
         stamp(limbs,x+c*side*0.13+s*0.5,y-0.23,z-s*side*0.13+c*0.5,yaw,0x222633,0);
         stamp(shoes,x+c*side*.13+s*.54,y-.49,z-s*side*.13+c*.54,yaw);
-        if(side>0&&sheltered)continue;
+        if(side===umbrellaSide&&sheltered)continue;
         if(side<0&&refreshment){
           // Stagger each lift, sip or bite so neighboring diners move independently.
           const cycle=(time+id*.73)%6.4;
@@ -1349,7 +1447,30 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
       segment(x,y,z,yaw,c,s,.108*side,.826+bob,0,.466+.07*lift,knee,pants);
       segment(x,y,z,yaw,c,s,.108*side,.466+.07*lift,knee,ankle,foot,pants);
       stamp(shoes,x+c*side*.108+s*(foot+.047),y+ankle-.026,z-s*side*.108+c*(foot+.047),yaw,undefined,.22*lift);
-      if(side>0&&sheltered)continue;
+      if(side===umbrellaSide&&sheltered)continue;
+      if(person.linkPose?.side===side){
+        const hand=localPoint(person,side*.24,hy-.81,stride*.224+.065).lerp(person.linkPose.grip,person.linkPose.weight);
+        linkedArm(person,side,hand,coat,skin,hy);
+        continue;
+      }
+      if(usesCane&&side===caneSide){
+        const swing=moving?Math.sin(phase)*.17:0;
+        const hand=localPoint(person,side*.31,.84,.16+swing*.45);
+        const tip=localPoint(person,side*.38,0,.24+swing);
+        tip.y+=moving?Math.max(0,Math.sin(phase))*0.07:0;
+        linkedArm(person,side,hand,coat,skin,hy);
+        worldSegment(caneShaft,tip,hand,1,1);
+        const gripRotation=new THREE.Quaternion().setFromAxisAngle(socialUp,yaw);
+        worldPart(caneGrip,hand,gripRotation,new THREE.Vector3(.025,.027,.075));
+        worldPart(caneTip,tip,new THREE.Quaternion(),new THREE.Vector3(1,1,1));
+        continue;
+      }
+      if(person.conversation?.speaking&&side===-1){
+        const gesture=.5+.5*Math.sin(time*3.2+id);
+        const hand=localPoint(person,side*(.32+gesture*.11),.92+gesture*.31,.27+gesture*.14);
+        linkedArm(person,side,hand,coat,skin,hy);
+        continue;
+      }
       const arm=side*.24,wrist=stride*.224+.065,elbow=stride*.12-.037;
       segment(x,y,z,yaw,c,s,arm,hy-.24,0,hy-.535,elbow,coat);
       segment(x,y,z,yaw,c,s,arm,hy-.535,elbow,hy-.81,wrist,coat);
@@ -1377,11 +1498,12 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
       for(let i=0;i<count;i++){
         const party=household(index+i);
         for(let member=0;member<party.roles.length;member++){
-        const distance=((time*party.speed+i*loop/count+index*11-member*1.22)%loop+loop)%loop;
+        const spacing=partySpacing(party,member);
+        const distance=((time*party.speed+i*loop/count+index*11-spacing.back)%loop+loop)%loop;
         const returning=distance>=length;
         const position=route.start+(returning?loop-distance:distance);
         if(Math.hypot(along-position,across-route.depth)>180)continue;
-        const lane=route.depth+(returning?.45:-.45);
+        const lane=route.depth+(returning?.62:-.62)+spacing.lateral;
         const heading=(route.axis==='x'?0:Math.PI/2)+(returning?Math.PI:0);
         walk(route.axis==='x'?lane:position,route.y,route.axis==='x'?position:lane,heading,time*5+i,(index+i)*13+member,'river:'+index+':'+i+':'+member,false,0,null,0,party.roles[member],party.kind);
         }
@@ -1403,7 +1525,8 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
         for(let i=0;i<8;i++){
           const party=household(index*8+i);
           for(let member=0;member<party.roles.length;member++){
-          let d=((time*party.speed+(i+index*.43+side*.18)*loop/8-member*1.25)%loop+loop)%loop;
+          const spacing=partySpacing(party,member);
+          let d=((time*party.speed+(i+index*.43+side*.18)*loop/8-spacing.back-(member===1?.56:0))%loop+loop)%loop;
           let along,across,da,dc;
           if(d<straight){
             along=first+d;across=middle-radius;da=1;dc=0;
@@ -1419,7 +1542,7 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
             da=-Math.cos(a);dc=-Math.sin(a);
           }
           const longitudinal=bridge.sign*(bridge.islandHalf+along);
-          const lateral=bridge.offset+side*across;
+          const lateral=bridge.offset+side*(across+spacing.lateral*.73);
           const px=bridge.axis==='x'?longitudinal:lateral;
           const pz=bridge.axis==='z'?longitudinal:lateral;
           if(Math.hypot(px-observer.x,pz-observer.z)>510)continue;
@@ -1433,6 +1556,8 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
   }
   const crossingStates=new Map();
   function updatePedestrians(dt, observer) {
+    socialWalks.length=0;socialGroups.clear();
+    caneShaft.count=caneGrip.count=caneTip.count=0;
     walkers.begin(dt);
     detail.begin(observer);
     pedestrianDt=dt;
@@ -1454,9 +1579,10 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
         const party=household(householdId);
         const tick=time*party.speed+phase+group*50.4;
         for(let member=0;member<party.roles.length;member++){
-          const u=((tick-member*1.22)%151.2+151.2)%151.2,side=Math.floor(u/37.8),a=u%37.8-18.9;
+          const spacing=partySpacing(party,member);
+          const u=((tick-spacing.back)%151.2+151.2)%151.2,side=Math.floor(u/37.8),a=u%37.8-18.9;
           const id=Math.abs(householdId*13+member);
-          const lane=18.9+(party.roles.length>1?(member%2?.34:-.34):0);
+          const lane=18.9+spacing.lateral;
           walk(cx+[a,lane,-a,-lane][side],cx||cz?.42:0,cz+[-lane,a,lane,-a][side],
             (1-side)*Math.PI/2,tick*5,id,'block:'+cx+':'+cz+':'+group+':'+member,false,0,null,0,party.roles[member],party.kind);
         }
@@ -1498,7 +1624,9 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
       }
       for(let k=0;k<2;k++){
         const passed=cycleTime>=signals.walkEnd;
-        const u=state.allowed?(passed?1:Math.max(0,Math.min(1,(progress-0.12*k)/0.82))):0;
+        const crossingParty=household(i+j).kind;
+        const delay=['family','couple','friends','grandparents'].includes(crossingParty)?0:.12*k;
+        const u=state.allowed?(passed?1:Math.max(0,Math.min(1,(progress-delay)/.82))):0;
         const direction=state.directions[k];
         let along=direction*(10.1-20.2*u);
         let escape=state.escape[k];
@@ -1537,9 +1665,10 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
         const party=household(group),radius=group%2?25:42;
         const edge=radius*2,loop=edge*4;
         for(let member=0;member<party.roles.length;member++){
-          const u=((time*party.speed+group*loop/16-member*1.25)%loop+loop)%loop;
+          const spacing=partySpacing(party,member);
+          const u=((time*party.speed+group*loop/16-spacing.back)%loop+loop)%loop;
           const side=Math.floor(u/edge),a=u%edge-radius;
-          const lane=radius+(party.roles.length>1?(member%2?.4:-.4):0);
+          const lane=radius+spacing.lateral;
           walk(park+[a,lane,-a,-lane][side],.27,park+[-lane,a,lane,-a][side],
             (1-side)*Math.PI/2,time*5,group*13+member,'park:path:'+group+':'+member,false,0,null,0,party.roles[member],party.kind);
         }
@@ -1583,8 +1712,10 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
           Math.abs(Math.round(stop.block+i*7))%60,'bus-wait:'+stop.id+':'+i);
       }
     }
+    prepareSocialPoses();
+    for(const person of socialWalks)renderWalker(person);
     walkers.end();parkingPeople.end();detail.end();
-    for (const mesh of [torsos,heads,limbs,hair,hands,shoes,shoulders,collars,cones,scoops,cups,straws,bottles,bottleNecks]) upload(mesh);
+    for (const mesh of [torsos,heads,limbs,hair,hands,shoes,shoulders,collars,cones,scoops,cups,straws,bottles,bottleNecks,caneShaft,caneGrip,caneTip]) upload(mesh);
   }
   const ranRed=(from,to)=>signals.crossedRed(from,to,time);
   return {ranRed,pedestrianSpeedLimit,pedestrianBlocked:(unit,position,yaw)=>solids.vehicle(unit,position,yaw)||roadPedestrians.blocked(unit,position,yaw),responderMayProceed:(unit,goal)=>signals.responderMayProceed(unit,goal,time),sabotageSignals:pos=>signals.sabotage(pos,time),cars,takeCar,leaveCar,preserveCar,updateTraffic,updatePedestrians,civilians,hitCivilian,resetCivilians};

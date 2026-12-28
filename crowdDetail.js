@@ -60,14 +60,19 @@ export function crowdDetail({pool,stamp,upload,merge,at}){
   }
   spectacleParts.push(part(rod,0x343536,0,.015,.14,.005,.03,.005,0,Math.PI/2));
   const spectacles=pool(merge(spectacleParts),cloth,160);
-  const batches=[features,anatomy,bun,fringe,canopy,hardware,spectacles];
+  const talkingMouth=pool(sphere.clone().scale(.026,.012,.006),new THREE.MeshStandardMaterial({color:0x3b2221,roughness:.9}),180);
+  const batches=[features,anatomy,bun,fringe,canopy,hardware,spectacles,talkingMouth];
   let eye;
   function begin(observer){eye=observer;for(const b of batches)b.count=0;}
-  function face(x,y,z,yaw,id,skin,elder=false){
+  function face(x,y,z,yaw,id,skin,elder=false,speakingTime){
     if((eye.x-x)**2+(eye.z-z)**2+(eye.y-y)**2>44**2)return;
     stamp(anatomy,x,y,z,yaw,skin);stamp(features,x,y,z,yaw);
     const dx=Math.sin(yaw),dz=Math.cos(yaw),hairColor=elder?0xb6b3ae:styles[id%styles.length];
     if(elder&&id%3!==0)stamp(spectacles,x,y,z,yaw);
+    if(speakingTime!==undefined){
+      const opening=.45+.55*Math.abs(Math.sin(speakingTime*8+id*.71));
+      stamp(talkingMouth,x+dx*.123,y-.093,z+dz*.123,yaw,undefined,0,opening);
+    }
     if(id%3===0)stamp(fringe,x-.086*dx,y-.016,z-.086*dz,yaw,hairColor);
     if(id%5===1)stamp(bun,x-.14*dx,y+.073,z-.14*dz,yaw,hairColor);
   }

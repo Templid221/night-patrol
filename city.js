@@ -5,7 +5,7 @@ import {brickPaving,wetAsphalt} from './paving.js?v=88';
 export { landmarks };
 import {buildCivic, landmarks, districtSites} from './civic.js?v=89';
 import { createDistricts } from './spatial.js';
-import { buildStreetLife } from './streetLife.js?v=92';
+import { buildStreetLife } from './streetLife.js?v=93';
 import { buildHarborTraffic, BRIDGE_LAYOUT, BRIDGE_DECK_WIDTH, shoreSegments } from './harborTraffic.js?v=89';
 
 function createSeededRandom(seed) {
