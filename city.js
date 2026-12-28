@@ -1,3 +1,4 @@
+import {buildParkSports,sportsFootprint} from './parkSports.js';
 import {inPlayArea} from './parkActivities.js';
 import {createBenches} from './benches.js?v=57';
 import {personalCars} from './fleetModels.js?v=91';
@@ -6,7 +7,7 @@ import {brickPaving,wetAsphalt} from './paving.js?v=88';
 export { landmarks };
 import {buildCivic, landmarks, districtSites} from './civic.js?v=89';
 import { createDistricts } from './spatial.js';
-import { buildStreetLife } from './streetLife.js?v=94';
+import { buildStreetLife } from './streetLife.js?v=95';
 import { buildHarborTraffic, BRIDGE_LAYOUT, BRIDGE_DECK_WIDTH, shoreSegments } from './harborTraffic.js?v=89';
 
 function createSeededRandom(seed) {
@@ -1082,6 +1083,7 @@ export function buildGothamCity(scene) {
     roofPerches.push(new THREE.Vector3(cx, y + 5, cz));
   }
 
+  let parkSports;
   function addRobinsonPark(cx, cz) {
     const turf=document.createElement('canvas');
     turf.width=turf.height=256;
@@ -1127,7 +1129,7 @@ export function buildGothamCity(scene) {
     for(const radius of [25,42])for(let side=0;side<4;side++)for(const along of [-13,13]){
       const angle=side*Math.PI/2,x=cx+Math.sin(angle)*(radius-3.5)+Math.cos(angle)*along;
       const z=cz+Math.cos(angle)*(radius-3.5)-Math.sin(angle)*along;
-      benches.add(x,z,angle,0.18);benchPoints.push({x,z});
+      if(!sportsFootprint(x-cx,z-cz,1.5)){benches.add(x,z,angle,0.18);benchPoints.push({x,z});}
     }
     const nearBench=(x,z)=>benchPoints.some(p=>Math.hypot(p.x-x,p.z-z)<2.6);
     const trunkGeo=new THREE.CylinderGeometry(0.22,0.43,1,9);
@@ -1174,7 +1176,7 @@ export function buildGothamCity(scene) {
     const foliage=[0x38532b,0x485a30,0x3c6339,0x2b4b31,0x73623a];
     for(let attempt=0;attempt<260 && trunkCount<44;attempt++){
       const x=cx+(parkRand()-0.5)*92,z=cz+(parkRand()-0.5)*92;
-      if(parkPath(x,z)||nearBench(x,z)||inPlayArea(x-cx,z-cz,1)||Math.hypot(x-cx,z-cz)<16||planted.some(p=>Math.hypot(x-p.x,z-p.z)<4.9))continue;
+      if(parkPath(x,z)||nearBench(x,z)||inPlayArea(x-cx,z-cz,1)||sportsFootprint(x-cx,z-cz,1.8)||Math.hypot(x-cx,z-cz)<16||planted.some(p=>Math.hypot(x-p.x,z-p.z)<4.9))continue;
       planted.push({x,z});
       const h=4.8+parkRand()*3.3,scale=0.85+parkRand()*0.35;
       treeQuat.identity();
@@ -1218,13 +1220,16 @@ export function buildGothamCity(scene) {
     solidBounds(cx,cz,3.1,3.1,0.4,2.65,true);
     const parkLampPosts = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.16, 4.5, 8), parkLampMat, 12);
     const parkLampGlobes = new THREE.InstancedMesh(new THREE.SphereGeometry(0.45, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd99a }), 12);
+    let lampCount=0;
     for (let i = 0; i < 12; i++) {
       const a = (i + 0.5) * Math.PI / 6, x = cx + Math.cos(a) * 37, z = cz + Math.sin(a) * 37;
+      if(sportsFootprint(x-cx,z-cz,1))continue;
       solidBounds(x,z,0.34,0.34,0.18,4.7,true);
       treeQuat.identity();
-      parkLampPosts.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(x, 2.45, z), treeQuat, treeScale.set(1, 1, 1)));
-      parkLampGlobes.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(x, 4.85, z), treeQuat, treeScale.set(1, 1, 1)));
+      parkLampPosts.setMatrixAt(lampCount, new THREE.Matrix4().compose(new THREE.Vector3(x, 2.45, z), treeQuat, treeScale.set(1, 1, 1)));
+      parkLampGlobes.setMatrixAt(lampCount++, new THREE.Matrix4().compose(new THREE.Vector3(x, 4.85, z), treeQuat, treeScale.set(1, 1, 1)));
     }
+    parkLampPosts.count=parkLampGlobes.count=lampCount;
     parkLampPosts.instanceMatrix.needsUpdate = true; parkLampGlobes.instanceMatrix.needsUpdate = true; scene.add(parkLampPosts, parkLampGlobes);
     const bushGeo=crownGeo;
     const bushMat=leafMat;
@@ -1236,13 +1241,14 @@ export function buildGothamCity(scene) {
     for (let i = 0; i < 84; i++) {
       const angle = parkRand() * Math.PI * 2, radius = 15 + parkRand() * 30;
       const x = cx + Math.cos(angle) * radius, z = cz + Math.sin(angle) * radius, size = 0.5 + parkRand() * 0.8;
-      if(parkPath(x,z)||nearBench(x,z)||inPlayArea(x-cx,z-cz,1)||planted.some(p=>Math.hypot(x-p.x,z-p.z)<1.5))continue;
+      if(parkPath(x,z)||nearBench(x,z)||inPlayArea(x-cx,z-cz,1)||sportsFootprint(x-cx,z-cz,1.8)||planted.some(p=>Math.hypot(x-p.x,z-p.z)<1.5))continue;
       bushPos.set(x, 0.18 + 0.72 * size, z); bushScale.set(size * (0.9 + parkRand() * 0.5), size * 0.8, size); bushQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), parkRand() * Math.PI);
       bushMatrix.compose(bushPos, bushQuat, bushScale); bushMesh.setMatrixAt(bushCount, bushMatrix); bushMesh.setColorAt(bushCount++, bushColor.setHex(bushColors[Math.floor(parkRand() * bushColors.length)]));
       solidBounds(x,z,size*1.3,size*1.3,0.18,0.18+size*1.35,true);
     }
     bushMesh.count = bushCount;
     bushMesh.instanceMatrix.needsUpdate = true; if (bushMesh.instanceColor) bushMesh.instanceColor.needsUpdate = true; scene.add(bushMesh);
+    parkSports=buildParkSports(scene,cx,cz,colliders);
     const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.6, 8), new THREE.MeshStandardMaterial({ color: 0x26333a, metalness: 0.6, roughness: 0.42 })); plaque.position.set(cx + 45, 1.6, cz + 10); scene.add(plaque);
     solidBounds(cx+45,cz+10,0.12,8,0.3,2.9,true);
     const signCanvas = document.createElement('canvas'); signCanvas.width = 512; signCanvas.height = 128;
@@ -1553,7 +1559,7 @@ export function buildGothamCity(scene) {
 
   const batmobile=createBatmobile(scene,envMap);
   const jokermobile=personalCars(scene,batmobile);
-  const street = buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile, districts, blocks: shopBlocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes, outerGridRadius, inland, coast,waterfront:[islandHalf,mainlandEdge],benchSeats:benches.seats });
+  const street = buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, jokermobile, districts, blocks: shopBlocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes, outerGridRadius, inland, coast,waterfront:[islandHalf,mainlandEdge],benchSeats:benches.seats });
   buildRoofProps();
 
   // Traffic (moving cars on every street) comes from streetLife.js
@@ -1561,7 +1567,7 @@ export function buildGothamCity(scene) {
 
   return {
     sky, moonLight, reflection, fleet, batmobile, jokermobile, ranRed: street.ranRed, pedestrianSpeedLimit:street.pedestrianSpeedLimit, pedestrianBlocked:street.pedestrianBlocked, responderMayProceed:street.responderMayProceed, sabotageSignals:street.sabotageSignals, updateDistricts: districts.update, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar: street.takeCar, leaveCar: street.leaveCar, preserveCar: street.preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
-    updatePedestrians: street.updatePedestrians, updateTraffic: street.updateTraffic, civilians:street.civilians, dogs:street.dogs, hitCivilian:street.hitCivilian, resetCivilians:street.resetCivilians,
+    sportsBounds:()=>parkSports?.movingBounds||[], updatePedestrians: street.updatePedestrians, updateTraffic: street.updateTraffic, civilians:street.civilians, dogs:street.dogs, hitCivilian:street.hitCivilian, resetCivilians:street.resetCivilians,
     updateHarbor, updateLighting, boatBounds, islandHalf, mainlandEdge, mainlandOuter, waterLevel, spawnY: ctY + 2
   };
 }

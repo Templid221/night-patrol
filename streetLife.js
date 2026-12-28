@@ -1,3 +1,4 @@
+import {sportsFootprint} from './parkSports.js';
 import {playAreas,createDogModels} from './parkActivities.js';
 import {lampLayout} from './vehicleLampLayout.js';
 import {streetSolids,pedestrianSpace} from './streetCollision.js?v=94';
@@ -118,7 +119,7 @@ function displayGlass(){
   return new THREE.MeshBasicMaterial({map});
 }
 
-export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile, districts, blocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes = [], outerGridRadius, inland, coast,waterfront=[],benchSeats=[] }) {
+export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, jokermobile, districts, blocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes = [], outerGridRadius, inland, coast,waterfront=[],benchSeats=[] }) {
   const rand = seeded(2024);
   const pick = (arr) => arr[Math.floor(rand() * arr.length)];
   const box = new THREE.BoxGeometry(1, 1, 1), plane = new THREE.PlaneGeometry(1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
@@ -1406,16 +1407,25 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
     }
     return person;
   }
+  function queueSportActor(actor,index){
+    const {position:p,role,key,yaw,kind}=actor,id=820+index;
+    if(civilianState.get('sports:'+key)?.health<=0)return;
+    const look=appearance(id,role,false);
+    const seated=['swing','slide','slideReady'].includes(kind);
+    recordCivilian('sports:'+key,p.x,p.y,p.z,yaw,id,null,0);
+    const sample=civilians[civilians.length-1];sample.height=1.82*look.height;sample.radius=.34*look.width;sample.role=role;
+    socialWalks.push({x:p.x,y:p.y,z:p.z,yaw,phase:actor.phase||0,id,key:'sports:'+key,seated,refreshment:0,role,groupType:'solo',look,activity:actor});
+  }
   function renderWalker(person){
     let {x,y,z,yaw,phase,id,seated,refreshment,look,state,reaction}=person;
     personOriginX=x;personOriginY=y;personOriginZ=z;
     personScale=look.height;personWidth=look.width;
     if(state)phase*=0.55;
-    const c=Math.cos(yaw),s=Math.sin(yaw),coat=coats[id%coats.length];
+    const c=Math.cos(yaw),s=Math.sin(yaw),coat=person.activity?.jersey??coats[id%coats.length];
     const moving=!seated&&phase!==0;
     const playing=person.activity?.kind==='tag';
     const skip=playing&&moving?Math.max(0,Math.sin(phase*.55))*.085:0;
-    personLift=skip;person.jump=skip;
+    personLift=skip+(person.activity?.jump||0);person.jump=personLift;
     const bob=moving?.026*Math.cos(phase*2)+(playing?.025*Math.sin(phase):0):0;
     const skin=tones[id%tones.length],hy=seated?.86:1.58+bob;
     const headYaw=person.activity?.watchYaw??(yaw+(person.conversation?.turn??(reaction?.reacting?.35:.09*Math.sin(time*.95+id))));
@@ -1427,7 +1437,7 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
     const usesCane=!seated&&look.elder&&id%3!==0;
     const caneSide=-1;
     const umbrellaSide=person.linkPose?.side===1?-1:1;
-    const sheltered=scene.userData.rainIntensity>0&&!playing&&person.activity?.kind!=='ball';
+    const sheltered=scene.userData.rainIntensity>0&&!playing&&!['ball','basketball','swing','slide','slideReady','climb'].includes(person.activity?.kind);
     if(sheltered){
       const gripY=hy-.35+.018*Math.sin(time*2+id),hx=x+umbrellaSide*.24*c+.27*s,hz=z-umbrellaSide*.24*s+.27*c;
       segment(x,y,z,yaw,c,s,umbrellaSide*.24,hy-.24,0,hy-.51,.1,coat);
@@ -1437,6 +1447,21 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
     }
     if(seated){
       stamp(torsos,x,y+0.38,z,yaw,coat);
+      if(person.activity?.kind==='swing'||person.activity?.kind==='slide'||person.activity?.kind==='slideReady'){
+        const swing=person.activity.kind==='swing',angle=person.activity.angle||0;
+        for(const side of [-1,1]){
+          const hip=localPoint(person,side*.13,.07,0);
+          const knee=localPoint(person,side*.13,.04+(swing?Math.sin(angle)*.13:0),.41);
+          const foot=localPoint(person,side*.13,swing?-.29+Math.sin(angle)*.16:.06,.71);
+          worldSegment(limbs,hip,knee,look.width,.63,0x303441);
+          worldSegment(limbs,knee,foot,look.width,.63,0x303441);
+          worldPart(shoes,foot,new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),yaw),new THREE.Vector3(look.width,look.height,look.width));
+          const hand=swing?person.activity.hands[side>0?1:0]:localPoint(person,side*.35,.37,.32);
+          linkedArm(person,side,hand,coat,skin,hy);
+        }
+        personScale=personWidth=1;personLift=0;
+        return;
+      }
 
       for(const side of [-1,1]){
         stamp(limbs,x+c*side*0.13+s*0.26,y+0.03,z-s*side*0.13+c*0.26,yaw,0x222633,Math.PI/2);
@@ -1488,6 +1513,27 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
       segment(x,y,z,yaw,c,s,.108*side,.466+.07*lift,knee,ankle,foot,pants);
       stamp(shoes,x+c*side*.108+s*(foot+.047),y+ankle-.026,z-s*side*.108+c*(foot+.047),yaw,undefined,.22*lift);
       if(side===umbrellaSide&&sheltered)continue;
+      if(person.activity?.kind==='climb'){
+        const climb=Math.sin(phase+side*Math.PI*.5);
+        const hand=localPoint(person,side*.32,hy-.1+climb*.18,.28);
+        linkedArm(person,side,hand,coat,skin,hy);
+        continue;
+      }
+      if(person.activity?.kind==='basketball'){
+        const action=person.activity.action,t=person.activity.t;
+        let hand;
+        if(action==='shoot'){
+          const raise=THREE.MathUtils.smoothstep(t,3.1,3.45),follow=1-THREE.MathUtils.smoothstep(t,3.8,4.15);
+          hand=localPoint(person,side*.15,1.05+.92*raise*follow,.27+.15*raise);
+        }else if(action==='dribble'&&side===1){
+          const bounce=Math.abs(((t*1.65)%1)*2-1);
+          hand=localPoint(person,side*.30,.72+.28*bounce,.35);
+        }else if(action==='catch'){
+          hand=localPoint(person,side*.22,1.12,.43);
+        }else hand=localPoint(person,side*.27,hy-.62,.17+stride*.17);
+        linkedArm(person,side,hand,coat,skin,hy);
+        continue;
+      }
       if(person.dog&&side===-1){
         linkedArm(person,side,person.dog.hand,coat,skin,hy);
         continue;
@@ -1722,9 +1768,11 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
       for(const [key,state] of crossingStates)if(state.cycle<cycle-1)crossingStates.delete(key);
     }
     if (Math.hypot(observer.x-park,observer.z-park)<300) {
+      if(parkSports)parkSports.sample(time).forEach(queueSportActor);
       // Dedicated play patches are clear of trees and shrubs. Parents remain
       // within a few metres and turn their heads to follow the children's play.
       for(const [i,area] of playAreas.entries()){
+        if(sportsFootprint(area.x,area.z,1))continue;
         const cx=park+area.x,cz=park+area.z;
         const parent=walk(cx-3.9,.18,cz-1.8,Math.PI/2,0,600+i,'play:parent:'+i,false,0,null,0,'parent','solo',{kind:'watch'});
         let child;
@@ -1740,6 +1788,10 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
           walk(cx+1.8,.18,cz+.5,-Math.PI/2,0,750+i,'play:friend:'+i,false,0,null,0,'child','solo',{kind:'ball'});
         }
         if(parent&&child){parent.activity.watchYaw=Math.atan2(child.x-parent.x,child.z-parent.z);parent.yaw=parent.activity.watchYaw;}
+      }
+      for(const [i,offset] of [[-23,-33],[-8,-33],[27,-20]].entries()){
+        const p=walk(park+offset[0],.18,park+offset[1],i===1?-Math.PI/2:Math.PI/2,0,815+i,'sports:watch:'+i,false,0,null,0,'parent','solo',{kind:'watch'});
+        if(p)p.activity.watchYaw=p.yaw;
       }
       // Closed, continuous paths around the inner and outer lawns.
       for(let group=0;group<32;group++){

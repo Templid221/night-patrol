@@ -17,7 +17,7 @@ import { createDriving } from './driving.js?v=94';
 import { createMinimap } from './minimap.js?v=68';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=89';
-import { buildGothamCity, landmarks } from './city.js?v=94';
+import { buildGothamCity, landmarks } from './city.js?v=95';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=53';
@@ -42,7 +42,7 @@ document.body.appendChild(renderer.domElement);
 
 const {
   sky, moonLight, reflection, fleet, batmobile, jokermobile, ranRed, pedestrianSpeedLimit, pedestrianBlocked, responderMayProceed, sabotageSignals, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
-  updateTraffic, updatePedestrians, civilians,dogs,hitCivilian,resetCivilians,updateHarbor, updateLighting,boatBounds, islandHalf,
+  updateTraffic, updatePedestrians, civilians,dogs,sportsBounds,hitCivilian,resetCivilians,updateHarbor, updateLighting,boatBounds, islandHalf,
   mainlandEdge, mainlandOuter, waterLevel, spawnY
 } = buildGothamCity(scene);
 const updateWeather=createWeather(scene,{sky,moonLight,reflection});
@@ -1040,6 +1040,7 @@ function getDynamicColliders() {
 
   if(crime.objectiveSolid)dynamicBoxes.push(crime.objectiveSolid);
   dynamicBoxes.push(...boatBounds(playerPos));
+  for(const b of sportsBounds())if(b.distanceToPoint(playerPos)<16)dynamicBoxes.push(b);
   for(const u of crime.airUnits){
     if(!u.mesh.visible||(playerHeli.riding&&u===playerHeli.unit))continue;
     const p=u.mesh.position;
