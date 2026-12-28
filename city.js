@@ -7,7 +7,7 @@ import {brickPaving,wetAsphalt} from './paving.js?v=88';
 export { landmarks };
 import {buildCivic, landmarks, districtSites} from './civic.js?v=89';
 import { createDistricts } from './spatial.js';
-import { buildStreetLife } from './streetLife.js?v=95';
+import { buildStreetLife } from './streetLife.js?v=96';
 import { buildHarborTraffic, BRIDGE_LAYOUT, BRIDGE_DECK_WIDTH, shoreSegments } from './harborTraffic.js?v=89';
 
 function createSeededRandom(seed) {
@@ -1567,7 +1567,7 @@ export function buildGothamCity(scene) {
 
   return {
     sky, moonLight, reflection, fleet, batmobile, jokermobile, ranRed: street.ranRed, pedestrianSpeedLimit:street.pedestrianSpeedLimit, pedestrianBlocked:street.pedestrianBlocked, responderMayProceed:street.responderMayProceed, sabotageSignals:street.sabotageSignals, updateDistricts: districts.update, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar: street.takeCar, leaveCar: street.leaveCar, preserveCar: street.preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
-    sportsBounds:()=>parkSports?.movingBounds||[], updatePedestrians: street.updatePedestrians, updateTraffic: street.updateTraffic, civilians:street.civilians, dogs:street.dogs, hitCivilian:street.hitCivilian, resetCivilians:street.resetCivilians,
+    sportsBounds:()=>parkSports?.movingBounds||[], updatePedestrians: street.updatePedestrians, updateTraffic: street.updateTraffic, civilians:street.civilians, dogs:street.dogs, hitCivilian:street.hitCivilian, reportPanic:street.reportPanic, resetCivilians:street.resetCivilians,
     updateHarbor, updateLighting, boatBounds, islandHalf, mainlandEdge, mainlandOuter, waterLevel, spawnY: ctY + 2
   };
 }

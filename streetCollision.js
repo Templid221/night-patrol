@@ -57,6 +57,7 @@ export function pedestrianSpace(solids,traffic,spacing){
     for(const [key,p] of people)if(clock-p.seen>1.5){remove(p);people.delete(key);}
   }
   function clear(){people.clear();cells.clear();}
+  function forget(key){const p=people.get(key);if(p){remove(p);people.delete(key);}}
   function free(p,x,y,z,seat,ride,options){
     const r=options?.radius??radius,height=options?.height??1.82;
     if(!seat&&solids.blocked(x,y,z,r,r,height,0))return false;
@@ -101,7 +102,7 @@ export function pedestrianSpace(solids,traffic,spacing){
           const px=p.x+step*(ux*c+uz*s),pz=p.z+step*(uz*c-ux*s);
           // Keep sidewalk detours inside the curb, including at corners.
           if((block||options?.block)&&(Math.abs(px-Math.round(x/spacing)*spacing)>20.55||Math.abs(pz-Math.round(z/spacing)*spacing)>20.55))continue;
-          if(cross&&Math.abs((Math.abs(Math.cos(yaw))>.5?px-x:pz-z))>1.15)continue;
+          if(cross&&!options?.flee&&Math.abs((Math.abs(Math.cos(yaw))>.5?px-x:pz-z))>1.15)continue;
           if(!free(p,px,y,pz,seat,ride,options))continue;
           if(angle){if(angle<0)p.side*=-1;p.detour=.45;}
           yaw=Math.atan2(px-p.x,pz-p.z);
@@ -125,5 +126,5 @@ export function pedestrianSpace(solids,traffic,spacing){
     p.frame=frame;p.seen=clock;
     return p;
   }
-  return {begin,place,end,clear,get:key=>people.get(key)};
+  return {begin,place,end,clear,forget,get:key=>people.get(key)};
 }

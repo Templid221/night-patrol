@@ -633,7 +633,7 @@ export function createCrimeSystem(world) {
       }
       a.down=1;
       if(joker) {
-        pendingChaos++;
+        pendingChaos++;world.reportPanic?.(a.root.position);
         raise('Officer down');
         dispatch.cops[officers.indexOf(a)].disabled=6;
       } else {
