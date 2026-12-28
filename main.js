@@ -17,7 +17,7 @@ import { createDriving } from './driving.js?v=91';
 import { createMinimap } from './minimap.js?v=68';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=89';
-import { buildGothamCity, landmarks } from './city.js?v=91';
+import { buildGothamCity, landmarks } from './city.js?v=92';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=53';
@@ -1034,7 +1034,7 @@ function getDynamicColliders() {
     const b=new THREE.Box3(new THREE.Vector3(p.x-halfW,p.y,p.z-halfW),new THREE.Vector3(p.x+halfW,p.y+height,p.z+halfW));
     b.noGrapple=true;dynamicBoxes.push(b);
   }
-  for(const sample of civilians)dynamicPerson(sample.position);
+  for(const sample of civilians)dynamicPerson(sample.position,sample.radius??.34,sample.height??1.82);
   for(const p of crime.actorPositions)dynamicPerson(p,0.36,2);
 
   if(crime.objectiveSolid)dynamicBoxes.push(crime.objectiveSolid);

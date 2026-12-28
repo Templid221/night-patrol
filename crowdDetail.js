@@ -52,15 +52,24 @@ export function crowdDetail({pool,stamp,upload,merge,at}){
     frame.push(rib);
   }
   const hardware=pool(merge(frame),new THREE.MeshStandardMaterial({vertexColors:true,metalness:.48}),450);
-  const batches=[features,anatomy,bun,fringe,canopy,hardware];
+  const spectacleParts=[];
+  for(const side of [-1,1]){
+    const frame=new THREE.TorusGeometry(.043,.006,5,12);
+    spectacleParts.push(part(frame,0x343536,side*.05,.015,.139,1,.73,1));
+    spectacleParts.push(part(rod,0x343536,side*.094,.015,.078,.005,.12,.005,Math.PI/2));
+  }
+  spectacleParts.push(part(rod,0x343536,0,.015,.14,.005,.03,.005,0,Math.PI/2));
+  const spectacles=pool(merge(spectacleParts),cloth,160);
+  const batches=[features,anatomy,bun,fringe,canopy,hardware,spectacles];
   let eye;
   function begin(observer){eye=observer;for(const b of batches)b.count=0;}
-  function face(x,y,z,yaw,id,skin){
+  function face(x,y,z,yaw,id,skin,elder=false){
     if((eye.x-x)**2+(eye.z-z)**2+(eye.y-y)**2>44**2)return;
     stamp(anatomy,x,y,z,yaw,skin);stamp(features,x,y,z,yaw);
-    const dx=Math.sin(yaw),dz=Math.cos(yaw);
-    if(id%3===0)stamp(fringe,x-.086*dx,y-.016,z-.086*dz,yaw,styles[id%styles.length]);
-    if(id%5===1)stamp(bun,x-.14*dx,y+.073,z-.14*dz,yaw,styles[id%styles.length]);
+    const dx=Math.sin(yaw),dz=Math.cos(yaw),hairColor=elder?0xb6b3ae:styles[id%styles.length];
+    if(elder&&id%3!==0)stamp(spectacles,x,y,z,yaw);
+    if(id%3===0)stamp(fringe,x-.086*dx,y-.016,z-.086*dz,yaw,hairColor);
+    if(id%5===1)stamp(bun,x-.14*dx,y+.073,z-.14*dz,yaw,hairColor);
   }
   function umbrella(x,y,z,yaw,id,time){
     const pitch=-.22+.029*Math.sin(time*1.8+id),roll=.2+.032*Math.cos(time*1.3+id);

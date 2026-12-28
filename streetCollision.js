@@ -46,15 +46,15 @@ export function streetSolids(boxes){
 // This prevents two pedestrians from exchanging places in a single tick.
 export function pedestrianSpace(solids,traffic,spacing){
   const people=new Map(),cells=new Map(),radius=.34;
-  let frame=0,dt=0;
-  function begin(delta){frame++;dt=delta;}
+  let frame=0,dt=0,clock=0;
+  function begin(delta){frame++;dt=delta;clock+=delta;}
   function remove(p){
     const bucket=cells.get(p.cell);
     bucket.delete(p);
     if(!bucket.size)cells.delete(p.cell);
   }
   function end(){
-    for(const [key,p] of people)if(p.frame!==frame){remove(p);people.delete(key);}
+    for(const [key,p] of people)if(clock-p.seen>1.5){remove(p);people.delete(key);}
   }
   function clear(){people.clear();cells.clear();}
   function free(p,x,y,z,seat,ride){
@@ -69,7 +69,7 @@ export function pedestrianSpace(solids,traffic,spacing){
     }
     return true;
   }
-  const angles=[0,.65,-.65,1.17,-1.17,Math.PI/2,-Math.PI/2];
+  const angles=[0,.65,1.12,-.65,-1.12];
   function place(key,x,y,z,yaw,seat=false,ride=null){
     let p=people.get(key);
     const bridge=key.startsWith('bridge:'),cross=key.startsWith('cross:');
@@ -83,15 +83,17 @@ export function pedestrianSpace(solids,traffic,spacing){
         if(free(null,px,y,pz,seat,ride)){offset=shift;break;}
         if(seat||cross||ride||shift===-1.6)return null;
       }
-      p={x:x+Math.sin(yaw)*offset,y,z:z+Math.cos(yaw)*offset,side:1};
+      p={x:x+Math.sin(yaw)*offset,y,z:z+Math.cos(yaw)*offset,side:1,yaw,phase:0,still:true,detour:0};
       people.set(key,p);
     }else{
       const dx=x-p.x,dz=z-p.z,dist=Math.hypot(dx,dz);
       const step=Math.min(dist,dt*(cross||ride?5.4:2.35),.28);
       p.still=true;
+      p.detour=Math.max(0,p.detour-dt);
       if(step>.00001){
         const ux=dx/dist,uz=dz/dist;
-        for(const angle of angles){
+        const choices=p.detour>0?[.65,1.12,0]:angles;
+        for(const angle of choices){
           if(angle&&bridge)break;
           const c=Math.cos(angle),s=Math.sin(angle)*p.side;
           const px=p.x+step*(ux*c+uz*s),pz=p.z+step*(uz*c-ux*s);
@@ -99,13 +101,14 @@ export function pedestrianSpace(solids,traffic,spacing){
           if(block&&(Math.abs(px-Math.round(x/spacing)*spacing)>20.55||Math.abs(pz-Math.round(z/spacing)*spacing)>20.55))continue;
           if(cross&&Math.abs((Math.abs(Math.cos(yaw))>.5?px-x:pz-z))>1.15)continue;
           if(!free(p,px,y,pz,seat,ride))continue;
-          if(angle<0)p.side*=-1;
-          if(angle||dist>.4)yaw=Math.atan2(px-p.x,pz-p.z);
+          if(angle){if(angle<0)p.side*=-1;p.detour=.45;}
+          yaw=Math.atan2(px-p.x,pz-p.z);
+          p.phase+=Math.hypot(px-p.x,pz-p.z)*9;
           p.x=px;p.z=pz;p.still=false;
           break;
         }
       }
-      if(!bridge||!p.still)p.y=y;
+      if(!p.still||seat||ride)p.y=y;
     }
     const id=cell(p.x,p.z,2);
     if(p.cell!==id){
@@ -113,7 +116,11 @@ export function pedestrianSpace(solids,traffic,spacing){
       if(!cells.has(id))cells.set(id,new Set());
       cells.get(id).add(p);p.cell=id;
     }
-    p.frame=frame;p.yaw=yaw;
+    if(!p.still||seat){
+      const delta=Math.atan2(Math.sin(yaw-p.yaw),Math.cos(yaw-p.yaw));
+      p.yaw+=delta*Math.min(1,dt*12);
+    }
+    p.frame=frame;p.seen=clock;
     return p;
   }
   return {begin,place,end,clear};
