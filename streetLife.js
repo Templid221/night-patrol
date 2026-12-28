@@ -1,5 +1,6 @@
+import {playAreas,createDogModels} from './parkActivities.js';
 import {lampLayout} from './vehicleLampLayout.js';
-import {streetSolids,pedestrianSpace} from './streetCollision.js?v=92';
+import {streetSolids,pedestrianSpace} from './streetCollision.js?v=94';
 import {crowdDetail} from './crowdDetail.js?v=93';
 import {createTireSpray} from './tireSpray.js?v=87';
 import {fixtures,lampMist} from './streetDetail.js?v=86';
@@ -518,10 +519,10 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
   const cars = [], nearbyBlocks = [];
   let time = 0, lastX, lastZ;
   const unit = new THREE.Object3D();
-  let personScale=1,personWidth=1,personOriginX=0,personOriginY=0,personOriginZ=0;
+  let personScale=1,personWidth=1,personOriginX=0,personOriginY=0,personOriginZ=0,personLift=0;
   function stamp(mesh, x, y, z, yaw, color, tilt = 0, heightScale = 1, roll = 0) {
     if(mesh.count>=mesh.instanceMatrix.count)return;
-    unit.position.set(personOriginX+(x-personOriginX)*personWidth,personOriginY+(y-personOriginY)*personScale,personOriginZ+(z-personOriginZ)*personWidth);
+    unit.position.set(personOriginX+(x-personOriginX)*personWidth,personOriginY+(y-personOriginY)*personScale+personLift,personOriginZ+(z-personOriginZ)*personWidth);
     unit.rotation.set(tilt, yaw, roll, 'YXZ');
     unit.scale.set(personWidth,personScale*heightScale,personWidth);
     unit.updateMatrix();
@@ -1193,7 +1194,7 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
   }
   function localPoint(person,side,height,forward=0){
     const {x,y,z,yaw,look}=person,c=Math.cos(yaw),s=Math.sin(yaw);
-    return new THREE.Vector3(x+look.width*(c*side+s*forward),y+look.height*height,z+look.width*(-s*side+c*forward));
+    return new THREE.Vector3(x+look.width*(c*side+s*forward),y+look.height*height+(person.jump||0),z+look.width*(-s*side+c*forward));
   }
   function linkedArm(person,side,hand,coat,skin,hy){
     const shoulder=localPoint(person,side*.24,hy-.24);
@@ -1202,6 +1203,36 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
     worldSegment(limbs,shoulder,elbow,person.look.width,.63,coat);
     worldSegment(limbs,elbow,hand,person.look.width,.63,coat);
     worldPart(hands,hand,new THREE.Quaternion(),new THREE.Vector3(person.look.width,person.look.height,person.look.width),skin);
+  }
+  const dogModels=createDogModels({pool,worldPart,worldSegment,upload});
+  const dogs=[],dogSamples=[];
+  const playBall=pool(new THREE.SphereGeometry(.13,12,9),std(0xe9a338,.7),16);
+  const playBallStripe=pool(new THREE.TorusGeometry(.126,.009,5,16),std(0x382a24),16);
+  function hasDog(key,role,groupType,id){
+    return role==='adult'&&groupType==='solo'&&id%2===0&&
+      /^(block:|river:|park:path:)/.test(key);
+  }
+  function prepareDogs(){
+    for(const person of socialWalks){
+      if(!person.dogWalker)continue;
+      const {x,y,z,yaw,key,id}=person,c=Math.cos(yaw),s=Math.sin(yaw);
+      const sniff=.5+.5*Math.sin(time*.65+id),pace=person.phase?1:0;
+      const dogKey='dog:'+key;
+      const previous=walkers.get(dogKey);
+      const distance=previous?Math.hypot(previous.x-x,previous.z-z):0;
+      const side=distance>1.6?.85:1.12;
+      const ahead=distance>1.9?.10:.58+.16*sniff*pace;
+      const pet=walkers.place(dogKey,x-c*side+s*ahead,y,z+s*side+c*ahead,yaw,false,null,
+        {radius:.51,height:.83,speed:2.85,block:key.startsWith('block:'),maxSpawnOffset:.8});
+      if(!pet)continue;
+      const hand=localPoint(person,-.29,.83,.16+.045*Math.sin(person.phase));
+      person.dog={pet,hand};
+      let sample=dogSamples[dogs.length];
+      if(!sample){sample={position:new THREE.Vector3(),radius:.51,height:.85};dogSamples.push(sample);}
+      sample.key=dogKey;sample.position.set(pet.x,pet.y,pet.z);sample.yaw=pet.yaw;sample.visible=true;
+      dogs.push(sample);roadPedestrians.add(sample);
+      dogModels.draw(pet,hand,id,time);
+    }
   }
   function prepareSocialPoses(){
     for(const group of socialGroups.values()){
@@ -1341,13 +1372,18 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
     if(role==='elder')return {height:.87+seed*.11,width:.91+seed*.16,elder:true};
     return {height:seated?.94+seed*.12:.85+seed*.28,width:.87+seed*.23,elder:false};
   }
-  function walk(x,y,z,yaw,phase,id,key,seated=false,refreshment=0,crossingAxis=null,crossingCenter=0,role='adult',groupType='solo') {
+  function walk(x,y,z,yaw,phase,id,key,seated=false,refreshment=0,crossingAxis=null,crossingCenter=0,role='adult',groupType='solo',activity=null) {
     const state=civilianState.get(key);
     if(state && state.health<=0)return;
     const reaction=key.startsWith('cross:')?null:reactOnSidewalk(x,y,z,yaw,phase,key,seated);
     if(reaction)({x,z,yaw,phase}=reaction);
     if(socialWalks.length>=Math.min(torsos.instanceMatrix.count,Math.floor(limbs.instanceMatrix.count/8)))return;
-    const accepted=walkers.place(key,x,y,z,yaw,seated);
+    const dogWalker=!seated&&hasDog(key,role,groupType,id);
+    if(dogWalker){
+      const owner=walkers.get(key),dog=walkers.get('dog:'+key);
+      if(owner&&dog&&Math.hypot(owner.x-dog.x,owner.z-dog.z)>1.75){x=owner.x;z=owner.z;y=owner.y;}
+    }
+    const accepted=walkers.place(key,x,y,z,yaw,seated,null,activity?.kind==='tag'?{speed:3.1}:null);
     if(!accepted)return;
     ({x,y,z,yaw}=accepted);
     phase=accepted.still?0:accepted.phase;
@@ -1360,7 +1396,7 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
     recordCivilian(key,x,y,z,yaw,id,crossingAxis,crossingCenter);
     const sample=civilians[civilians.length-1];
     sample.height=1.82*look.height;sample.radius=.34*look.width;sample.role=role;sample.groupType=groupType;
-    const person={x,y,z,yaw,phase,id,key,seated,refreshment,role,groupType,look,state,reaction};
+    const person={x,y,z,yaw,phase,id,key,seated,refreshment,role,groupType,look,state,reaction,dogWalker,activity};
     socialWalks.push(person);
     if(!seated&&groupType!=='solo'){
       const groupKey=key.slice(0,key.lastIndexOf(':'));
@@ -1368,6 +1404,7 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
       if(!socialGroups.has(groupKey))socialGroups.set(groupKey,[]);
       socialGroups.get(groupKey).push(person);
     }
+    return person;
   }
   function renderWalker(person){
     let {x,y,z,yaw,phase,id,seated,refreshment,look,state,reaction}=person;
@@ -1376,9 +1413,12 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
     if(state)phase*=0.55;
     const c=Math.cos(yaw),s=Math.sin(yaw),coat=coats[id%coats.length];
     const moving=!seated&&phase!==0;
-    const bob=moving?.026*Math.cos(phase*2):0;
+    const playing=person.activity?.kind==='tag';
+    const skip=playing&&moving?Math.max(0,Math.sin(phase*.55))*.085:0;
+    personLift=skip;person.jump=skip;
+    const bob=moving?.026*Math.cos(phase*2)+(playing?.025*Math.sin(phase):0):0;
     const skin=tones[id%tones.length],hy=seated?.86:1.58+bob;
-    const headYaw=yaw+(person.conversation?.turn??(reaction?.reacting?.35:.09*Math.sin(time*.95+id)));
+    const headYaw=person.activity?.watchYaw??(yaw+(person.conversation?.turn??(reaction?.reacting?.35:.09*Math.sin(time*.95+id))));
     stamp(shoulders,x,y+hy-.235,z,yaw,coat);
     stamp(collars,x,y+hy-.16,z,yaw,id%3===0?0xcac3b7:0x272633);
     stamp(hair,x-Math.sin(headYaw)*.023,y+hy+.043,z-Math.cos(headYaw)*.023,headYaw,look.elder?0xb6b3ae:detail.styles[id%detail.styles.length]);
@@ -1387,7 +1427,7 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
     const usesCane=!seated&&look.elder&&id%3!==0;
     const caneSide=-1;
     const umbrellaSide=person.linkPose?.side===1?-1:1;
-    const sheltered=scene.userData.rainIntensity>0;
+    const sheltered=scene.userData.rainIntensity>0&&!playing&&person.activity?.kind!=='ball';
     if(sheltered){
       const gripY=hy-.35+.018*Math.sin(time*2+id),hx=x+umbrellaSide*.24*c+.27*s,hz=z-umbrellaSide*.24*s+.27*c;
       segment(x,y,z,yaw,c,s,umbrellaSide*.24,hy-.24,0,hy-.51,.1,coat);
@@ -1435,7 +1475,7 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
           stamp(hands,x+c*arm+s*.35,y+handY,z-s*arm+c*.35,yaw,skin);
         }
       }
-      personScale=personWidth=1;
+      personScale=personWidth=1;personLift=0;
       return;
     }
     stamp(torsos,x,y+hy-.48,z,yaw,coat);
@@ -1443,11 +1483,33 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
     for(const side of [-1,1]){
       const stride=moving?side*Math.sin(phase):0;
       const lift=moving?Math.max(0,-side*Math.cos(phase)):0;
-      const foot=-stride*.30,knee=foot*.52+.15*lift+.025,ankle=.095+.115*lift;
+      const foot=-stride*(playing?.39:.30),knee=foot*.52+.15*lift+.025,ankle=.095+lift*(playing?.19:.115);
       segment(x,y,z,yaw,c,s,.108*side,.826+bob,0,.466+.07*lift,knee,pants);
       segment(x,y,z,yaw,c,s,.108*side,.466+.07*lift,knee,ankle,foot,pants);
       stamp(shoes,x+c*side*.108+s*(foot+.047),y+ankle-.026,z-s*side*.108+c*(foot+.047),yaw,undefined,.22*lift);
       if(side===umbrellaSide&&sheltered)continue;
+      if(person.dog&&side===-1){
+        linkedArm(person,side,person.dog.hand,coat,skin,hy);
+        continue;
+      }
+      if(person.activity?.kind==='ball'&&side===1){
+        const cycle=(time*1.35+id*.13)%1;
+        const hand=localPoint(person,side*.29,.92+.10*Math.sin(cycle*Math.PI*2),.31);
+        linkedArm(person,side,hand,coat,skin,hy);
+        // Rebound follows a parabolic arc between the ground and the hand.
+        const height=Math.abs(2*cycle-1);
+        const p=hand.clone();
+        p.y=y+.13+(hand.y-y-.13)*(height*(2-height));
+        const spin=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),time*2);
+        worldPart(playBall,p,spin,new THREE.Vector3(1,1,1));
+        worldPart(playBallStripe,p,spin,new THREE.Vector3(1,1,1));
+        continue;
+      }
+      if(playing){
+        const hand=localPoint(person,side*.26,hy-.57+.13*Math.sin(phase+side),.24+stride*.26);
+        linkedArm(person,side,hand,coat,skin,hy);
+        continue;
+      }
       if(person.linkPose?.side===side){
         const hand=localPoint(person,side*.24,hy-.81,stride*.224+.065).lerp(person.linkPose.grip,person.linkPose.weight);
         linkedArm(person,side,hand,coat,skin,hy);
@@ -1476,7 +1538,7 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
       segment(x,y,z,yaw,c,s,arm,hy-.535,elbow,hy-.81,wrist,coat);
       stamp(hands,x+c*arm+s*wrist,y+hy-.81,z-s*arm+c*wrist,yaw,skin);
     }
-    personScale=personWidth=1;
+    personScale=personWidth=1;personLift=0;
   }
   const riverWalks=[];
   for(const [bank,radius] of waterfront.entries())for(const axis of ['x','z'])for(const side of [-1,1]){
@@ -1556,7 +1618,7 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
   }
   const crossingStates=new Map();
   function updatePedestrians(dt, observer) {
-    socialWalks.length=0;socialGroups.clear();
+    socialWalks.length=0;socialGroups.clear();dogs.length=0;dogModels.begin();playBall.count=playBallStripe.count=0;
     caneShaft.count=caneGrip.count=caneTip.count=0;
     walkers.begin(dt);
     detail.begin(observer);
@@ -1660,6 +1722,25 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
       for(const [key,state] of crossingStates)if(state.cycle<cycle-1)crossingStates.delete(key);
     }
     if (Math.hypot(observer.x-park,observer.z-park)<300) {
+      // Dedicated play patches are clear of trees and shrubs. Parents remain
+      // within a few metres and turn their heads to follow the children's play.
+      for(const [i,area] of playAreas.entries()){
+        const cx=park+area.x,cz=park+area.z;
+        const parent=walk(cx-3.9,.18,cz-1.8,Math.PI/2,0,600+i,'play:parent:'+i,false,0,null,0,'parent','solo',{kind:'watch'});
+        let child;
+        if(area.kind==='tag'){
+          for(let k=0;k<2;k++){
+            const angle=time*.67+i*1.5+k*Math.PI,radius=2.5+.25*Math.sin(time*.7+i);
+            const p=walk(cx+Math.cos(angle)*radius,.18,cz+Math.sin(angle)*radius,-angle, time*8,700+i*3+k,
+              'play:tag:'+i+':'+k,false,0,null,0,'child','solo',{kind:'tag'});
+            if(p)child=p;
+          }
+        }else{
+          child=walk(cx,.18,cz,Math.PI/2,0,740+i,'play:ball:'+i,false,0,null,0,'child','solo',{kind:'ball'});
+          walk(cx+1.8,.18,cz+.5,-Math.PI/2,0,750+i,'play:friend:'+i,false,0,null,0,'child','solo',{kind:'ball'});
+        }
+        if(parent&&child){parent.activity.watchYaw=Math.atan2(child.x-parent.x,child.z-parent.z);parent.yaw=parent.activity.watchYaw;}
+      }
       // Closed, continuous paths around the inner and outer lawns.
       for(let group=0;group<32;group++){
         const party=household(group),radius=group%2?25:42;
@@ -1712,11 +1793,12 @@ export function buildStreetLife(scene, { puddleAt, fleet, batmobile, jokermobile
           Math.abs(Math.round(stop.block+i*7))%60,'bus-wait:'+stop.id+':'+i);
       }
     }
-    prepareSocialPoses();
+    prepareSocialPoses();prepareDogs();
     for(const person of socialWalks)renderWalker(person);
+    dogModels.end();upload(playBall);upload(playBallStripe);
     walkers.end();parkingPeople.end();detail.end();
     for (const mesh of [torsos,heads,limbs,hair,hands,shoes,shoulders,collars,cones,scoops,cups,straws,bottles,bottleNecks,caneShaft,caneGrip,caneTip]) upload(mesh);
   }
   const ranRed=(from,to)=>signals.crossedRed(from,to,time);
-  return {ranRed,pedestrianSpeedLimit,pedestrianBlocked:(unit,position,yaw)=>solids.vehicle(unit,position,yaw)||roadPedestrians.blocked(unit,position,yaw),responderMayProceed:(unit,goal)=>signals.responderMayProceed(unit,goal,time),sabotageSignals:pos=>signals.sabotage(pos,time),cars,takeCar,leaveCar,preserveCar,updateTraffic,updatePedestrians,civilians,hitCivilian,resetCivilians};
+  return {ranRed,pedestrianSpeedLimit,pedestrianBlocked:(unit,position,yaw)=>solids.vehicle(unit,position,yaw)||roadPedestrians.blocked(unit,position,yaw),responderMayProceed:(unit,goal)=>signals.responderMayProceed(unit,goal,time),sabotageSignals:pos=>signals.sabotage(pos,time),cars,takeCar,leaveCar,preserveCar,updateTraffic,updatePedestrians,civilians,dogs,hitCivilian,resetCivilians};
 }

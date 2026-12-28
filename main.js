@@ -13,11 +13,11 @@ import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=81';
 import {createCrimeSystem} from './crimeSystem.js?v=91';
-import { createDriving } from './driving.js?v=91';
+import { createDriving } from './driving.js?v=94';
 import { createMinimap } from './minimap.js?v=68';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=89';
-import { buildGothamCity, landmarks } from './city.js?v=93';
+import { buildGothamCity, landmarks } from './city.js?v=94';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=53';
@@ -42,7 +42,7 @@ document.body.appendChild(renderer.domElement);
 
 const {
   sky, moonLight, reflection, fleet, batmobile, jokermobile, ranRed, pedestrianSpeedLimit, pedestrianBlocked, responderMayProceed, sabotageSignals, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
-  updateTraffic, updatePedestrians, civilians,hitCivilian,resetCivilians,updateHarbor, updateLighting,boatBounds, islandHalf,
+  updateTraffic, updatePedestrians, civilians,dogs,hitCivilian,resetCivilians,updateHarbor, updateLighting,boatBounds, islandHalf,
   mainlandEdge, mainlandOuter, waterLevel, spawnY
 } = buildGothamCity(scene);
 const updateWeather=createWeather(scene,{sky,moonLight,reflection});
@@ -64,7 +64,7 @@ const nearby = indexBounds(colliders);
 const grappleBounds=indexBounds(colliders.filter(b=>!b.noGrapple));
 const airPatrol=createAirPatrol(scene,batmobile,nearby);
 const roadEffects=createImpactEffects(scene);
-const driving = createDriving({cars,takeCar,leaveCar,nearby,bridgeRoutes,blockSpacing,islandHalf,mainlandEdge,mainlandOuter,civilians,
+const driving = createDriving({cars,takeCar,leaveCar,nearby,bridgeRoutes,blockSpacing,islandHalf,mainlandEdge,mainlandOuter,civilians,dogs,
   onCrash:(car,pos,strength,velocity,other)=>{roadEffects.roadImpact(pos,strength);playVehicleCrash(strength);impactShake=Math.max(impactShake,strength);crime.reportAccident(pos,other,car,false,velocity>=12 && Boolean(other));},
   onSkid:(car,strength)=>{
     const yaw=car.mesh.rotation.y,p=car.mesh.position.clone();
@@ -1035,6 +1035,7 @@ function getDynamicColliders() {
     b.noGrapple=true;dynamicBoxes.push(b);
   }
   for(const sample of civilians)dynamicPerson(sample.position,sample.radius??.34,sample.height??1.82);
+  for(const dog of dogs)dynamicPerson(dog.position,dog.radius,dog.height);
   for(const p of crime.actorPositions)dynamicPerson(p,0.36,2);
 
   if(crime.objectiveSolid)dynamicBoxes.push(crime.objectiveSolid);

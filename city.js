@@ -1,3 +1,4 @@
+import {inPlayArea} from './parkActivities.js';
 import {createBenches} from './benches.js?v=57';
 import {personalCars} from './fleetModels.js?v=91';
 import {createBatmobile} from './batmobile.js';
@@ -5,7 +6,7 @@ import {brickPaving,wetAsphalt} from './paving.js?v=88';
 export { landmarks };
 import {buildCivic, landmarks, districtSites} from './civic.js?v=89';
 import { createDistricts } from './spatial.js';
-import { buildStreetLife } from './streetLife.js?v=93';
+import { buildStreetLife } from './streetLife.js?v=94';
 import { buildHarborTraffic, BRIDGE_LAYOUT, BRIDGE_DECK_WIDTH, shoreSegments } from './harborTraffic.js?v=89';
 
 function createSeededRandom(seed) {
@@ -1173,7 +1174,7 @@ export function buildGothamCity(scene) {
     const foliage=[0x38532b,0x485a30,0x3c6339,0x2b4b31,0x73623a];
     for(let attempt=0;attempt<260 && trunkCount<44;attempt++){
       const x=cx+(parkRand()-0.5)*92,z=cz+(parkRand()-0.5)*92;
-      if(parkPath(x,z)||nearBench(x,z)||Math.hypot(x-cx,z-cz)<16||planted.some(p=>Math.hypot(x-p.x,z-p.z)<4.9))continue;
+      if(parkPath(x,z)||nearBench(x,z)||inPlayArea(x-cx,z-cz,1)||Math.hypot(x-cx,z-cz)<16||planted.some(p=>Math.hypot(x-p.x,z-p.z)<4.9))continue;
       planted.push({x,z});
       const h=4.8+parkRand()*3.3,scale=0.85+parkRand()*0.35;
       treeQuat.identity();
@@ -1235,7 +1236,7 @@ export function buildGothamCity(scene) {
     for (let i = 0; i < 84; i++) {
       const angle = parkRand() * Math.PI * 2, radius = 15 + parkRand() * 30;
       const x = cx + Math.cos(angle) * radius, z = cz + Math.sin(angle) * radius, size = 0.5 + parkRand() * 0.8;
-      if(parkPath(x,z)||nearBench(x,z)||planted.some(p=>Math.hypot(x-p.x,z-p.z)<1.5))continue;
+      if(parkPath(x,z)||nearBench(x,z)||inPlayArea(x-cx,z-cz,1)||planted.some(p=>Math.hypot(x-p.x,z-p.z)<1.5))continue;
       bushPos.set(x, 0.18 + 0.72 * size, z); bushScale.set(size * (0.9 + parkRand() * 0.5), size * 0.8, size); bushQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), parkRand() * Math.PI);
       bushMatrix.compose(bushPos, bushQuat, bushScale); bushMesh.setMatrixAt(bushCount, bushMatrix); bushMesh.setColorAt(bushCount++, bushColor.setHex(bushColors[Math.floor(parkRand() * bushColors.length)]));
       solidBounds(x,z,size*1.3,size*1.3,0.18,0.18+size*1.35,true);
@@ -1560,7 +1561,7 @@ export function buildGothamCity(scene) {
 
   return {
     sky, moonLight, reflection, fleet, batmobile, jokermobile, ranRed: street.ranRed, pedestrianSpeedLimit:street.pedestrianSpeedLimit, pedestrianBlocked:street.pedestrianBlocked, responderMayProceed:street.responderMayProceed, sabotageSignals:street.sabotageSignals, updateDistricts: districts.update, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar: street.takeCar, leaveCar: street.leaveCar, preserveCar: street.preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
-    updatePedestrians: street.updatePedestrians, updateTraffic: street.updateTraffic, civilians:street.civilians, hitCivilian:street.hitCivilian, resetCivilians:street.resetCivilians,
+    updatePedestrians: street.updatePedestrians, updateTraffic: street.updateTraffic, civilians:street.civilians, dogs:street.dogs, hitCivilian:street.hitCivilian, resetCivilians:street.resetCivilians,
     updateHarbor, updateLighting, boatBounds, islandHalf, mainlandEdge, mainlandOuter, waterLevel, spawnY: ctY + 2
   };
 }

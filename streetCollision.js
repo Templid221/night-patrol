@@ -57,20 +57,21 @@ export function pedestrianSpace(solids,traffic,spacing){
     for(const [key,p] of people)if(clock-p.seen>1.5){remove(p);people.delete(key);}
   }
   function clear(){people.clear();cells.clear();}
-  function free(p,x,y,z,seat,ride){
-    if(!seat&&solids.blocked(x,y,z,radius,radius,1.82,0))return false;
-    if(traffic.containsPedestrian(x,y,z,.4,ride))return false;
+  function free(p,x,y,z,seat,ride,options){
+    const r=options?.radius??radius,height=options?.height??1.82;
+    if(!seat&&solids.blocked(x,y,z,r,r,height,0))return false;
+    if(traffic.containsPedestrian(x,y,z,r+.06,ride))return false;
     const id=cell(x,z,2);
     for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
       const bucket=cells.get(id+i*10000+j);
       if(bucket)for(const q of bucket){
-        if(q!==p&&Math.abs(y-q.y)<1.8&&(x-q.x)**2+(z-q.z)**2<.74**2)return false;
+        if(q!==p&&Math.abs(y-q.y)<Math.max(height,q.height??1.82)&&(x-q.x)**2+(z-q.z)**2<(r+(q.radius??radius)+.06)**2)return false;
       }
     }
     return true;
   }
   const angles=[0,.65,1.12,-.65,-1.12];
-  function place(key,x,y,z,yaw,seat=false,ride=null){
+  function place(key,x,y,z,yaw,seat=false,ride=null,options=null){
     let p=people.get(key);
     const bridge=key.startsWith('bridge:'),cross=key.startsWith('cross:');
     const block=key.startsWith('block:');
@@ -78,16 +79,17 @@ export function pedestrianSpace(solids,traffic,spacing){
       // At the visibility boundary, choose a clear point along the path.
       let offset=0;
       for(const shift of [0,.8,-.8,1.6,-1.6]){
+        if(options?.maxSpawnOffset!==undefined&&Math.abs(shift)>options.maxSpawnOffset)return null;
         const px=x+Math.sin(yaw)*shift,pz=z+Math.cos(yaw)*shift;
         if(bridge&&shift)return null;
-        if(free(null,px,y,pz,seat,ride)){offset=shift;break;}
+        if(free(null,px,y,pz,seat,ride,options)){offset=shift;break;}
         if(seat||cross||ride||shift===-1.6)return null;
       }
-      p={x:x+Math.sin(yaw)*offset,y,z:z+Math.cos(yaw)*offset,side:1,yaw,phase:0,still:true,detour:0};
+      p={x:x+Math.sin(yaw)*offset,y,z:z+Math.cos(yaw)*offset,side:1,yaw,phase:0,still:true,detour:0,radius:options?.radius??radius,height:options?.height??1.82};
       people.set(key,p);
     }else{
       const dx=x-p.x,dz=z-p.z,dist=Math.hypot(dx,dz);
-      const step=Math.min(dist,dt*(cross||ride?5.4:2.35),.28);
+      const step=Math.min(dist,dt*(options?.speed??(cross||ride?5.4:2.35)),.28);
       p.still=true;
       p.detour=Math.max(0,p.detour-dt);
       if(step>.00001){
@@ -98,9 +100,9 @@ export function pedestrianSpace(solids,traffic,spacing){
           const c=Math.cos(angle),s=Math.sin(angle)*p.side;
           const px=p.x+step*(ux*c+uz*s),pz=p.z+step*(uz*c-ux*s);
           // Keep sidewalk detours inside the curb, including at corners.
-          if(block&&(Math.abs(px-Math.round(x/spacing)*spacing)>20.55||Math.abs(pz-Math.round(z/spacing)*spacing)>20.55))continue;
+          if((block||options?.block)&&(Math.abs(px-Math.round(x/spacing)*spacing)>20.55||Math.abs(pz-Math.round(z/spacing)*spacing)>20.55))continue;
           if(cross&&Math.abs((Math.abs(Math.cos(yaw))>.5?px-x:pz-z))>1.15)continue;
-          if(!free(p,px,y,pz,seat,ride))continue;
+          if(!free(p,px,y,pz,seat,ride,options))continue;
           if(angle){if(angle<0)p.side*=-1;p.detour=.45;}
           yaw=Math.atan2(px-p.x,pz-p.z);
           p.phase+=Math.hypot(px-p.x,pz-p.z)*9;
@@ -123,5 +125,5 @@ export function pedestrianSpace(solids,traffic,spacing){
     p.frame=frame;p.seen=clock;
     return p;
   }
-  return {begin,place,end,clear};
+  return {begin,place,end,clear,get:key=>people.get(key)};
 }

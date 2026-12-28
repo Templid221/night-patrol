@@ -5,7 +5,7 @@ import {createTowRoad} from './towRoad.js';
 import {spin} from './fleetModels.js?v=91';
 // Cars face local +X, like the existing traffic models. The same road profile
 // used by AI traffic supports the player across the suspension bridge ramps.
-export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, blockSpacing, islandHalf, mainlandEdge, mainlandOuter,civilians=[],onCrash,onSkid }) {
+export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, blockSpacing, islandHalf, mainlandEdge, mainlandOuter,civilians=[],dogs=[],onCrash,onSkid }) {
   let current = null, hitCar=null, pedestrianStop=false, entrySource=null;
   let speed=0,role,repair=0,impact=0,crashRecovery=0,crashAge=1,crashStrength=0,crashDirection=1,crashRoll=1,pitch=0,roll=0,skidClock=0;
   let steering=0,signalYaw=0,signalTurned=false;
@@ -147,7 +147,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
       if(person.visible===false)continue;
       const q=person.position;
       if(Math.abs(q.y-y)>1.5 || Math.abs(q.x-x)>5 || Math.abs(q.z-z)>5)continue;
-      if(role==='joker' && current.owner!=='batman' && Math.abs(speed)>4){
+      if(!person.key?.startsWith('dog:')&&role==='joker' && current.owner!=='batman' && Math.abs(speed)>4){
         if(overlaps(x,z,yaw,q.x,q.z,.3,.3)&&
           !overlaps(current.mesh.position.x,current.mesh.position.z,current.mesh.rotation.y,q.x,q.z,.3,.3)&&!victims.has(person.key))
           contacts.push(person);
@@ -194,7 +194,7 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
     const near=p=>Math.abs(p.x-mesh.position.x)<reach && Math.abs(p.z-mesh.position.z)<reach;
     const localCars=cars.filter(car=>car!==current && car!==entrySource && car.mesh.visible!==false && near(car.mesh.position));
     entrySource=null;
-    const localPeople=civilians.filter(person=>near(person.position));
+    const localPeople=civilians.concat(dogs).filter(person=>near(person.position));
     for (let i = 0; i < steps && Math.abs(speed)>.001; i++) {
       const contacts=[];pedestrianStop=false;hitCar=null;
       const angle = mesh.rotation.y + turn * step;
