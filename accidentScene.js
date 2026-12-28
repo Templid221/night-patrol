@@ -102,7 +102,7 @@ export function createAccidentScene(scene){
       medics.forEach((m,i)=>{door.copy(center);door.z+=(i?1:-1)*1.05;pose(m,door,stretcher.rotation.y,call.unloadTime,1,false,true);});
       return;
     }
-    patientAt(loc,0,false,call);
+    if(call.kind!=='witness'||call.phase!=='respond')patientAt(loc,0,false,call);
     if(call.phase!=='treat')return;
     const progress=t<4?Math.min(1,t/4):t<10?1:Math.max(0,1-(t-10)/5);
     center.copy(rear).lerp(loc,progress);

@@ -2,7 +2,7 @@ import {createAccidentDuty} from './accidentDuty.js?v=85';
 import {createCustodyTransport} from './custodyTransport.js?v=49';
 import {createTowRoad} from './towRoad.js';
 import {createVehicleRescue} from './vehicleRescue.js?v=82';
-import {createAccidentScene} from './accidentScene.js?v=84';
+import {createAccidentScene} from './accidentScene.js?v=97';
 import {ambulanceModel,spin} from './fleetModels.js?v=91';
 import {overlapsAt} from './junctions.js?v=90';
 import {unlockAudio} from './gameAudio.js';
@@ -148,6 +148,32 @@ export function createDispatch(world) {
   const duty=createAccidentDuty(world,incidentCalls,reportAccident,team.control,roadY);
   function incidentFor(car){
     return [accident,...calls,...incidentCalls].find(call=>call?.vehicles?.includes(car));
+  }
+  function reportWitness(report){
+    const existing=[accident,...calls,...incidentCalls].find(call=>call?.witnessId===report.id);
+    if(existing){
+      existing.fatal=existing.fatal||report.fatal;
+      if(report.victim&&!existing.victimKey){
+        existing.victimKey=report.victim.key;
+        existing.rescuePoint.copy(report.position);
+        if(existing!==accident&&!calls.includes(existing))calls.push(existing);
+      }
+      return existing;
+    }
+    const incident=report.position;
+    const node=nearest(incident),pos=new THREE.Vector3(node.x,0,node.z);
+    // Respond on the avenue nearest the reported incident, then walk to
+    // the actual sidewalk or park casualty. Do not drive over the victim.
+    const dx=Math.abs(incident.x-node.x),dz=Math.abs(incident.z-node.z);
+    if(dx<13)pos.z=incident.z;
+    else if(dz<13)pos.x=incident.x;
+    pos.y=roadY(pos.x,pos.z);
+    const call={kind:'witness',witnessId:report.id,pos,rescuePoint:incident.clone(),victimKey:report.victim?.key,
+      fatal:report.fatal,age:0,onScene:0,phase:'respond',unloadTime:0,policeAge:0,policeOnScene:0,
+      sceneSafe:false,blocking:false,vehicles:[],extraPatients:[]};
+    incidentCalls.push(call);
+    if(report.victim)calls.push(call);
+    return call;
   }
   function reportAccident(pos,other,source,blocking=false,injury=false){
     const damaged=[...new Set([other,source].filter(car=>car&&car.damage>0))];
@@ -577,6 +603,7 @@ export function createDispatch(world) {
   let time=0;
   function beginTreatment(){
     accident.phase='treat';accident.onScene=0;
+    if(accident.kind==='witness')world.takeMedicalVictim?.(accident.victimKey);
     ambulance.siren=false;ambulance.parkedForResponse=true;ambulance.serviceBusy=true;
   }
   function beginUnload(){
@@ -619,7 +646,7 @@ export function createDispatch(world) {
       const call=incidentCalls[i];
       // A medical handoff does not reopen the road. Wait until the last
       // trailer leaves the work area, then let the officer collect the cones.
-      call.roadClear=!call.vehicles.some(car=>car.recoveryPending&&
+      call.roadClear=call.kind==='witness'?call.policeOnScene>=12:!call.vehicles.some(car=>car.recoveryPending&&
         car.mesh.position.distanceToSquared(call.pos)<22**2);
       if(call.roadClear&&!call.control){
         call.policeDone=true;
@@ -673,7 +700,7 @@ export function createDispatch(world) {
         else{
           parkResponder(unit,dt);
           if(crashCall){
-            if(incident!==duty.current&&!incident.control&&!incident.roadClear)team.control.begin(incident,step,roadY);
+            if(incident.kind!=='witness'&&incident!==duty.current&&!incident.control&&!incident.roadClear)team.control.begin(incident,step,roadY);
             if(incident!==duty.current&&incident.control)team.control.update(incident,dt,incident.roadClear);
             incident.policeOnScene+=dt;
             if(incident.blocking&&incident.policeOnScene>=3)incident.sceneSafe=true;
@@ -762,5 +789,5 @@ export function createDispatch(world) {
       if(unit.district){unit.routeIndex=1;unit.goal=nearest(unit.home);}
     }
   }
-  return {update,toggle,reset,cops,duty,rescue,custody,get ambulance(){return ambulance;},get ambulances(){return ambulances;},get incidents(){return [...new Set([accident,...calls,...incidentCalls].filter(Boolean))];},serviceTask,serviceInteract,reportRescue,reportAccident,reportAircraftCrash,get accident(){return accident;},get engine(){return engine;}};
+  return {update,toggle,reset,cops,duty,rescue,custody,get ambulance(){return ambulance;},get ambulances(){return ambulances;},get incidents(){return [...new Set([accident,...calls,...incidentCalls].filter(Boolean))];},serviceTask,serviceInteract,reportWitness,reportRescue,reportAccident,reportAircraftCrash,get accident(){return accident;},get engine(){return engine;}};
 }

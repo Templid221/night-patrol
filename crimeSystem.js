@@ -7,7 +7,7 @@ import {interceptors} from './interceptors.js?v=81';
 import {createRecovery} from './recovery.js';
 import {createTrafficEnforcement} from './trafficEnforcement.js';
 import {createResponderMissions} from './responderMissions.js?v=84';
-import {createDispatch} from './dispatch.js?v=91';
+import {createDispatch} from './dispatch.js?v=97';
 
 export function createCrimeSystem(world) {
   const {scene,nearby,camera,driving,ranRed,stations,blockSpacing:step,civilians,hitCivilian,airPatrol}=world;
@@ -252,6 +252,19 @@ export function createCrimeSystem(world) {
     }
   });
   function say(text) { message=text;notice=2.8; }
+  function witnessCrime(position,reason,victim=null,fatal=false){
+    if(!joker||freeRoam||!position)return null;
+    const target=position.clone().add(new THREE.Vector3(0,.8,0));
+    const candidates=civilians.filter(person=>person.visible!==false&&person.key!==victim?.key&&person.role!=='child'&&
+      /^(block:|river:|park:path:|bench:|cross:|bus-wait:)/.test(person.key)&&
+      Math.abs(person.position.y-position.y)<3&&person.position.distanceToSquared(position)<36**2)
+      .sort((a,b)=>a.position.distanceToSquared(position)-b.position.distanceToSquared(position));
+    const visible=candidates.filter(person=>clear(person.position.clone().add(new THREE.Vector3(0,1.25,0)),target));
+    const details={reason,victim:victim?{key:victim.key,position:victim.position.clone(),yaw:victim.yaw,id:victim.id}:null,fatal};
+    const call=world.queueWitnessCall?.(position,details,visible);
+    if(call&&details.victim&&fatal)world.holdMedicalVictim?.(details.victim);
+    return call;
+  }
   function raise(reason,minimum=0) {
     if(freeRoam)return;
     if(!wanted){
@@ -407,6 +420,7 @@ export function createCrimeSystem(world) {
     if(!mission.plan.activated){
       mission.plan.activated=true;
       arrestGrace=Math.max(arrestGrace,12);
+      witnessCrime(player,reason);
       if(!wanted)raise(reason);
       else revealPosition();
     }
@@ -577,6 +591,7 @@ export function createCrimeSystem(world) {
       pending++;
       pendingQuota++;
       arrestGrace=Math.max(arrestGrace,8);
+      witnessCrime(player,'Crime committed');
       raise('Crime committed · evade police');
       grantAirGrace();
     } else {
@@ -619,6 +634,7 @@ export function createCrimeSystem(world) {
     } else if(!freeRoam && joker && explosive && pos.y<3 && !blaze.visible) {
       ignite(pos);
       pending++;
+      witnessCrime(pos,'Arson reported');
       raise('Arson reported');
     }
     for(const a of actors) {
@@ -634,6 +650,7 @@ export function createCrimeSystem(world) {
       a.down=1;
       if(joker) {
         pendingChaos++;world.reportPanic?.(a.root.position);
+        witnessCrime(a.root.position,'Officer down');
         raise('Officer down');
         dispatch.cops[officers.indexOf(a)].disabled=6;
       } else {
@@ -650,6 +667,7 @@ export function createCrimeSystem(world) {
     if(lethal && result!=='fatal')result=hitCivilian(person);
     burst.position.copy(person.position);burst.position.y+=0.8;flash=0.33;
     violentHeat=25;
+    witnessCrime(person.position,result==='fatal'?'Fatal assault':'Civilian assault',person,result==='fatal');
     if(result==='fatal'){
       scores.civilianDeaths++;save();pending++;pendingChaos++;
       raise('Civilian killed · all units respond',5);
@@ -738,6 +756,7 @@ export function createCrimeSystem(world) {
     if(aircraft){selected={aircraft:aircraft.unit};end.copy(aircraft.point);}
     trace(tracers[officers.length+1],start,end);
     if(joker){
+      witnessCrime(player,'Gunshot reported');
       if(!wanted)raise('Gunshot reported');
       else revealPosition();
     }
@@ -1051,6 +1070,7 @@ export function createCrimeSystem(world) {
     arrestGrace=Math.max(0,arrestGrace-dt);
     if(joker && car && car!==previousCar && !car.owner && !stolen.has(car)){
       stolen.add(car);pending++;arrestGrace=8;playCrimeSound('switch',.6);
+      witnessCrime(player,'Grand theft auto');
       raise('Grand theft auto · evade police',2);
     }
     if(joker&&car&&car.owner!=='batman')for(const person of driving.victims.values()){
@@ -1273,6 +1293,18 @@ export function createCrimeSystem(world) {
     for(let i=0;shot && i<steps;i++) projectile(dt/steps);
     if(!freeRoam)pursuit(dt);
     if(failed)return;
+    for(const report of world.drainWitnessCalls?.()||[]){
+      if(report.victim){
+        const patient=civilians.find(person=>person.key===report.victim.key);
+        if(patient&&!report.fatal){
+          report.victim={key:patient.key,position:patient.position.clone(),yaw:patient.yaw,id:patient.id};
+          report.position=patient.position.clone();
+        }
+        world.holdMedicalVictim?.(report.victim);
+      }
+      dispatch.reportWitness(report);
+      say(report.victim?'Witness called 911 · GCPD and ambulance responding':'Witness called 911 · GCPD responding');
+    }
     dispatch.update(dt,lastSeen,driving.car,wanted>0,!joker&&mission?mission.pos:null,
       blaze.visible&&driving.car?.emergency!=='fire'?blaze.position:null,wanted,blind>0,!freeRoam);
     if(!joker){trafficEnforcement.update(dt,driving.car);responders.update(dt,driving.car,world.interacting());}
