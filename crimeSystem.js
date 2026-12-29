@@ -1,3 +1,4 @@
+import {makeLeg,registerActor} from './npcMotion.js';
 import {enterPuzzle,puzzleHint} from './missionPuzzles.js?v=45';
 import {createHackTerminal} from './hackTerminal.js?v=47';
 import {batTypes,jokerTypes,createMissionPlan,currentTask,taskProgress,nextTask,inTimingWindow} from './missionObjectives.js?v=46';
@@ -5,9 +6,9 @@ import {playCrimeSound,playFlightSound} from './gameAudio.js';
 import {recordDamage} from './vehicleDamage.js';
 import {interceptors} from './interceptors.js?v=81';
 import {createRecovery} from './recovery.js';
-import {createTrafficEnforcement} from './trafficEnforcement.js';
-import {createResponderMissions} from './responderMissions.js?v=84';
-import {createDispatch} from './dispatch.js?v=100';
+import {createTrafficEnforcement} from './trafficEnforcement.js?v=102';
+import {createResponderMissions} from './responderMissions.js?v=102';
+import {createDispatch} from './dispatch.js?v=102';
 
 export function createCrimeSystem(world) {
   const {scene,nearby,camera,driving,ranRed,stations,blockSpacing:step,civilians,hitCivilian,airPatrol}=world;
@@ -69,15 +70,16 @@ export function createCrimeSystem(world) {
     part(root,0x161724,0,0.88,0,0.54,0.1,0.37);
     for(const side of [-1,1]){
       part(root,coat,side*0.3,1.42,0,0.16,0.17,0.18,ball);
-      part(root,0x161724,side*0.17,0.09,0.06,0.25,0.17,0.38);
     }
     part(root,0xbd8666,0,1.78,0,0.22,0.27,0.22,ball);
     part(root,0x161724,0,1.98,0,0.48,0.15,0.49);
     part(root,police?0xffcf52:0x161724,0,police?1.36:1.72,0.21,police?0.13:0.42,0.15,0.05);
     for(const s of [-1,1]) {
-      const arm=part(root,coat,s*0.39,1.24,0.14,0.17,0.64,0.18);
+      const arm=new THREE.Group();arm.position.set(s*.39,1.52,0);root.add(arm);
+      part(arm,coat,0,-.29,0,.17,.58,.18);
+      part(arm,0xbd8666,0,-.6,0,.14,.15,.14,ball);
       arm.rotation.x=-0.52;arms.push(arm);
-      legs.push(part(root,0x171824,s*0.17,0.42,0,0.24,0.84,0.3));
+      legs.push(makeLeg(part,root,s,0x171824,0x161724,.17));
     }
     if(police){
       part(root,0x22282e,0.35,1.22,0.5,0.16,0.13,0.49);
@@ -86,7 +88,7 @@ export function createCrimeSystem(world) {
     const cuffs=new THREE.Group();root.add(cuffs);cuffs.position.set(0,1.05,-.26);cuffs.visible=false;
     for(const side of [-1,1])part(cuffs,0xc0cad3,side*.085,0,0,1,1,1,cuffRing);
     part(cuffs,0x9daab4,0,0,0,.075,.035,.035);
-    return {root,cuffs,cuffed:false,cuffProgress:0,down:0,health:2,stagger:0,police,legs,arms,stride:0,corner:new THREE.Vector3(),nextHit:0,nextShot:0,attackAt:0};
+    return registerActor(scene,{root,cuffs,cuffed:false,cuffProgress:0,down:0,health:2,stagger:0,police,legs,arms,stride:0,corner:new THREE.Vector3(),nextHit:0,nextShot:0,attackAt:0},police?'police':'criminal');
   }
   const driver=actor(false);
   const gang=Array.from({length:4},()=>actor(false));
@@ -923,7 +925,8 @@ export function createCrimeSystem(world) {
     p.copy(stepPoint);
     a.root.rotation.y=angle;
     a.stride+=dt*speed*2.7;
-    for(const [i,leg] of a.legs.entries()) leg.rotation.x=(i?1:-1)*Math.sin(a.stride)*0.41;
+    a.swing=!a.cuffed&&!a.attackAt;
+    a.busyArm=a.police?1:null;
   }
   function damagePlayer(source){
     if(failed || hitGrace>0)return false;
@@ -974,12 +977,14 @@ export function createCrimeSystem(world) {
     const backup=!joker && mission && !wanted;
     const destination=wanted?lastSeen:backup?mission.pos:null;
     driver.root.visible=false;
+    for(const a of actors)a.swing=false;
     for(const [i,a] of officers.entries()) {
       const cop=dispatch.cops[i],p=cop.mesh.position;
       if(cop.accident||cop.recoveryPending){a.root.visible=false;continue;}
       if(cop.stop){
         a.root.visible=Boolean(cop.stop.arrest);
         if(a.root.visible){
+          a.swing=true;
           const car=cop.stop.mesh.position;
           a.root.position.copy(p).lerp(car,0.8*Math.min(1,cop.stop.arrest/1.5));
           a.root.rotation.set(0,Math.atan2(car.x-p.x,car.z-p.z),0);
@@ -1018,7 +1023,7 @@ export function createCrimeSystem(world) {
         if(!joker&&!a.police){
           a.down=Math.max(.01,a.down-dt);
           if(a.down>.68){a.root.rotation.x=-Math.min(.52,(1-a.down)*1.7);}
-          else{a.root.rotation.x=.09;a.root.scale.y=.78;a.legs.forEach(leg=>leg.rotation.x=-.7);a.arms.forEach(arm=>arm.rotation.x=.72);}
+          else{a.root.rotation.x=.09;a.root.scale.y=.78;a.arms.forEach(arm=>arm.rotation.x=.72);}
           continue;
         }
         a.down=Math.max(0,a.down-dt);

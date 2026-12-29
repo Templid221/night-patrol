@@ -54,7 +54,7 @@ export function createTrafficEnforcement(world,{actor,onCitation,onArrest,onMess
   function pose(a,p,heading,age,walking){
     a.root.visible=true;a.root.position.copy(p);a.root.rotation.set(0,heading,0);
     a.root.scale.setScalar(1);
-    a.legs.forEach((leg,i)=>leg.rotation.x=walking?Math.sin(age*8+i*Math.PI)*.42:0);
+    a.swing=walking;
     a.arms.forEach((arm,i)=>arm.rotation.x=walking?Math.sin(age*8+i*Math.PI)*-.35:-.45);
   }
   function update(dt,cruiser){

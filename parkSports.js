@@ -160,13 +160,13 @@ export function buildParkSports(scene,cx,cz,colliders){
     const move=smooth(t/3),retreat=smooth((t-5.2)/4.5);
     const shootPosition=V(side*3.2,.233,-.5-5.5*move+5.5*retreat);
     const other=V(-side*3.2,.233,-.5),defender=V(side*.95,.233,-3.6-1.2*Math.sin(Math.PI*clamp(t/4))),rebounder=V(.8,.233,-8.75);
-    const jump=t>3.25&&t<4.15?Math.sin((t-3.25)/.9*Math.PI)*.36:0;
+    const jump=t>3.25&&t<4.15?Math.sin(Math.PI*clamp((t-3.25-(Math.min(.10,Math.max(0,t-3.65))))/.8))*.36:0;
     for(const [i,p] of [shootPosition,other,defender,rebounder].entries()){
       const key=i===0?'hooper:'+side:i===1?'hooper:'+(-side):'court:'+i;
       const face=V(0,p.y,-rimZ).sub(p),yaw=Math.atan2(face.x,face.z);
       actors.push({key,role:'adult',kind:'basketball',position:world(court,p),yaw,phase:i===0&&t<3||i===0&&t>5.2?time*8:0,
         jersey:i===2?0xe8d8b9:i===3?0x193e67:(i===0?side:-side)===-1?0xbb6935:0x294d76,
-        action:i===0?t<3.1?'dribble':t<4.15?'shoot':'idle':i===3&&t>5.4&&t<7.7?'catch':i===1&&t>8?'catch':'idle',jump:i===0?jump:0,t});
+        action:i===0?t<3.1?'dribble':t<4.15?'shoot':'idle':i===3&&t>5.4&&t<7.7?'catch':i===1&&t>8?'catch':'idle',jump:i===0?jump:0,shooter:i===0,t});
     }
     const release=V(side*3.2,2.27,-6.35),hoop=V(0,rimY,-rimZ),floor=.233+.119;
     if(t<3.65){

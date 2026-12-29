@@ -1,3 +1,4 @@
+import {makeLeg,registerActor} from './npcMotion.js';
 import {createTrafficControl} from './trafficControl.js?v=99';
 // One reusable response team and stretcher, shared by all accident calls.
 export function createAccidentScene(scene){
@@ -19,9 +20,7 @@ export function createAccidentScene(scene){
       part(arm,color,0,-.26,0,.14,.53,.15);part(arm,0xbc8868,0,-.55,0,.12,.12,.13);
       if(medical)part(arm,0xd8e8b6,0,-.3,0,.15,.065,.16);
       arms.push(arm);
-      const leg=new THREE.Group();leg.position.set(side*.125,.8,0);root.add(leg);
-      part(leg,0x202832,0,-.32,0,.18,.64,.2);part(leg,0x13191f,0,-.68,.055,.2,.16,.28);
-      legs.push(leg);
+      legs.push(makeLeg(part,root,side,0x202832,0x13191f,.125));
     }
     if(medical){
       part(root,0xffffff,0,1.19,-.17,.22,.22,.04);
@@ -29,7 +28,8 @@ export function createAccidentScene(scene){
       part(root,0xc9343c,0,1.19,-.195,.17,.065,.02);
     }
     scene.add(root);root.visible=false;
-    return {root,arms,legs};
+    const actor={root,arms,legs};
+    return color===0x6d4340?actor:registerActor(scene,actor,medical?'medic':'police');
   }
   const officer=person(0x193752),medics=[person(0x1e6062,true),person(0x1e6062,true)];
   const defaultPatient=person(0x6d4340);
@@ -43,12 +43,11 @@ export function createAccidentScene(scene){
   // The actual patient model rides on the stretcher from scene to hospital.
   const center=new THREE.Vector3(),casualty=new THREE.Vector3(),rear=new THREE.Vector3(),door=new THREE.Vector3();
   function pose(actor,p,yaw,phase,walking=0,kneel=false,carry=false){
-    const {root,arms,legs}=actor;root.visible=true;root.position.copy(p);
-    root.rotation.set(0,yaw,0);if(kneel)root.position.y-=.36;
+    const {root,arms}=actor;root.visible=true;root.position.copy(p);
+    root.rotation.set(0,yaw,0);
+    actor.kneel=kneel;actor.reach=kneel?.22:0;actor.swing=walking&&!carry&&!kneel;
     for(let i=0;i<2;i++){
-      const stride=Math.sin(phase*8+i*Math.PI)*walking*.55;
-      legs[i].rotation.x=kneel?-.85:stride;
-      arms[i].rotation.x=carry?-1.27:kneel?-1.03:-stride*.75;
+      arms[i].rotation.set(carry?-.32:kneel?-1.03:0,0,0);
     }
   }
   function atVehicle(unit,side=1,behind=0){
@@ -85,7 +84,7 @@ export function createAccidentScene(scene){
       const assisting=progress>.97;
       pose(officer,p,Math.atan2(loc.x-p.x,loc.z-p.z),call.investigate,assisting?0:1,assisting);
       if(assisting){
-        officer.root.rotation.x=.42+.05*Math.sin(call.investigate*3);
+        officer.reach=.35+.05*Math.sin(call.investigate*3);
         officer.arms[0].rotation.x=-1.35+.13*Math.sin(call.investigate*3);
         officer.arms[1].rotation.x=-1.18;
       }
@@ -99,7 +98,12 @@ export function createAccidentScene(scene){
       stretcher.visible=true;stretcher.position.copy(center);
       stretcher.rotation.y=Math.atan2(hospital.x-rear.x,hospital.z-rear.z);
       patientAt(center,stretcher.rotation.y,true,call);
-      medics.forEach((m,i)=>{door.copy(center);door.z+=(i?1:-1)*1.05;pose(m,door,stretcher.rotation.y,call.unloadTime,1,false,true);});
+      medics.forEach((m,i)=>{
+        const side=i?.78:-.78,yaw=stretcher.rotation.y;
+        door.copy(center);door.x+=Math.cos(yaw)*side;door.z-=Math.sin(yaw)*side;
+        pose(m,door,yaw,call.unloadTime,1,false,true);
+        m.arms[1-i].rotation.z=-Math.sign(side)*.27;
+      });
       return;
     }
     if(call.kind!=='witness'||call.phase!=='respond')patientAt(loc,0,false,call);
@@ -109,8 +113,12 @@ export function createAccidentScene(scene){
     const carrying=t>=10;
     const heading=Math.atan2(loc.x-rear.x,loc.z-rear.z)+(carrying?Math.PI:0);
     medics.forEach((m,i)=>{
-      door.copy(center);door.x+=(i?1:-1)*.78;
-      pose(m,door,heading,t,t<4||carrying?1:0,t>=4&&t<10,carrying);
+      const side=i?.78:-.78;
+      const approach=heading-(carrying?Math.PI:0);
+      door.copy(center);door.x+=Math.cos(approach)*side;door.z-=Math.sin(approach)*side;
+      const turn=THREE.MathUtils.smoothstep(t,3.65,4.35)+THREE.MathUtils.smoothstep(t,9.55,10.25);
+      pose(m,door,approach-Math.sign(side)*turn*Math.PI/2,t,t<4||carrying?1:0,t>=4&&t<10,carrying);
+      if(carrying)m.arms[i].rotation.z=Math.sign(side)*.27;
     });
     stretcher.visible=true;stretcher.position.copy(center);stretcher.rotation.y=heading;
     if(carrying)patientAt(center,heading,true,call);

@@ -1,3 +1,4 @@
+import {makeLeg,registerActor} from './npcMotion.js';
 import {roadServiceModel,spin} from './fleetModels.js?v=91';
 import {clearDamage,recordDamage} from './vehicleDamage.js';
 
@@ -49,12 +50,18 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
   part(firefighter,reflective,0,1.05,0,.5,.09,.41);
   const head=new THREE.Mesh(new THREE.SphereGeometry(.2,10,8),skin);head.position.y=1.68;firefighter.add(head);
   part(firefighter,helmet,0,1.89,0,.42,.13,.42);
+  const operator={root:firefighter,arms:[],legs:[]};
   for(const side of [-1,1]){
-    part(firefighter,suit,side*.13,.42,0,.2,.82,.23);
-    part(firefighter,reflective,side*.13,.25,0,.21,.1,.24);
-    part(firefighter,suit,side*.29,1.26,.2,.15,.18,.55);
+    const leg=makeLeg(part,firefighter,side,suit,steel,.16);
+    part(leg.getObjectByName('knee'),reflective,0,-.23,0,.19,.09,.21);
+    operator.legs.push(leg);
+    const arm=new THREE.Group();arm.position.set(side*.28,1.4,0);firefighter.add(arm);
+    part(arm,suit,0,-.26,0,.16,.56,.18);
+    part(arm,reflective,0,-.36,0,.17,.07,.19);
+    operator.arms.push(arm);
   }
-  part(firefighter,steel,.2,1.28,.48,.12,.12,.35);
+  const nozzle=part(operator.arms[1],steel,0,-.55,.01,.12,.35,.12);
+  registerActor(scene,operator,'fire');
   const sprayGeometry=new THREE.BufferGeometry(),sprayPositions=new Float32Array(48*6);
   sprayGeometry.setAttribute('position',new THREE.BufferAttribute(sprayPositions,3).setUsage(THREE.DynamicDrawUsage));
   const spray=new THREE.LineSegments(sprayGeometry,new THREE.LineBasicMaterial({color:0x9fdcff,transparent:true,opacity:.74}));
@@ -175,10 +182,20 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
   function extinguish(dt,p){
     const q=tender.mesh.position;
     firefighter.visible=spray.visible=mist.visible=true;
-    const angle=Math.atan2(p.x-q.x,p.z-q.z);
-    firefighter.position.set(q.x+Math.sin(angle)*2.6,q.y,q.z+Math.cos(angle)*2.6);
-    firefighter.rotation.y=angle;
-    hoseStart.copy(firefighter.position);hoseStart.y+=1.25;
+    const progress=THREE.MathUtils.smoothstep(fireJob.work,0,1.15);
+    // Walk parallel to the truck on the fire-facing side, clear of the cab.
+    const yaw=tender.mesh.rotation.y,c=Math.cos(yaw),s=Math.sin(yaw);
+    const side=Math.sign((p.x-q.x)*s+(p.z-q.z)*c)||1;
+    const offset=side*(tender.halfD+.53);
+    const reach=THREE.MathUtils.lerp(tender.halfW*.65,
+      THREE.MathUtils.clamp((p.x-q.x)*c-(p.z-q.z)*s,-tender.halfW*.8,tender.halfW*.8),progress);
+    firefighter.position.set(q.x+c*reach+s*offset,q.y,q.z-s*reach+c*offset);
+    firefighter.rotation.y=Math.atan2(p.x-firefighter.position.x,p.z-firefighter.position.z);
+    operator.brace=progress*(.11+.014*Math.sin(clock*6));
+    for(const arm of operator.arms)arm.rotation.x=-.35-progress*(1.10+.055*Math.sin(clock*4));
+    spray.visible=mist.visible=progress>.78;
+    if(!spray.visible)return;
+    nozzle.localToWorld(hoseStart.set(0,-.5,0));
     for(let i=0;i<48;i++){
       const t=(i/48+clock*1.4)%1,k=i*6;
       for(let j=0;j<2;j++){

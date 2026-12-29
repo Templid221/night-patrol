@@ -19,7 +19,7 @@ export function buildCivic(scene, colliders, bridges, shores,benches) {
   const solid=new THREE.MeshStandardMaterial({roughness:0.63,metalness:0.18});
   const glow=new THREE.MeshBasicMaterial();
   let batches=new Map();
-  const gestures=[], fleet=[];
+  const gestures=[], fleet=[],stationCrew=[];
   const dummy=new THREE.Object3D();
   const iron=0x202730, chrome=0x8797a0, gold=0xf5b63a, black=0x0c1119;
   let ox=0, oz=0, yaw=0;
@@ -47,22 +47,27 @@ export function buildCivic(scene, colliders, bridges, shores,benches) {
     const coat=seated?(side>0?0x96553a:0x3f646f):fire?0x343330:0x162b48;
     const skin=side>0?0xc88660:0x875036;
     const hip=y+(seated?0.56:0.87);
-    part(coat,x,hip+0.32,z,0.5,0.74,0.34,round);
+    // Keep the station staff inside their existing collider while shifting
+    // weight between feet and turning to follow a conversation.
+    const parts=[];
+    const remember=item=>{parts.push({item,rest:item.matrix.clone()});return item;};
+    remember(part(coat,x,hip+0.32,z,0.5,0.74,0.34,round));
     part(black,x,hip+0.09,z,0.52,0.1,0.36,round);
-    part(skin,x,hip+0.86,z,0.33,0.42,0.34,sphere);
-    part(skin,x,hip+0.82,z+0.163,0.07,0.08,0.06,sphere);
-    part(seated?0x261c18:fire?gold:coat,x,hip+1,z,0.38,0.21,0.4,sphere);
+    remember(part(skin,x,hip+0.86,z,0.33,0.42,0.34,sphere));
+    remember(part(skin,x,hip+0.82,z+0.163,0.07,0.08,0.06,sphere));
+    remember(part(seated?0x261c18:fire?gold:coat,x,hip+1,z,0.38,0.21,0.4,sphere));
     if (!seated) {
-      part(fire?gold:black,x,hip+0.96,z+0.05,0.43,0.045,0.5,round);
+      remember(part(fire?gold:black,x,hip+0.96,z+0.05,0.43,0.045,0.5,round));
       part(gold,x+0.1,hip+0.49,z+0.165,0.085,0.105,0.03,round,Math.PI/2,true);
       part(black,x-0.14,hip+0.52,z+0.15,0.09,0.15,0.06);
       for (const s of [-1,1]) {
-      part(black,x+s*0.062,hip+0.89,z+0.156,0.032,0.025,0.025,sphere);
+      remember(part(black,x+s*0.062,hip+0.89,z+0.156,0.032,0.025,0.025,sphere));
       if (!seated) {
         part(black,x+s*0.235,hip+0.1,z+0.085,0.09,0.14,0.12);
         part(fire?0xe9ed6b:gold,x+s*0.29,hip+0.49,z+0.04,0.17,0.05,0.17,round);
       }
     }
+    stationCrew.push({parts,phase:ox+oz+side*2,side,fire});
     if (fire) for (const dy of [0.19,0.55]) part(0xedf871,x,hip+dy,z,0.515,0.065,0.36,round,0,true);
     }
     for (const s of [-1,1]) {
@@ -312,9 +317,27 @@ export function buildCivic(scene, colliders, bridges, shores,benches) {
     });
     scene.add(mesh);
   }
+  const swivel=new THREE.Matrix4();
   let time=0;
   function update(dt){
     time+=dt;
+    for(const {parts,phase,side,fire} of stationCrew){
+      const shift=Math.sin(time*.95+phase)*(fire?.018:.024);
+      const rise=.013*Math.sin(time*1.8+phase);
+      const turn=-side*(.19+.17*Math.sin(time*.84+phase));
+      const head=parts[1].rest.elements;
+      for(const {item,rest} of parts){
+        const body=item===parts[0].item;
+        const angle=body?-.12*turn:turn;
+        const dx=rest.elements[12]-head[12],dz=rest.elements[14]-head[14];
+        item.matrix.multiplyMatrices(swivel.makeRotationY(angle),rest);
+        item.matrix.elements[12]=head[12]+dx*Math.cos(angle)+dz*Math.sin(angle)+shift*(body?.5:1);
+        item.matrix.elements[13]=rest.elements[13]+rise;
+        item.matrix.elements[14]=head[14]+dz*Math.cos(angle)-dx*Math.sin(angle);
+        item.group.mesh.setMatrixAt(item.index,item.matrix);
+        item.group.mesh.instanceMatrix.needsUpdate=true;
+      }
+    }
     for (const {sleeve,hand,y,phase} of gestures) {
       const lift=0.14*(1+Math.sin(time*3+phase))*Math.max(0,Math.sin(time+phase));
       for (const item of [sleeve,hand]) {

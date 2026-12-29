@@ -1,3 +1,4 @@
+import {makeLeg,registerActor,animateActors} from './npcMotion.js';
 // A short, in-engine opening sequence. It borrows the selected hero model
 // and returns it to the regular loadout when the director finishes.
 import {spin} from './fleetModels.js?v=91';
@@ -41,19 +42,14 @@ export function createIntro(scene,camera,role,ride,poseHero,onFinish){
       const arm=new THREE.Group();arm.position.set(s*0.4,1.49,0);root.add(arm);
       piece(arm,coat,0,-0.3,0,0.21,0.59,0.21,clothing);
       piece(arm,0xb98666,0,-0.6,0,0.14,0.13,0.16,sphere);arms.push(arm);
-      const leg=new THREE.Group();leg.position.set(s*0.16,0.88,0);root.add(leg);
-      piece(leg,0x20232b,0,-0.39,0,0.26,0.77,0.29,clothing);
-      piece(leg,0x14161c,0,-0.78,0.1,0.27,0.18,0.43);legs.push(leg);
+      legs.push(makeLeg(piece,root,s,0x20232b,0x14161c,.16));
     }
-    return {root,arms,legs};
+    return registerActor(stage,{root,arms,legs,busyArm:police?null:0},police?'police':'criminal');
   }
   function actorPose(actor,x,z,yaw,speed,t){
     actor.root.position.set(x,0,z);
     actor.root.rotation.set(0,yaw,0);
-    const swing=Math.sin(t*11)*Math.min(0.8,speed/8);
-    actor.arms.forEach((arm,i)=>arm.rotation.x=(i?1:-1)*swing);
-    actor.legs.forEach((leg,i)=>leg.rotation.x=(i?-1:1)*swing);
-    actor.root.position.y+=Math.abs(swing)*0.06;
+    actor.swing=speed>0;
   }
   const thief=person(0x784035),guard=person(0x193656,true),partner=person(0x193656,true);
   const cuffs=new THREE.Group();
@@ -152,8 +148,7 @@ export function createIntro(scene,camera,role,ride,poseHero,onFinish){
       thief.root.position.y-=down*0.28;
       if(t>9.5){
         actorPose(thief,21,0.4,Math.PI/2,0,t);
-        thief.root.position.y=-0.38;
-        thief.legs.forEach(leg=>leg.rotation.x=-1.2);
+        thief.kneel=true;
         thief.arms.forEach(arm=>arm.rotation.x=1.1);
         guard.root.position.set(21.4,0,0.8);
         guard.arms[0].rotation.x=-1.2;
@@ -169,6 +164,7 @@ export function createIntro(scene,camera,role,ride,poseHero,onFinish){
       }else bag.position.set(chaseX+0.45,0.22,0.55);
       subtitle.textContent=t<2.2?'A robbery in Old Gotham.':t<7.4?'Batman is in pursuit.':t<9.5?'Suspect apprehended.': 'GCPD · Evidence recovered.';
     }
+    animateActors(stage,dt);
     if(t<2.15)bag.position.set(-15+theft*0.45,1.35-theft*0.5,-0.8+theft*1.5);
     car.position.set(-26+39*ease(t,4.1,7.7),-0.4,8.4);
     red.visible=Math.floor(t*8)%2===0;blue.visible=!red.visible;

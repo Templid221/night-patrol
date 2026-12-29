@@ -1,7 +1,8 @@
+import {gaitState,stepGait,impactPose} from './npcMotion.js';
 import {createCrimeFootage} from './crimeFootage.js';
 import {createWitnessCalls} from './witnessCalls.js?v=100';
 import {createCrowdPanic} from './crowdPanic.js';
-import {sportsFootprint} from './parkSports.js';
+import {sportsFootprint} from './parkSports.js?v=102';
 import {playAreas,createDogModels} from './parkActivities.js';
 import {lampLayout} from './vehicleLampLayout.js';
 import {streetSolids,pedestrianSpace} from './streetCollision.js?v=98';
@@ -12,7 +13,7 @@ import {roadClosures,directedLane} from './trafficControl.js?v=99';
 import {fleetViews} from './fleetModels.js?v=91';
 import {createCurbParking} from './curbParking.js?v=90';
 import {createTransitStops} from './transitStops.js';
-import {createParkingPeople} from './parkingPeople.js?v=87';
+import {createParkingPeople} from './parkingPeople.js?v=102';
 import {trafficPaints,paintForTrafficId} from './trafficPaint.js';
 import {updateBrakeLights,resetVehicleLights} from './vehicleLights.js';
 import {createPedestrianTraffic,createRoadPedestrians} from './pedestrianTraffic.js?v=90';
@@ -1355,7 +1356,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
   const flavors=[0xffe4ad,0xff9aaf,0xa8edbf,0xb98f6b,0xb8bbfb];
   const tones=[0x915940,0xe4b796,0xc48661,0x764634,0xefc2aa];
   const civilians=[],civilianState=new Map();
-  const fallen=new Map();
+  const fallen=new Map(),gaits=new Map();
   const samplePool=[];
   function recordCivilian(key,x,y,z,yaw,id,crossingAxis,crossingCenter){
     let sample=samplePool[civilians.length];
@@ -1367,11 +1368,15 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
   function drawFallen(entry){
     const {x,y,z,yaw,id}=entry;
     const coat=coats[id%coats.length],sx=Math.sin(yaw),sz=Math.cos(yaw);
-    stamp(torsos,x+sx*0.45,y+0.24,z+sz*0.45,yaw,coat,Math.PI/2);
-    stamp(heads,x+sx*0.95,y+0.19,z+sz*0.95,yaw,id%2?0xd7a885:0x966353);
+    const {angle,lag}=impactPose(entry,pedestrianDt,true,true);
+    const lift=.15+.66*Math.cos(angle),front=Math.sin(angle);
+    const chest=angle+.14*lag;
+    stamp(torsos,x+sx*.31*front,y+lift+.31*Math.cos(chest),z+sz*.31*front,yaw,coat,chest);
+    stamp(heads,x+sx*.78*front,y+lift+.78*Math.cos(chest),z+sz*.78*front,yaw,tones[id%tones.length],chest);
     for(const side of [-1,1]){
-      stamp(limbs,x-sx*0.05+sz*side*0.13,y+0.13,z-sz*0.05-sx*side*0.13,yaw,0x222633,Math.PI/2);
-      stamp(limbs,x+sx*0.36+sz*side*0.32,y+0.16,z+sz*0.36-sx*side*0.32,yaw,coat,Math.PI/2);
+      const leg=angle+lag*side*.24;
+      stamp(limbs,x-sx*.32*front+sz*side*.13,y+lift-.31*Math.cos(leg),z-sz*.32*front-sx*side*.13,yaw,0x222633,leg,1.15);
+      stamp(limbs,x+sx*.32*front+sz*side*.32,y+lift+.24*Math.cos(angle),z+sz*.32*front-sx*side*.32,yaw,coat,angle+lag*.46);
     }
   }
   function hitCivilian(sample){
@@ -1403,7 +1408,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
   }
   const pedestrianReactions=new Map();
   let pedestrianDt=0;
-  function resetCivilians(){crimeFootage.clear();crowdAssignments.clear();witnessCalls.clear();panic.clear();handTransitions.clear();walkers.clear();civilianState.clear();fallen.clear();pedestrianReactions.clear();roadPedestrians.clear();}
+  function resetCivilians(){gaits.clear();crimeFootage.clear();crowdAssignments.clear();witnessCalls.clear();panic.clear();handTransitions.clear();walkers.clear();civilianState.clear();fallen.clear();pedestrianReactions.clear();roadPedestrians.clear();}
   function reactOnSidewalk(x,y,z,yaw,phase,key,seated){
     const threat=pedestrianTraffic.threat(x,y,z);
     let reaction=pedestrianReactions.get(key);
@@ -1606,14 +1611,29 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     const playing=person.activity?.kind==='tag'||fleeing;
     const skip=playing&&moving?Math.max(0,Math.sin(phase*.55))*(fleeing?.065:.085):0;
     personLift=skip+(person.activity?.jump||0);person.jump=personLift;
-    const bob=moving?.026*Math.cos(phase*2)+(playing?.025*Math.sin(phase):0):0;
+    let gait=null;
+    if(!seated && person.activity?.kind!=='climb'){
+      gait=gaits.get(person.key);
+      if(!gait){gait=gaitState(id);gaits.set(person.key,gait);}
+      gait.seen=time;
+      const shot=person.activity?.shooter?person.activity.t:-1;
+      const bend=shot>3&&shot<3.32?.19*Math.sin(Math.PI*(shot-3)/.32):
+        shot>4.15&&shot<4.54?.14*Math.sin(Math.PI*(shot-4.15)/.39):0;
+      stepGait(gait,pedestrianDt,x,y,z,yaw,person.role,look.height,look.width,bend,Math.min(1,personLift*3));
+      if(state||Math.abs(gait.angle)>.0001)impactPose(gait,pedestrianDt,!!state,false);
+      phase=gait.phase*Math.PI*2;
+    }
+    const bob=gait?.bob??0,twist=gait?.twist??0;
+    const lean=(gait?.lean??0)-(gait?.angle??0),bank=gait?.bank??0;
+    const chestYaw=yaw+twist-(gait?.turn??0)*.035;
+    const upperX=x+.51*(s*lean-c*bank),upperZ=z+.51*(c*lean+s*bank);
     const skin=tones[id%tones.length],hy=seated?.86:1.58+bob;
     const headYaw=person.activity?.watchYaw??(yaw+(person.conversation?.turn??(reaction?.reacting?.35:.09*Math.sin(time*.95+id))));
-    stamp(shoulders,x,y+hy-.235,z,yaw,coat);
-    stamp(collars,x,y+hy-.16,z,yaw,id%3===0?0xcac3b7:0x272633);
-    stamp(hair,x-Math.sin(headYaw)*.023,y+hy+.043,z-Math.cos(headYaw)*.023,headYaw,look.elder?0xb6b3ae:detail.styles[id%detail.styles.length]);
-    stamp(heads,x,y+hy,z,headYaw,skin);
-    detail.face(x,y+hy,z,headYaw,id,skin,look.elder,(person.conversation?.speaking||person.activity?.kind==='witnessInterview'||person.activity?.kind==='witnessPhone'&&person.activity.callAge>2.35)?time:undefined);
+    stamp(shoulders,upperX,y+hy-.235,upperZ,chestYaw,coat,lean,1,bank);
+    stamp(collars,upperX,y+hy-.16,upperZ,chestYaw,id%3===0?0xcac3b7:0x272633,lean,1,bank);
+    stamp(hair,upperX-Math.sin(headYaw)*.023,y+hy+.043,upperZ-Math.cos(headYaw)*.023,headYaw,look.elder?0xb6b3ae:detail.styles[id%detail.styles.length]);
+    stamp(heads,upperX,y+hy,upperZ,headYaw,skin);
+    detail.face(upperX,y+hy,upperZ,headYaw,id,skin,look.elder,(person.conversation?.speaking||person.activity?.kind==='witnessInterview'||person.activity?.kind==='witnessPhone'&&person.activity.callAge>2.35)?time:undefined);
     const usesCane=!seated&&look.elder&&id%3!==0;
     const caneSide=-1;
     const phoneCall=person.activity?.kind==='witnessPhone';
@@ -1696,15 +1716,19 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
       personScale=personWidth=1;personLift=0;
       return;
     }
-    stamp(torsos,x,y+hy-.48,z,yaw,coat);
+    stamp(torsos,(x+upperX)*.5,y+hy-.48,(z+upperZ)*.5,chestYaw,coat,lean,1,bank);
     const pants=id%3===0?0x303846:0x202330;
     for(const side of [-1,1]){
-      const stride=moving?side*Math.sin(phase):0;
-      const lift=moving?Math.max(0,-side*Math.cos(phase)):0;
-      const foot=-stride*(fleeing?.47:playing?.39:.30),knee=foot*.52+.15*lift+.025,ankle=.095+lift*(playing?.19:.115);
-      segment(x,y,z,yaw,c,s,.108*side,.826+bob,0,.466+.07*lift,knee,pants);
-      segment(x,y,z,yaw,c,s,.108*side,.466+.07*lift,knee,ankle,foot,pants);
-      stamp(shoes,x+c*side*.108+s*(foot+.047),y+ankle-.026,z-s*side*.108+c*(foot+.047),yaw,undefined,.22*lift);
+      const f=gait?.feet[side>0?1:0];
+      const stride=f?.arm??side*Math.sin(phase);
+      const lift=f?.lift??Math.max(0,-side*Math.cos(phase))*.16;
+      const foot=f?.zLocal??(-stride*.23),knee=f?.kneeZ??(foot*.52+.09),ankle=.095+lift;
+      const hip=.108*side,fx=f?.xLocal??hip,kx=(hip+fx)*.5;
+      const ky=f?.kneeY??(.466+.5*lift);
+      segment(x,y,z,yaw,c,s,(hip+kx)*.5,.826+bob,f?.hipZ??0,ky,knee,pants);
+      segment(x,y,z,yaw,c,s,(kx+fx)*.5,ky,knee,ankle,foot,pants);
+      const shoeYaw=f?.lock?f.yaw:yaw;
+      stamp(shoes,x+c*fx+s*foot+.047*Math.sin(shoeYaw),y+ankle-.026,z-s*fx+c*foot+.047*Math.cos(shoeYaw),shoeYaw,undefined,f?.pitch??lift);
       if(side===umbrellaSide&&sheltered)continue;
       if(filming){
         const lift=.025*Math.sin(time*1.2+id),height=hy-.26+lift;
@@ -1804,8 +1828,8 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
         linkedArm(person,side,hand,coat,skin,hy);
         continue;
       }
-      const arm=side*.24,wrist=stride*.224+.065,elbow=stride*.12-.037;
-      segment(x,y,z,yaw,c,s,arm,hy-.24,0,hy-.535,elbow,coat);
+      const arm=side*.24,wrist=(f?.wrist??stride)*.224+.065+(gait?.lag??0)*.28,elbow=stride*.12-.037;
+      segment(x,y,z,yaw,c,s,arm,hy-.24,.51*lean-arm*twist,hy-.535,elbow,coat);
       segment(x,y,z,yaw,c,s,arm,hy-.535,elbow,hy-.81,wrist,coat);
       stamp(hands,x+c*arm+s*wrist,y+hy-.81,z-s*arm+c*wrist,yaw,skin);
     }
@@ -1896,6 +1920,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     witnessCalls.tick(dt,time,key=>{const state=civilianState.get(key);return !state||state.health>0&&!state.medical;});
     detail.begin(observer);
     pedestrianDt=dt;
+    for(const [key,g] of gaits)if(time-g.seen>.45)gaits.delete(key);
     pedestrianTraffic.refresh(cars,controlled,playerRoadSpeed,time);
     if(pedestrianReactions.size>500)for(const [key,reaction] of pedestrianReactions){
       if(time>reaction.until+3)pedestrianReactions.delete(key);
@@ -2065,7 +2090,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
         const accepted=walkers.place(key,pose.x,pose.y,pose.z,pose.yaw,false,car);
         if(!accepted)continue;
         const adjusted={...pose,x:accepted.x,z:accepted.z,yaw:accepted.yaw};
-        parkingPeople.draw(adjusted,time,detail,scene.userData.rainIntensity>0);
+        parkingPeople.draw(adjusted,time,detail,scene.userData.rainIntensity>0,dt,key);
         // Occupants and people occluded by a vehicle never become invisible targets.
         if(pose.seat<.65&&!traffic.containsPedestrian(adjusted.x,pose.y,adjusted.z,.4))
           recordCivilian(key,adjusted.x,pose.y,adjusted.z,adjusted.yaw,pose.id,null,0);

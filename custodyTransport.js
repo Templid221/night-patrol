@@ -1,3 +1,4 @@
+import {registerActor} from './npcMotion.js';
 // A bounded fleet of reusable prisoner-transport cruisers; prisoners are
 // detached from the mission actor pool so a new crime cannot erase them.
 export function createCustodyTransport(world,{reserveUnit,patrol,nearest,drive,roadY,jail}){
@@ -9,12 +10,12 @@ export function createCustodyTransport(world,{reserveUnit,patrol,nearest,drive,r
   }
   function cloneActor(actor){
     const root=actor.root.clone(true);root.visible=true;scene.add(root);
-    return {root,arms:actor.arms.map(a=>root.children[actor.root.children.indexOf(a)]),legs:actor.legs.map(a=>root.children[actor.root.children.indexOf(a)])};
+    return registerActor(scene,{root,arms:actor.arms.map(a=>root.children[actor.root.children.indexOf(a)]),legs:actor.legs.map(a=>root.children[actor.root.children.indexOf(a)])},actor.police?'police':'criminal');
   }
   function atDoor(unit){const p=unit.mesh.position,y=unit.mesh.rotation.y;return door.set(p.x+Math.sin(y)*(unit.halfD+.65)-Math.cos(y)*.75,p.y,p.z+Math.cos(y)*(unit.halfD+.65)+Math.sin(y)*.75);}
   function pose(actor,p,yaw,age,walking){
     actor.root.visible=true;actor.root.position.copy(p);actor.root.rotation.set(0,yaw,0);actor.root.scale.setScalar(1);
-    actor.legs.forEach((leg,i)=>leg.rotation.x=walking?Math.sin(age*8+i*Math.PI)*.48:0);
+    actor.swing=walking&&!actor.restrained;
     actor.arms.forEach((arm,i)=>arm.rotation.x=actor.restrained ? .72 : walking?Math.sin(age*8+i*Math.PI)*-.4:-.52);
   }
   function report(actor,officer){

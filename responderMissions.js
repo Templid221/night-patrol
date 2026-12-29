@@ -52,7 +52,7 @@ export function createResponderMissions(world,{actor,walk,flameTemplate,onArrest
   }
   function pose(a,p,heading,age,moving,cuffed=false){
     a.root.visible=true;a.root.position.copy(p);a.root.rotation.set(0,heading,0);a.root.scale.setScalar(1);
-    a.legs.forEach((leg,i)=>leg.rotation.x=moving?Math.sin(age*8+i*Math.PI)*.43:0);
+    a.swing=moving&&!cuffed;
     a.arms.forEach((arm,i)=>arm.rotation.x=cuffed?.72:moving?Math.sin(age*8+i*Math.PI)*-.4:-.45);
   }
   function beginArrest(car,a){
@@ -85,7 +85,7 @@ export function createResponderMissions(world,{actor,walk,flameTemplate,onArrest
     if(call.phase==='respond'){
       if(car?.emergency!=='police')return;
       if(car.siren&&car.mesh.position.distanceTo(a.root.position)<32)call.surrendered=true;
-      if(call.surrendered){a.arms.forEach(arm=>arm.rotation.x=-2.45);return;}
+      if(call.surrendered){a.swing=false;a.arms.forEach(arm=>arm.rotation.x=-2.45);return;}
       scratch.copy(call.point);scratch.x+=Math.sin(clock*.6)*4;
       walk(a,scratch,dt,2.4);
       return;

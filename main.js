@@ -1,3 +1,4 @@
+import {animateActors} from './npcMotion.js';
 import {createWeather} from './weatherCycle.js?v=88';
 import {nightWeather} from './nightWeather.js?v=88';
 import {applyVehicleDamage} from './vehicleDamage.js';
@@ -11,13 +12,13 @@ import {poseMissionAction} from './missionActions.js?v=85';
 import {equipment} from './equipment.js?v=81';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
-import {createIntro} from './intro.js?v=81';
-import {createCrimeSystem} from './crimeSystem.js?v=100';
+import {createIntro} from './intro.js?v=102';
+import {createCrimeSystem} from './crimeSystem.js?v=102';
 import { createDriving } from './driving.js?v=94';
 import { createMinimap } from './minimap.js?v=68';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=89';
-import { buildGothamCity, landmarks } from './city.js?v=100';
+import { buildGothamCity, landmarks } from './city.js?v=102';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { createLocomotion } from './locomotion.js';
 import { buildRiggedBatman } from './batmanRig.js?v=101';
@@ -1710,6 +1711,7 @@ function animate() {
   updatePedestrians(dt,playerPos);
   camera.updateMatrixWorld();
   crime.update(dt,playerPos,selectedCharacter,deployed);
+  animateActors(scene,dt);
   sirenAudio.update(dt,playerPos,fleet,crime.aircraft,driving.car,deployed);
   helicopterAudio.update(dt,playerPos,crime.aircraft,playerHeli.riding?playerHeli.unit:null,deployed);
   if(crime.wounds>=4){

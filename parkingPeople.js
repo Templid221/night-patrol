@@ -1,3 +1,4 @@
+import {stepGait,gaitState} from './npcMotion.js';
 // Small reusable articulated passenger rigs. Ambient street crowds continue
 // to render as instances; only passengers close to a parking event use joints.
 export function createParkingPeople(scene){
@@ -39,19 +40,21 @@ export function createParkingPeople(scene){
   let used=0;
   function begin(){used=0;}
   const contact=new THREE.Vector3();
-  function draw(p,time,detail,raining){
+  function draw(p,time,detail,raining,dt,key){
     const a=actors[used]||(actors[used]=actor());used++;
     const skin=mat(skins[p.id%skins.length]),coat=mat(coats[p.id%coats.length]);
     a.jacket.material=coat;a.head.material=skin;a.sleeves.forEach(m=>m.material=coat);a.hands.forEach(m=>m.material=skin);
     a.root.visible=true;a.root.position.set(p.x,p.y,p.z);a.root.rotation.set(0,p.yaw,0);
-    const seat=p.seat||0,walking=p.walk||0,reach=p.reach||0,phase=time*8.5+p.id;
-    a.hips.position.y=.87-.50*seat+Math.sin(phase*2)*.035*walking*(1-seat);
-    a.torso.rotation.x=.40*seat+.17*reach;a.torso.rotation.z=-.12*seat;
+    const seat=p.seat||0,reach=p.reach||0;
+    if(a.key!==key){a.key=key;a.gait=gaitState(p.id);}
+    const gait=stepGait(a.gait,dt,p.x,p.y,p.z,p.yaw,'adult',1,1,0,seat,.115);
+    a.hips.position.y=.87-.50*seat+gait.bob*(1-seat);
+    a.torso.rotation.set(.40*seat+.17*reach+gait.lean*(1-seat),gait.twist,-.12*seat+gait.bank*(1-seat));
     for(let i=0;i<2;i++){
-      const stride=Math.sin(phase+i*Math.PI)*walking;
+      const f=gait.feet[i],stride=-f.arm;
       const {leg,knee}=a.legs[i],{arm,elbow}=a.arms[i];
-      leg.rotation.x=-.48*stride*(1-seat)-1.10*seat;
-      knee.rotation.x=.6*Math.max(0,stride)*(1-seat)+1.32*seat;
+      leg.rotation.set(f.thigh*(1-seat)-1.10*seat,0,f.roll*(1-seat));
+      knee.rotation.x=f.knee*(1-seat)+1.32*seat;
       arm.rotation.x=.36*stride*(1-seat)-1.05*reach*(i===0?1:.22)-.20*seat;
       arm.rotation.z=(i===0?1:-1)*.13;
       elbow.rotation.x=-.15-.78*reach*(i===0?1:.22)-.45*seat;
