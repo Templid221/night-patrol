@@ -1,5 +1,5 @@
 import {lampLayout,prepareDiabloLamps,updateDiabloLamps} from './vehicleLampLayout.js';
-import {applyVehicleDamage,restoreVehicleVisual,clearDamage} from './vehicleDamage.js';
+import {applyVehicleDamage,restoreVehicleVisual,clearDamage} from './vehicleDamage.js?v=103';
 import {prepareTrafficPaint,applyTrafficPaint,disposeTrafficPaint} from './trafficPaint.js';
 import {installParkingDoor,poseParkingDoor} from './parkingDoor.js';
 // Normalize the different authoring axes once. All driving uses local +X.
@@ -201,11 +201,20 @@ export function fleetViews(scene){
     if(i===10)prepareDiabloLamps(model);
     if(i<4||i===6)installParkingDoor(model,bounds.x/2,bounds.z/2,bounds.y,i===6?'citybus_baked':['Cubara','Liga','Lexus_Is250_2_tga_baseColor','Terra'][i],i===6);
     templates[i]=model;
+    // The first slot owns the actual paint shader for this model. It can
+    // be compiled before the first time the car drives into camera range.
+    const view=prepareTrafficPaint(model.clone());
+    view.visible=false;pools[i].push(view);scene.add(view);
   }
-  sharedTrafficPack().then(models=>models.slice(0,bodies.length).forEach(register)).catch(console.error);
-  for(const [i,key] of [[8,'mini'],[9,'e55'],[10,'diablo']])standalone(key).then(m=>register(m,i)).catch(console.error);
+  const pending=[sharedTrafficPack().then(models=>models.slice(0,bodies.length).forEach(register))];
+  for(const [i,key] of [[8,'mini'],[9,'e55'],[10,'diablo']]){
+    pending.push(standalone(key).then(m=>register(m,i)));
+  }
+  const ready=Promise.all(pending.map(job=>job.catch(console.error)))
+    .then(()=>pools.map(pool=>pool[0]).filter(Boolean));
   let serial=0;
   return {
+    ready,
     setVariant(car,index){
       car.variant=index;
       car.model=names[index];applyDimensions(car);

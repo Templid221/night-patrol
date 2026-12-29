@@ -1,8 +1,9 @@
+import {merge} from './mergeGeometry.js';
 import {gaitState,stepGait,impactPose} from './npcMotion.js';
 import {createCrimeFootage} from './crimeFootage.js';
 import {createWitnessCalls} from './witnessCalls.js?v=100';
 import {createCrowdPanic} from './crowdPanic.js';
-import {sportsFootprint} from './parkSports.js?v=102';
+import {sportsFootprint} from './parkSports.js?v=103';
 import {playAreas,createDogModels} from './parkActivities.js';
 import {lampLayout} from './vehicleLampLayout.js';
 import {streetSolids,pedestrianSpace} from './streetCollision.js?v=98';
@@ -10,16 +11,16 @@ import {crowdDetail} from './crowdDetail.js?v=93';
 import {createTireSpray} from './tireSpray.js?v=87';
 import {fixtures,lampMist} from './streetDetail.js?v=86';
 import {roadClosures,directedLane} from './trafficControl.js?v=99';
-import {fleetViews} from './fleetModels.js?v=91';
+import {fleetViews} from './fleetModels.js?v=103';
 import {createCurbParking} from './curbParking.js?v=90';
 import {createTransitStops} from './transitStops.js';
 import {createParkingPeople} from './parkingPeople.js?v=102';
 import {trafficPaints,paintForTrafficId} from './trafficPaint.js';
 import {updateBrakeLights,resetVehicleLights} from './vehicleLights.js';
-import {createPedestrianTraffic,createRoadPedestrians} from './pedestrianTraffic.js?v=90';
+import {createPedestrianTraffic,createRoadPedestrians} from './pedestrianTraffic.js?v=103';
 import {createTrafficPass} from './trafficPass.js?v=90';
 import {createTrafficTurns} from './trafficTurns.js?v=90';
-import { junctions, signalMounts, trafficGrid } from './junctions.js?v=90';
+import { junctions, signalMounts, trafficGrid } from './junctions.js?v=103';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
 // Almost everything is drawn as instanced batches (one draw call per kind of object).
@@ -63,22 +64,6 @@ class Batch {
   }
 }
 
-// Merge several transformed geometries into one (so a car is only a few meshes).
-function merge(parts) {
-  const pos = [], nor = [], col = [];
-  for (const p of parts) {
-    const g = p.geo.index ? p.geo.toNonIndexed() : p.geo.clone();
-    g.applyMatrix4(p.m);
-    const P = g.attributes.position.array, N = g.attributes.normal.array;
-    for (let i = 0; i < P.length; i++) { pos.push(P[i]); nor.push(N[i]); }
-    if (p.c !== undefined) { _c.set(p.c); for (let i = 0; i < P.length / 3; i++) col.push(_c.r, _c.g, _c.b); }
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  if (col.length) out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  return out;
-}
 const at = (x, y, z, rx = 0, ry = 0, rz = 0) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1));
 
 const LABELS = [
@@ -523,16 +508,20 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
   const reverseLamps=pool(new THREE.BoxGeometry(.13,.11,.20),new THREE.MeshBasicMaterial({color:0xe9f5ff}),4096);
   const cars = [], nearbyBlocks = [];
   let time = 0, lastX, lastZ;
-  const unit = new THREE.Object3D();
+  const stampRotation=new THREE.Euler(0,0,0,'YXZ'),stampMatrix=new THREE.Matrix4();
+  const stampScale=new THREE.Vector3();
   let personScale=1,personWidth=1,personOriginX=0,personOriginY=0,personOriginZ=0,personLift=0;
   function stamp(mesh, x, y, z, yaw, color, tilt = 0, heightScale = 1, roll = 0) {
     if(mesh.count>=mesh.instanceMatrix.count)return;
-    unit.position.set(personOriginX+(x-personOriginX)*personWidth,personOriginY+(y-personOriginY)*personScale+personLift,personOriginZ+(z-personOriginZ)*personWidth);
-    unit.rotation.set(tilt, yaw, roll, 'YXZ');
-    unit.scale.set(personWidth,personScale*heightScale,personWidth);
-    unit.updateMatrix();
+    // Compose the YXZ basis directly, avoiding Object3D's quaternion and
+    // Euler change callbacks for every limb, shoe, lamp and street marking.
+    stampRotation.set(tilt,yaw,roll);
+    stampMatrix.makeRotationFromEuler(stampRotation);
+    stampMatrix.scale(stampScale.set(personWidth,personScale*heightScale,personWidth));
+    stampMatrix.setPosition(personOriginX+(x-personOriginX)*personWidth,
+      personOriginY+(y-personOriginY)*personScale+personLift,personOriginZ+(z-personOriginZ)*personWidth);
     if (color !== undefined) mesh.setColorAt(mesh.count, _c.set(color));
-    mesh.setMatrixAt(mesh.count++, unit.matrix);
+    mesh.setMatrixAt(mesh.count++,stampMatrix);
   }
   function refreshBlocks(x,z) {
     if (x === lastX && z === lastZ) return;
@@ -885,7 +874,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     refreshBlocks(Math.round(observer.x/blockSpacing), Math.round(observer.z/blockSpacing));
     views.begin();
     taxiSigns.count=headlamps.count=rearLamps.count=reverseLamps.count=indicators.count=lights.count=cars.length=body.count=wheels.count=distantCars.count=0;
-    signals.refresh(observer,time);
+    signals.advancePriority(time);
     traffic.clear();
     for(const {kit} of closures){
       if(kit.officer.root.visible)traffic.reserve(kit.guard);
@@ -1600,17 +1589,26 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     const sample=civilians[civilians.length-1];sample.height=1.82*look.height;sample.radius=.34*look.width;sample.role=role;
     socialWalks.push({x:p.x,y:p.y,z:p.z,yaw,phase:actor.phase||0,id,key:'sports:'+key,seated,refreshment:0,role,groupType:'solo',look,activity:actor});
   }
-  function renderWalker(person){
+  // A world-space sphere includes raised hands, props and open umbrellas.
+  // Reflecting its center across the street tests the planar camera too.
+  const crowdFrustum=new THREE.Frustum(),viewProjection=new THREE.Matrix4();
+  const envelope=new THREE.Sphere(new THREE.Vector3(),3.5);
+  function inView(x,y,z,radius=3.5){
+    envelope.radius=radius;
+    envelope.center.set(x,y+1,z);
+    if(crowdFrustum.intersectsSphere(envelope))return true;
+    envelope.center.y*=-1;
+    return crowdFrustum.intersectsSphere(envelope);
+  }
+  function renderWalker(person,camera){
     let {x,y,z,yaw,phase,id,seated,refreshment,look,state,reaction}=person;
-    personOriginX=x;personOriginY=y;personOriginZ=z;
-    personScale=look.height;personWidth=look.width;
     if(state)phase*=0.55;
     const c=Math.cos(yaw),s=Math.sin(yaw),coat=person.activity?.jersey??coats[id%coats.length];
     const moving=!seated&&phase!==0;
     const fleeing=person.activity?.kind==='flee';
     const playing=person.activity?.kind==='tag'||fleeing;
     const skip=playing&&moving?Math.max(0,Math.sin(phase*.55))*(fleeing?.065:.085):0;
-    personLift=skip+(person.activity?.jump||0);person.jump=personLift;
+    person.jump=skip+(person.activity?.jump||0);
     let gait=null;
     if(!seated && person.activity?.kind!=='climb'){
       gait=gaits.get(person.key);
@@ -1619,10 +1617,15 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
       const shot=person.activity?.shooter?person.activity.t:-1;
       const bend=shot>3&&shot<3.32?.19*Math.sin(Math.PI*(shot-3)/.32):
         shot>4.15&&shot<4.54?.14*Math.sin(Math.PI*(shot-4.15)/.39):0;
-      stepGait(gait,pedestrianDt,x,y,z,yaw,person.role,look.height,look.width,bend,Math.min(1,personLift*3));
+      stepGait(gait,pedestrianDt,x,y,z,yaw,person.role,look.height,look.width,bend,Math.min(1,person.jump*3));
       if(state||Math.abs(gait.angle)>.0001)impactPose(gait,pedestrianDt,!!state,false);
       phase=gait.phase*Math.PI*2;
     }
+    // Keep gait phases, contacts, witness observations and collisions live
+    // off screen. Only skip writing instance data for invisible people.
+    if(camera&&!inView(x,y,z))return;
+    personOriginX=x;personOriginY=y;personOriginZ=z;
+    personScale=look.height;personWidth=look.width;personLift=person.jump;
     const bob=gait?.bob??0,twist=gait?.twist??0;
     const lean=(gait?.lean??0)-(gait?.angle??0),bank=gait?.bank??0;
     const chestYaw=yaw+twist-(gait?.turn??0)*.035;
@@ -1912,7 +1915,9 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     }
   }
   const crossingStates=new Map();
-  function updatePedestrians(dt, observer) {
+  function updatePedestrians(dt, observer, camera) {
+    if(camera)crowdFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    signals.refresh(observer,time,camera?inView:null);
     socialWalks.length=0;socialGroups.clear();dogs.length=0;dogModels.begin();playBall.count=playBallStripe.count=0;
     caneShaft.count=caneGrip.count=caneTip.count=0;
     crimeFootage.refresh(time);panic.refresh(time);walkers.begin(dt);
@@ -2124,13 +2129,13 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
       walk(p.x,p.y,p.z,0,0,assignment.id,assignment.key,false,0,null,0,assignment.role,assignment.groupType);
     }
     prepareSocialPoses();prepareDogs();
-    for(const person of socialWalks)renderWalker(person);
+    for(const person of socialWalks)renderWalker(person,camera);
     dogModels.end();upload(playBall);upload(playBallStripe);upload(witnessPhone);upload(witnessScreen);
     walkers.end();parkingPeople.end();detail.end();
     for (const mesh of [torsos,heads,limbs,hair,hands,shoes,shoulders,collars,cones,scoops,cups,straws,bottles,bottleNecks,caneShaft,caneGrip,caneTip]) upload(mesh);
   }
   const ranRed=(from,to)=>signals.crossedRed(from,to,time);
-  return {ranRed,pedestrianSpeedLimit,pedestrianBlocked:(unit,position,yaw)=>solids.vehicle(unit,position,yaw)||roadPedestrians.blocked(unit,position,yaw),responderMayProceed:(unit,goal)=>signals.responderMayProceed(unit,goal,time),sabotageSignals:pos=>signals.sabotage(pos,time),cars,takeCar,leaveCar,preserveCar,updateTraffic,updatePedestrians,civilians,dogs,hitCivilian,reportPanic:position=>panic.alarm(position,time),
+  return {trafficReady:views.ready,ranRed,pedestrianSpeedLimit,pedestrianBlocked:(unit,position,yaw)=>solids.vehicle(unit,position,yaw)||roadPedestrians.blocked(unit,position,yaw),responderMayProceed:(unit,goal)=>signals.responderMayProceed(unit,goal,time),sabotageSignals:pos=>signals.sabotage(pos,time),cars,takeCar,leaveCar,preserveCar,updateTraffic,updatePedestrians,civilians,dogs,hitCivilian,reportPanic:position=>panic.alarm(position,time),
     queueWitnessCall:(position,details,witnesses)=>{
       const call=witnessCalls.queue(position,details,witnesses,time);
       if(call)crimeFootage.register(call,witnesses,time);

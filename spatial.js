@@ -4,6 +4,8 @@ export function createDistricts(scene) {
   const cells = new Map(), batches = [];
   const frustum = new THREE.Frustum(), projection = new THREE.Matrix4();
   const size = 116;
+  const previousView=new THREE.Matrix4();
+  let viewValid=false;
   function add(geometry, material, matrices, range, cast, receive) {
     if (!matrices.length) return;
     const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
@@ -29,21 +31,25 @@ export function createDistricts(scene) {
       list.forEach((m, i) => m.toArray(data, i * 16));
       spans.push({ cell, data, active: false });
     }
-    batches.push({ mesh, spans, range });
+    batches.push({ mesh, spans, rangeSq:range*range });
+    viewValid=false;
     matrices.length = 0;
   }
   function update(camera) {
     camera.updateMatrixWorld();
-    frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+    if(viewValid&&previousView.equals(projection))return;
+    previousView.copy(projection);viewValid=true;
+    frustum.setFromProjectionMatrix(projection);
     for (const cell of cells.values()) {
       const p = cell.sphere.center;
-      cell.distance = Math.hypot(p.x - camera.position.x, p.z - camera.position.z);
-      cell.visible = cell.distance < 400 || frustum.intersectsSphere(cell.sphere);
+      cell.distanceSq=(p.x-camera.position.x)**2+(p.z-camera.position.z)**2;
+      cell.visible = cell.distanceSq < 400**2 || frustum.intersectsSphere(cell.sphere);
     }
-    for (const { mesh, spans, range } of batches) {
+    for (const { mesh, spans, rangeSq } of batches) {
       let changed = false;
       for (const span of spans) {
-        const active = span.cell.visible && span.cell.distance < range;
+        const active = span.cell.visible && span.cell.distanceSq < rangeSq;
         if (active !== span.active) changed = true;
         span.active = active;
       }
@@ -77,14 +83,29 @@ export function indexBounds(boxes) {
         cells.get(key).push(b);
       }
   }
-  const found = new Set();
-  return (p, radius) => {
-    found.clear();
-    for (let x = cell(p.x-radius); x <= cell(p.x+radius); x++)
-      for (let z = cell(p.z-radius); z <= cell(p.z+radius); z++) {
-        const list = cells.get(1000 * x + z);
-        if (list) for (const b of list) found.add(b);
-      }
-    return Array.from(found);
+  // The static index never changes. Most queries repeat the same few cell
+  // rectangles while the camera, collision body and AI move within a block.
+  // Bound retained references and preserve the original iteration order.
+  const cache=new Array(16);
+  let next=0;
+  return (p,radius)=>{
+    const x0=cell(p.x-radius),x1=cell(p.x+radius);
+    const z0=cell(p.z-radius),z1=cell(p.z+radius);
+    if(x0===x1&&z0===z1)return cells.get(x0*1000+z0)?.slice()||[];
+    for(const hit of cache){
+      if(hit&&hit.x0===x0&&hit.x1===x1&&hit.z0===z0&&hit.z1===z1)return hit.boxes.slice();
+    }
+    const found=new Set();
+    for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++){
+      const list=cells.get(x*1000+z);
+      if(list)for(const box of list)found.add(box);
+    }
+    const result=Array.from(found);
+    if(result.length<=4096){
+      cache[next]={x0,x1,z0,z1,boxes:result};
+      next=(next+1)%cache.length;
+      return result.slice();
+    }
+    return result;
   };
 }

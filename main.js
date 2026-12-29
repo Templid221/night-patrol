@@ -1,7 +1,7 @@
 import {animateActors} from './npcMotion.js';
 import {createWeather} from './weatherCycle.js?v=88';
-import {nightWeather} from './nightWeather.js?v=88';
-import {applyVehicleDamage} from './vehicleDamage.js';
+import {nightWeather} from './nightWeather.js?v=103';
+import {applyVehicleDamage,glassTextures} from './vehicleDamage.js?v=103';
 import {createHeadlights} from './headlights.js?v=91';
 import {createHornAudio,createTurnSignalAudio,createEngineAudio,createCityAudio,createSirenAudio,createHelicopterAudio,playFlightSound,unlockAudio,setVolume,pauseAudio,setMenuMusic,setMusicVolume,playVehicleCrash,playTireSkid} from './gameAudio.js';
 import {createImpactEffects} from './aircraftEffects.js';
@@ -9,16 +9,16 @@ import {createHackingDevice} from './hackingDevice.js?v=47';
 import {createPlayerHelicopter} from './playerHelicopter.js?v=89';
 import {createCallPhone} from './callPhone.js?v=50';
 import {poseMissionAction} from './missionActions.js?v=85';
-import {equipment} from './equipment.js?v=81';
+import {equipment} from './equipment.js?v=103';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
-import {createIntro} from './intro.js?v=102';
-import {createCrimeSystem} from './crimeSystem.js?v=102';
-import { createDriving } from './driving.js?v=94';
+import {createIntro} from './intro.js?v=103';
+import {createCrimeSystem} from './crimeSystem.js?v=103';
+import { createDriving } from './driving.js?v=103';
 import { createMinimap } from './minimap.js?v=68';
-import { indexBounds } from './spatial.js';
+import { indexBounds } from './spatial.js?v=103';
 import { buildZipline, createRush } from './transit.js?v=89';
-import { buildGothamCity, landmarks } from './city.js?v=102';
+import { buildGothamCity, landmarks } from './city.js?v=103';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { createLocomotion } from './locomotion.js';
 import { buildRiggedBatman } from './batmanRig.js?v=101';
@@ -43,7 +43,7 @@ renderer.shadowMap.autoUpdate = false;
 document.body.appendChild(renderer.domElement);
 
 const {
-  sky, moonLight, reflection, fleet, batmobile, jokermobile, ranRed, pedestrianSpeedLimit, pedestrianBlocked, responderMayProceed, sabotageSignals, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
+  trafficReady,sky, moonLight, reflection, fleet, batmobile, jokermobile, ranRed, pedestrianSpeedLimit, pedestrianBlocked, responderMayProceed, sabotageSignals, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
   updateTraffic, updatePedestrians, civilians,dogs,sportsBounds,hitCivilian,reportPanic,queueWitnessCall,captureWitnessFootage,drainWitnessCalls,holdMedicalVictim,takeMedicalVictim,witnessPosition,interviewWitness,releaseWitness,resetCivilians,updateHarbor, updateLighting,boatBounds, islandHalf,
   mainlandEdge, mainlandOuter, waterLevel, spawnY
 } = buildGothamCity(scene);
@@ -1611,6 +1611,22 @@ const intro=createIntro(scene,camera,introRole,introCar,poseIntroHero,()=>{
   keys.clear();
   openModeSelection();
   updateLoadoutUI();
+  // The intro's point light has now been removed. Compile the real gameplay
+  // lighting variants and upload shared atlases before driving into traffic.
+  trafficReady.then(views=>{
+    if(deployed)return;
+    const textures=new Set(glassTextures());
+    for(const view of views)view.traverse(node=>{
+      if(!node.isMesh)return;
+      for(const mat of Array.isArray(node.material)?node.material:[node.material]){
+        for(const key of ['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap']){
+          if(mat[key])textures.add(mat[key]);
+        }
+      }
+    });
+    for(const texture of textures)renderer.initTexture(texture);
+    renderer.compile(scene,camera);
+  });
 });
 
 let lastDt = 0.016;
@@ -1708,8 +1724,8 @@ function animate() {
   }
   airPatrol.update(dt,playerPos,crime.searchRadius>0);
   updateSimulation(dt);
-  updatePedestrians(dt,playerPos);
   camera.updateMatrixWorld();
+  updatePedestrians(dt,playerPos,camera);
   crime.update(dt,playerPos,selectedCharacter,deployed);
   animateActors(scene,dt);
   sirenAudio.update(dt,playerPos,fleet,crime.aircraft,driving.car,deployed);

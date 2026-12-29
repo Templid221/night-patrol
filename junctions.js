@@ -1,3 +1,4 @@
+import {frameGrid} from './frameGrid.js';
 // Two protected vehicle phases followed by a pedestrian-only interval.
 // Yellow and all-red time let vehicles already in the junction clear it.
 const PERIOD=32;
@@ -33,7 +34,7 @@ export function signalMounts(bridges,spacing){
   };
 }
 export function junctions(scene,spacing,land,mount=signalMounts([],spacing)) {
-  const heads=[];
+  const blocks=[],heads=[];
   const hardware=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial({
     color:0x252730,metalness:0.48,roughness:0.52
   }),19000);
@@ -140,21 +141,28 @@ export function junctions(scene,spacing,land,mount=signalMounts([],spacing)) {
     mesh.setMatrixAt(mesh.count++,part.matrix);
   }
   const valid=(x,z)=>land(x,z);
-  function refresh(pos,time){
-    advancePriority(time);
+  // Stage each junction once per block crossing. Its four heads always
+  // travel together when compacting the visible draw buffers.
+  const batches=[hardware,lens,signs,indicators];
+  const matrices=batches.map(mesh=>new Float32Array(mesh.instanceMatrix.array.length));
+  function refresh(pos,time,visible){
+    let changed=false;
     const gx=Math.floor(pos.x/spacing),gz=Math.floor(pos.z/spacing);
     if(gx!==lastX || gz!==lastZ){
-      lastX=gx;lastZ=gz;lastPhase=-1;
+      lastX=gx;lastZ=gz;changed=true;blocks.length=0;
       hardware.count=lens.count=signs.count=indicators.count=heads.length=0;
       for(let i=gx-9;i<=gx+9;i++) for(let j=gz-9;j<=gz+9;j++){
         const x=(i+0.5)*spacing,z=(j+0.5)*spacing;
         if(!valid(x,z)) continue;
+        const block={x,z,parts:[],active:false};
+        const offsets=batches.map(mesh=>mesh.count*16);
+        blocks.push(block);
         for(let k=0;k<4;k++){
           const {yaw,c,s,px,pz,arm,ax,az,hx,hz}=mount(x,z,k);
           add(hardware,px,3.15,pz,0.19,6.3,0.19,yaw);
           add(hardware,ax,6.2,az,arm,0.15,0.15,yaw);
           add(hardware,hx,5.39,hz,0.59,1.6,0.43,yaw);
-          heads.push({axis:k%2?'x':'z',x,z});
+
           for(let row=0;row<3;row++){
             const y=5.88-row*0.49;
             add(hardware,hx+s*0.33,y+0.2,hz+c*0.33,0.46,0.05,0.36,yaw);
@@ -164,21 +172,55 @@ export function junctions(scene,spacing,land,mount=signalMounts([],spacing)) {
           add(signs,px+s*0.15,2.78,pz+c*0.15,0.47,0.47,1,yaw);
           add(indicators,px+s*0.16,2.42,pz+c*0.16,0.42,0.12,0.05,yaw);
         }
+        for(let n=0;n<batches.length;n++){
+          block.parts.push(matrices[n].subarray(offsets[n],batches[n].count*16));
+        }
       }
-      for(const mesh of [hardware,lens,signs,indicators])mesh.instanceMatrix.needsUpdate=true;
+      batches.forEach((mesh,n)=>matrices[n].set(mesh.instanceMatrix.array));
+    }
+    for(const block of blocks){
+      // Include the extended arms at bridge approaches and retain a small
+      // margin on exit to avoid uploads during tiny camera movements.
+      const active=!visible||visible(block.x,2.5,block.z,block.active?32:26);
+      if(active!==block.active)changed=true;
+      block.active=active;
+    }
+    if(changed){
+      lastPhase=-1;heads.length=0;
+      for(const mesh of batches)mesh.count=0;
+      for(const block of blocks)if(block.active){
+        heads.push(block);
+        for(let n=0;n<batches.length;n++){
+          const mesh=batches[n],data=block.parts[n];
+          mesh.instanceMatrix.array.set(data,mesh.count*16);
+          mesh.count+=data.length/16;
+        }
+      }
+      for(const mesh of batches){
+        mesh.visible=mesh.count>0;
+        if(!mesh.visible)continue;
+        mesh.instanceMatrix.updateRange.count=mesh.count*16;
+        mesh.instanceMatrix.needsUpdate=true;
+      }
     }
     const walk=pedestrianProgress(time)>=0;
     const key=(phase('x',time)*6+phase('z',time)*2+Number(walk))*3+(override&&time<override.until?1+Math.floor(time*2)%2:0);
     if(key===lastPhase)return;
     lastPhase=key;
     const color=new THREE.Color();
-    heads.forEach(({axis,x,z},i)=>{
-      const restricted=priority.has(junctionKey(x,z))||affected(x,z,time),light=lightAt(axis,x,z,time);
-      for(let row=0;row<3;row++)lens.setColorAt(i*3+row,color.setHex(light===row?[0xff1809,0xffab00,0x06ff62][row]:0x100f13));
-      indicators.setColorAt(i,color.setHex(walk&&!restricted?0x32ff82:0xff4120));
+    heads.forEach(({x,z},i)=>{
+      const restricted=priority.has(junctionKey(x,z))||affected(x,z,time);
+      const east=lightAt('x',x,z,time),north=lightAt('z',x,z,time);
+      for(let k=0;k<4;k++){
+        const light=k%2?east:north,head=i*4+k;
+        for(let row=0;row<3;row++)lens.setColorAt(head*3+row,color.setHex(light===row?[0xff1809,0xffab00,0x06ff62][row]:0x100f13));
+        indicators.setColorAt(head,color.setHex(walk&&!restricted?0x32ff82:0xff4120));
+      }
     });
-    if(lens.instanceColor)lens.instanceColor.needsUpdate=true;
-    if(indicators.instanceColor)indicators.instanceColor.needsUpdate=true;
+    for(const mesh of [lens,indicators])if(mesh.count){
+      mesh.instanceColor.updateRange.count=mesh.count*3;
+      mesh.instanceColor.needsUpdate=true;
+    }
   }
   function pedestrianProgress(time) {
     const t=time%PERIOD;
@@ -223,7 +265,7 @@ export function junctions(scene,spacing,land,mount=signalMounts([],spacing)) {
     }
     return false;
   }
-  return {refresh,mustStop,crossedRed,
+  return {refresh,advancePriority,mustStop,crossedRed,
     greenFor(a,time){return !a||lightAt(a.axis,a.axis==='x'?a.crossing:a.offset,a.axis==='x'?a.offset:a.crossing,time)===2;},
     canDisobey(car,time){
       const a=approach(car);
@@ -236,24 +278,27 @@ export function junctions(scene,spacing,land,mount=signalMounts([],spacing)) {
 
 // Spatial reservations retain the exact oriented footprint of every car.
 export function trafficGrid(staticBlocked=()=>false){
-  const buckets=new Map();
+  const grid=frameGrid(),buckets=grid.cells;
   const size=8;
   const key=(x,z)=>Math.floor(x/size)*10000+Math.floor(z/size);
   function reserve(car){
     const {x,z}=car.mesh.position;
     const cell=key(x,z);
-    if(!buckets.has(cell))buckets.set(cell,[]);
-    buckets.get(cell).push(car);car.cell=cell;
+    grid.add(cell,car);car.cell=cell;
   }
   function remove(car){
     const list=buckets.get(car.cell);
-    if(list){const index=list.indexOf(car);if(index>=0)list.splice(index,1);}
+    if(!list)return;
+    const index=list.indexOf(car);
+    if(index<0)return;
+    for(let i=index+1;i<list.length;i++)list[i-1]=list[i];
+    list.pop();
   }
   function some(x,z,predicate,range=2){
     const center=key(x,z);
     for(let i=-range;i<=range;i++)for(let j=-range;j<=range;j++){
       const list=buckets.get(center+i*10000+j);
-      if(list?.some(predicate))return true;
+      if(list)for(let k=0;k<list.length;k++)if(predicate(list[k]))return true;
     }
     return false;
   }
@@ -329,7 +374,7 @@ export function trafficGrid(staticBlocked=()=>false){
         (q[axis]-p[axis])*direction>-6 && Math.abs(q[axis]-p[axis])<25;
     });
   }
-  return {reserve,remove,crossingOccupied,blocked,blockedAt,overlapsAt,occupied,laneBlocked,leadingVehicle,containsPedestrian,accidentAhead,clear:()=>buckets.clear()};
+  return {reserve,remove,crossingOccupied,blocked,blockedAt,overlapsAt,occupied,laneBlocked,leadingVehicle,containsPedestrian,accidentAhead,clear:grid.clear};
 }
 
 export function overlapsAt(car,p,a,other,q,b,margin=.35){

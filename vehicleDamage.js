@@ -19,7 +19,7 @@ const lightGlass=/light|lamp|mirror|optic/i;
 const materialCache=new WeakMap();
 let textures,overlayMaterials;
 
-function glassTextures(){
+export function glassTextures(){
   if(textures)return textures;
   function draw(severe,overlay){
     const canvas=document.createElement('canvas');canvas.width=canvas.height=256;
@@ -119,6 +119,55 @@ export function restoreVehicleVisual(root){
   states.delete(root);
 }
 
+// Project the glass grid in vehicle space. Visit each triangle once per
+// window, testing only the rays inside its projected bounds. The ordinary
+// Three raycaster handles instanced, skinned and multi-material surfaces.
+function sampleGlass(root,meshes,rays,axis,cols,rows,min,max,low,high,far){
+  const hits=new Array(rays.length).fill(null),fallback=[];
+  const a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3(),hit=new THREE.Vector3();
+  const u=axis==='x'?'z':'x',sx=cols/(max-min),sy=rows/(high-low);
+  const inverse=root.matrixWorld.clone().invert(),transform=new THREE.Matrix4();
+  const distance=new Float64Array(rays.length).fill(far);
+  for(const mesh of meshes){
+    const {material,geometry}=mesh;
+    if(mesh.isInstancedMesh||mesh.isSkinnedMesh||Array.isArray(material)||geometry.morphAttributes.position){
+      fallback.push(mesh);continue;
+    }
+    if(!(mesh.layers.mask&1))continue;
+    transform.multiplyMatrices(inverse,mesh.matrixWorld);
+    const {index,drawRange,attributes}=geometry,pos=attributes.position;
+    const end=Math.min(index?index.count:pos.count,drawRange.start+drawRange.count);
+    const reverse=(material.side===THREE.BackSide)!==(transform.determinant()<0);
+    const single=material.side!==THREE.DoubleSide;
+    for(let n=drawRange.start;n+2<end;n+=3){
+      a.fromBufferAttribute(pos,index?index.getX(n):n).applyMatrix4(transform);
+      b.fromBufferAttribute(pos,index?index.getX(n+1):n+1).applyMatrix4(transform);
+      c.fromBufferAttribute(pos,index?index.getX(n+2):n+2).applyMatrix4(transform);
+      const y0=Math.max(0,Math.ceil((Math.min(a.y,b.y,c.y)-low)*sy-1e-6));
+      const y1=Math.min(rows,Math.floor((Math.max(a.y,b.y,c.y)-low)*sy+1e-6));
+      if(y0>y1)continue;
+      const x0=Math.max(0,Math.ceil((Math.min(a[u],b[u],c[u])-min)*sx-1e-6));
+      const x1=Math.min(cols,Math.floor((Math.max(a[u],b[u],c[u])-min)*sx+1e-6));
+      for(let j=y0;j<=y1;j++)for(let i=x0;i<=x1;i++){
+        const k=j*(cols+1)+i,ray=rays[k];
+        if(!ray.intersectTriangle(reverse?c:a,b,reverse?a:c,single,hit))continue;
+        const d=Math.abs(hit[axis]-ray.origin[axis]);
+        if(d<=distance[k]){distance[k]=d;hits[k]=hit.clone();}
+      }
+    }
+  }
+  if(fallback.length){
+    const caster=new THREE.Raycaster();
+    rays.forEach((ray,k)=>{
+      caster.ray.copy(ray).applyMatrix4(root.matrixWorld);
+      caster.far=distance[k];
+      const first=caster.intersectObjects(fallback,false)[0];
+      if(first)hits[k]=first.point.applyMatrix4(inverse);
+    });
+  }
+  return hits;
+}
+
 // The traffic pack bakes its windows into an atlas. Project a cracked-glass
 // patch onto the existing body surface instead of swapping its entire texture.
 function windowPatch(root,meshes,car,axis,side,severe,commercial){
@@ -130,22 +179,20 @@ function windowPatch(root,meshes,car,axis,side,severe,commercial){
     min=commercial?half*.31:-half*.53;
     max=commercial?half*.84:half*.30;
   }else{min=-w*.65;max=w*.65;}
-  const raycaster=new THREE.Raycaster(),origin=new THREE.Vector3(),direction=new THREE.Vector3();
-  const cols=7,rows=5,points=[],uv=[],valid=[];
+  const cols=7,rows=5,rays=[],uv=[];
   for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
     const u=i/cols,v=j/rows,a=min+(max-min)*u,y=h*(bottom+(top-bottom)*v);
-    if(axis==='z'){origin.set(a,y,side*(w+.7));direction.set(0,0,-side);}
-    else{origin.set(side*(half+.7),y,a);direction.set(-side,0,0);}
-    root.localToWorld(origin);direction.transformDirection(root.matrixWorld);
-    raycaster.set(origin,direction);raycaster.far=axis==='z'?w*1.2+1:half*1.4+1;
-    const hits=raycaster.intersectObjects(meshes,false);
-    let point=null;
-    if(hits.length){
-      point=root.worldToLocal(hits[0].point.clone());
-      point[axis]+=side*.018;
-    }
-    valid.push(Boolean(point));points.push(point||new THREE.Vector3());
-    uv.push(u,v);
+    const ray=new THREE.Ray();
+    if(axis==='z'){ray.origin.set(a,y,side*(w+.7));ray.direction.set(0,0,-side);}
+    else{ray.origin.set(side*(half+.7),y,a);ray.direction.set(-side,0,0);}
+    rays.push(ray);uv.push(u,v);
+  }
+  const far=axis==='z'?w*1.2+1:half*1.4+1;
+  const points=sampleGlass(root,meshes,rays,axis,cols,rows,min,max,h*bottom,h*top,far);
+  const valid=points.map(Boolean);
+  for(let k=0;k<points.length;k++){
+    if(valid[k])points[k][axis]+=side*.018;
+    else points[k]=new THREE.Vector3();
   }
   const indices=[];
   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){

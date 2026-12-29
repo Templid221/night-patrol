@@ -160,8 +160,18 @@ export function nightWeather(scene,renderer,reflection){
     const bw=Math.max(1,Math.floor(w/(low?5:3))),bh=Math.max(1,Math.floor(h/(low?5:3)));
     frame.setSize(w,h);bright.setSize(bw,bh);horizontal.setSize(bw,bh);halo.setSize(bw,bh);
     px.set(1/w,1/h);rain(time,low);
-    mirror(camera,time,quality);
-    renderer.setRenderTarget(frame);renderer.render(scene,camera);
+    // Both passes see identical world transforms. Update visible roots once
+    // instead of traversing the car, aircraft and actor pools twice.
+    const auto=scene.autoUpdate;
+    if(auto){
+      scene.updateWorldMatrix(false,false);
+      for(const root of scene.children)if(root.visible)root.updateMatrixWorld(true);
+      scene.autoUpdate=false;
+    }
+    try{
+      mirror(camera,time,quality);
+      renderer.setRenderTarget(frame);renderer.render(scene,camera);
+    }finally{scene.autoUpdate=auto;}
     draw(extract,frame,bright);
     stride.set(1.45/bw,0);draw(blur,bright,horizontal);
     stride.set(0,1.45/bh);draw(blur,horizontal,halo);

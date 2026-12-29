@@ -1,10 +1,11 @@
+import {frameGrid} from './frameGrid.js';
 // Keep vehicle checks local to each pedestrian instead of comparing every
 // pedestrian with every car in the city.
 export function createPedestrianTraffic(){
-  const size=24,cells=new Map();
+  const size=24,grid=frameGrid(),cells=grid.cells;
   const cell=(x,z)=>Math.floor(x/size)*10000+Math.floor(z/size);
   function refresh(cars,controlled,drivenSpeed,time){
-    cells.clear();
+    grid.clear();
     for(const car of cars){
       if(car.aircraftProxy||car.isAircraftWreck||car.towedBy||car.mesh.visible===false)continue;
       const speed=car===controlled?drivenSpeed:car.pedestrianSpeed||0;
@@ -13,8 +14,7 @@ export function createPedestrianTraffic(){
       const p=car.mesh.position,yaw=car.mesh.rotation.y,sign=speed<0?-1:1;
       const entry={car,p,speed:Math.abs(speed),horn,yielding:car!==controlled&&car.yieldingPedestrians,fx:Math.cos(yaw)*sign,fz:-Math.sin(yaw)*sign};
       const key=cell(p.x,p.z);
-      if(!cells.has(key))cells.set(key,[]);
-      cells.get(key).push(entry);
+      grid.add(key,entry);
     }
   }
 
@@ -47,15 +47,14 @@ export function createPedestrianTraffic(){
 // The latest pedestrian poses are indexed once per frame for the vehicles.
 // A crossing occupies the whole crosswalk until its walkers reach the curb.
 export function createRoadPedestrians(){
-  const cells=new Map(),size=32;
+  const grid=frameGrid(),cells=grid.cells,size=32;
   const player={position:null,radius:.75};
   const key=(x,z)=>Math.floor(x/size)*10000+Math.floor(z/size);
-  function clear(){cells.clear();}
+  function clear(){grid.clear();}
   function setPlayer(position,radius=.75){player.position=position;player.radius=radius;}
   function add(person){
     const p=person.position,id=key(p.x,p.z);
-    if(!cells.has(id))cells.set(id,[]);
-    cells.get(id).push(person);
+    grid.add(id,person);
   }
   function visit(x,z,callback){
     const id=key(x,z);

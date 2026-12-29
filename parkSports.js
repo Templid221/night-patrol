@@ -1,3 +1,4 @@
+import {merge} from './mergeGeometry.js';
 // The facilities occupy two of the existing lawn quadrants, between the
 // inner and outer paths. Keep their footprints clear during park generation.
 export const playground={x:-16,z:-33,w:13,d:12};
@@ -113,6 +114,27 @@ export function buildParkSports(scene,cx,cz,colliders){
       const a=i*Math.PI/6,b=a+Math.PI/6;
       bar(court,netMaterial,V(.235*Math.cos(a),rimY,sign*rimZ+.235*Math.sin(a)),V(.13*Math.cos(b),rimY-.44,sign*rimZ+.13*Math.sin(b)),.008);
       bar(court,netMaterial,V(.235*Math.cos(b),rimY,sign*rimZ+.235*Math.sin(b)),V(.13*Math.cos(a),rimY-.44,sign*rimZ+.13*Math.sin(a)),.008);
+    }
+  }
+  // Net threads and chain links are rigid relative to their own parents.
+  // Combine opaque siblings only. Moving seats retain their individual pivots.
+  for(const parent of [court,play,...swings]){
+    const groups=new Map();
+    for(const mesh of parent.children){
+      if(!mesh.isMesh||mesh.material.map||mesh.material.transparent)continue;
+      if(!groups.has(mesh.material))groups.set(mesh.material,[]);
+      groups.get(mesh.material).push(mesh);
+    }
+    for(const [material,parts] of groups){
+      if(parts.length<2)continue;
+      const first=parts[0];
+      const geometry=merge(parts.map(mesh=>{
+        mesh.updateMatrix();
+        return {geo:mesh.geometry,m:mesh.matrix};
+      }));
+      const joined=new THREE.Mesh(geometry,material);
+      joined.castShadow=first.castShadow;joined.receiveShadow=first.receiveShadow;
+      parent.remove(...parts);parent.add(joined);
     }
   }
   // Regulation-size basketball, pebbled leather and black recessed channels.

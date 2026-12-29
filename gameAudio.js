@@ -18,6 +18,7 @@ export function audioOutput(){
 export function unlockAudio(){
   const audio=audioOutput();
   if(audio?.context.state==='suspended')audio.context.resume().then(updateMusic).catch(()=>{});
+  if(audio&&!impactNoise)impactNoise=noiseBuffer(.85);
   if(audio){loadHackSounds();loadCrimeSounds();loadFlightSounds();loadTurnSignal();}
   if(audio && !musicLoad){
     musicLoad=fetch('assets/audio/night-patrol-menu.wav').then(r=>{

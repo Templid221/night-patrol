@@ -1,13 +1,13 @@
-import {buildParkSports,sportsFootprint} from './parkSports.js?v=102';
+import {buildParkSports,sportsFootprint} from './parkSports.js?v=103';
 import {inPlayArea} from './parkActivities.js';
 import {createBenches} from './benches.js?v=57';
-import {personalCars} from './fleetModels.js?v=91';
+import {personalCars} from './fleetModels.js?v=103';
 import {createBatmobile} from './batmobile.js';
 import {brickPaving,wetAsphalt} from './paving.js?v=88';
 export { landmarks };
 import {buildCivic, landmarks, districtSites} from './civic.js?v=102';
-import { createDistricts } from './spatial.js';
-import { buildStreetLife } from './streetLife.js?v=102';
+import { createDistricts } from './spatial.js?v=103';
+import { buildStreetLife } from './streetLife.js?v=103';
 import { buildHarborTraffic, BRIDGE_LAYOUT, BRIDGE_DECK_WIDTH, shoreSegments } from './harborTraffic.js?v=89';
 
 function createSeededRandom(seed) {
@@ -1248,6 +1248,23 @@ export function buildGothamCity(scene) {
     }
     bushMesh.count = bushCount;
     bushMesh.instanceMatrix.needsUpdate = true; if (bushMesh.instanceColor) bushMesh.instanceColor.needsUpdate = true; scene.add(bushMesh);
+    // r128 culls an InstancedMesh using its geometry's local sphere.
+    // These geometries belong only to the park. Use one conservative bound
+    // covering every instance, including both users of the canopy geometry.
+    const parkBatches=[trunkMesh,branchMesh,crowns,bushMesh,parkLampPosts,parkLampGlobes];
+    const parkBounds=new THREE.Box3(),instanceBounds=new THREE.Box3();
+    for(const batch of parkBatches){
+      batch.geometry.computeBoundingBox();
+      for(let i=0;i<batch.count;i++){
+        batch.getMatrixAt(i,treeMatrix);
+        parkBounds.union(instanceBounds.copy(batch.geometry.boundingBox).applyMatrix4(treeMatrix));
+      }
+    }
+    const parkSphere=parkBounds.getBoundingSphere(new THREE.Sphere());
+    for(const batch of parkBatches){
+      batch.geometry.boundingSphere=parkSphere;
+      batch.frustumCulled=true;
+    }
     parkSports=buildParkSports(scene,cx,cz,colliders);
     const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.6, 8), new THREE.MeshStandardMaterial({ color: 0x26333a, metalness: 0.6, roughness: 0.42 })); plaque.position.set(cx + 45, 1.6, cz + 10); scene.add(plaque);
     solidBounds(cx+45,cz+10,0.12,8,0.3,2.9,true);
@@ -1566,7 +1583,7 @@ export function buildGothamCity(scene) {
   const cars = street.cars;
 
   return {
-    sky, moonLight, reflection, fleet, batmobile, jokermobile, ranRed: street.ranRed, pedestrianSpeedLimit:street.pedestrianSpeedLimit, pedestrianBlocked:street.pedestrianBlocked, responderMayProceed:street.responderMayProceed, sabotageSignals:street.sabotageSignals, updateDistricts: districts.update, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar: street.takeCar, leaveCar: street.leaveCar, preserveCar: street.preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
+    trafficReady:street.trafficReady,sky, moonLight, reflection, fleet, batmobile, jokermobile, ranRed: street.ranRed, pedestrianSpeedLimit:street.pedestrianSpeedLimit, pedestrianBlocked:street.pedestrianBlocked, responderMayProceed:street.responderMayProceed, sabotageSignals:street.sabotageSignals, updateDistricts: districts.update, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar: street.takeCar, leaveCar: street.leaveCar, preserveCar: street.preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
     sportsBounds:()=>parkSports?.movingBounds||[], updatePedestrians: street.updatePedestrians, updateTraffic: street.updateTraffic, civilians:street.civilians, dogs:street.dogs, hitCivilian:street.hitCivilian, reportPanic:street.reportPanic, queueWitnessCall:street.queueWitnessCall, captureWitnessFootage:street.captureWitnessFootage, drainWitnessCalls:street.drainWitnessCalls, holdMedicalVictim:street.holdMedicalVictim, takeMedicalVictim:street.takeMedicalVictim, witnessPosition:street.witnessPosition, interviewWitness:street.interviewWitness, releaseWitness:street.releaseWitness, resetCivilians:street.resetCivilians,
     updateHarbor, updateLighting, boatBounds, islandHalf, mainlandEdge, mainlandOuter, waterLevel, spawnY: ctY + 2
   };
