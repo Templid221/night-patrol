@@ -1,8 +1,9 @@
+import {createCrimeScenes} from './crimeScene.js';
 import {createAccidentDuty} from './accidentDuty.js?v=85';
 import {createCustodyTransport} from './custodyTransport.js?v=49';
 import {createTowRoad} from './towRoad.js';
 import {createVehicleRescue} from './vehicleRescue.js?v=82';
-import {createAccidentScene} from './accidentScene.js?v=97';
+import {createAccidentScene} from './accidentScene.js?v=98';
 import {ambulanceModel,spin} from './fleetModels.js?v=91';
 import {overlapsAt} from './junctions.js?v=90';
 import {unlockAudio} from './gameAudio.js';
@@ -134,6 +135,7 @@ export function createDispatch(world) {
   const ambulances=[ambulance];
   const calls=[],incidentCalls=[];let accident=null;
   const team=createAccidentScene(world.scene);
+  const crimeScenes=createCrimeScenes(world.scene,world,team);
   const hospitalSite=world.stations.find(s=>s.name==='MERCY HOSPITAL');
   const hospital=new THREE.Vector3(hospitalSite.x,.42,hospitalSite.z+14);
   const hospitalRoad=new THREE.Vector3(hospitalSite.x,0,hospitalSite.z+29);
@@ -168,7 +170,7 @@ export function createDispatch(world) {
     if(dx<13)pos.z=incident.z;
     else if(dz<13)pos.x=incident.x;
     pos.y=roadY(pos.x,pos.z);
-    const call={kind:'witness',witnessId:report.id,pos,rescuePoint:incident.clone(),victimKey:report.victim?.key,
+    const call={kind:'witness',witnessId:report.id,caller:report.caller,sceneStage:'respond',searchAge:0,pos,rescuePoint:incident.clone(),victimKey:report.victim?.key,
       fatal:report.fatal,age:0,onScene:0,phase:'respond',unloadTime:0,policeAge:0,policeOnScene:0,
       sceneSafe:false,blocking:false,vehicles:[],extraPatients:[]};
     incidentCalls.push(call);
@@ -646,14 +648,16 @@ export function createDispatch(world) {
       const call=incidentCalls[i];
       // A medical handoff does not reopen the road. Wait until the last
       // trailer leaves the work area, then let the officer collect the cones.
-      call.roadClear=call.kind==='witness'?call.policeOnScene>=12:!call.vehicles.some(car=>car.recoveryPending&&
+      call.roadClear=call.kind==='witness'?call.sceneStage==='done':!call.vehicles.some(car=>car.recoveryPending&&
         car.mesh.position.distanceToSquared(call.pos)<22**2);
       if(call.roadClear&&!call.control){
         call.policeDone=true;
+        if(call.kind==='witness')crimeScenes.clear(call);
         incidentCalls.splice(i,1);
         continue;
       }
       if(!available.includes(call.cop)||call.cop.disabled||crashUnits.has(call.cop)){
+        if(call.kind==='witness'&&call.cop&&call.sceneStage!=='respond'&&call.sceneStage!=='search'){crimeScenes.clear(call);call.sceneStage='respond';}
         const candidates=available.filter(unit=>!unit.disabled&&!crashUnits.has(unit));
         const distance=unit=>(unit.mesh.visible?unit.mesh.position:unit.home).distanceToSquared(call.pos);
         call.cop=candidates.reduce((best,unit)=>!best||distance(unit)<distance(best)?unit:best,null);
@@ -695,6 +699,35 @@ export function createDispatch(world) {
       unit.accident=Boolean(incident);unit.parkedForResponse=false;
       if(incident){
         unit.siren=true;release(unit);
+        if(incident.kind==='witness'){
+          const p=unit.mesh.position;
+          if(incident.sceneStage==='respond'){
+            const distance=Math.hypot(p.x-incident.pos.x,p.z-incident.pos.z);
+            const progress=incident.approachPosition;
+            if(!progress||p.distanceToSquared(progress)>2){
+              incident.approachPosition=p.clone();incident.approachWait=0;
+            }else incident.approachWait=(incident.approachWait||0)+dt;
+            // Officers can finish an obstructed final approach on foot.
+            if(distance>17&&!(distance<30&&incident.approachWait>4))drive(unit,incident.pos,dt,24);
+            else{parkResponder(unit,dt);incident.policeOnScene+=dt;crimeScenes.update(incident,dt);}
+          }else if(incident.sceneStage==='search'){
+            incident.searchAge+=dt;
+            if(!incident.searchRoute){
+              const origin=nearest(pursuit?player:incident.pos);
+              // Search adjacent avenues around the last reported sighting.
+              incident.searchRoute=[origin,...origin.links.slice(0,3)];
+              incident.searchIndex=0;unit.goal=nearest(p);unit.curb=null;unit.recoveryPass=null;
+            }
+            const target=incident.searchRoute[incident.searchIndex];
+            if(target&&Math.hypot(p.x-target.x,p.z-target.z)<8)incident.searchIndex++;
+            if(incident.searchIndex>=incident.searchRoute.length||incident.searchAge>=40){incident.sceneStage='done';unit.siren=false;}
+            else drive(unit,incident.searchRoute[incident.searchIndex],dt,17);
+          }else{
+            unit.parkedForResponse=true;incident.policeOnScene+=dt;
+            if(crimeScenes.update(incident,dt)){unit.parkedForResponse=false;unit.goal=nearest(p);unit.curb=null;}
+          }
+          continue;
+        }
         const p=unit.mesh.position;
         if(Math.hypot(p.x-incident.pos.x,p.z-incident.pos.z)>(wasParked?20:17))drive(unit,incident.pos,dt,crashCall?25:20);
         else{
@@ -777,7 +810,7 @@ export function createDispatch(world) {
     }
   }
   function reset(){
-    duty.reset();
+    duty.reset();crimeScenes.reset();
     for(const call of incidentCalls)team.control.clear(call);
     index=0;nextMedicalCall=0;for(const call of calls)if(call.patient)world.scene.remove(call.patient.root);calls.length=incidentCalls.length=0;finishAccident();custody.reset();rescue.reset();
     for(const unit of [...cops,engine]){
@@ -789,5 +822,5 @@ export function createDispatch(world) {
       if(unit.district){unit.routeIndex=1;unit.goal=nearest(unit.home);}
     }
   }
-  return {update,toggle,reset,cops,duty,rescue,custody,get ambulance(){return ambulance;},get ambulances(){return ambulances;},get incidents(){return [...new Set([accident,...calls,...incidentCalls].filter(Boolean))];},serviceTask,serviceInteract,reportWitness,reportRescue,reportAccident,reportAircraftCrash,get accident(){return accident;},get engine(){return engine;}};
+  return {update,toggle,reset,cops,duty,rescue,custody,crimeScenes,get ambulance(){return ambulance;},get ambulances(){return ambulances;},get incidents(){return [...new Set([accident,...calls,...incidentCalls].filter(Boolean))];},serviceTask,serviceInteract,reportWitness,reportRescue,reportAccident,reportAircraftCrash,get accident(){return accident;},get engine(){return engine;}};
 }

@@ -74,7 +74,7 @@ export function createAccidentScene(scene){
   function update(call,ambulance,hospital,dt){
     hide();if(!call)return;if(call.patient)call.patient.root.visible=false;
     const t=call.onScene||0,loc=call.casualty;
-    if(call.cop && call.cop.mesh.visible && call.cop.mesh.position.distanceTo(call.pos)<20 && call.phase!=='unload' && call.phase!=='transport'){
+    if(call.kind!=='witness' && call.cop && call.cop.mesh.visible && call.cop.mesh.position.distanceTo(call.pos)<20 && call.phase!=='unload' && call.phase!=='transport'){
       call.investigate=(call.investigate||0)+dt;
       const start=atVehicle(call.cop,-1);
       // Check the casualty until the stretcher team arrives, then clear their path.
@@ -115,5 +115,5 @@ export function createAccidentScene(scene){
     stretcher.visible=true;stretcher.position.copy(center);stretcher.rotation.y=heading;
     if(carrying)patientAt(center,heading,true,call);
   }
-  return {begin,update,hide,control:createTrafficControl(scene,person,pose,atVehicle)};
+  return {begin,update,hide,createOfficer:()=>person(0x193752),poseOfficer:pose,vehicleSide:atVehicle,control:createTrafficControl(scene,person,pose,atVehicle)};
 }

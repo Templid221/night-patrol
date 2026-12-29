@@ -1,7 +1,7 @@
 // Only ground-level structures and the bridge spans can touch street traffic.
 // Index once after the city has installed its last props, including kiosks.
 const cell=(x,z,size)=>Math.floor(x/size)*10000+Math.floor(z/size);
-export function streetSolids(boxes){
+export function streetSolids(boxes,temporary=()=>[]){
   const grid=new Map(),size=12;
   let indexed=0;
   function refresh(){
@@ -16,7 +16,7 @@ export function streetSolids(boxes){
         }
     }
   }
-  function blocked(x,y,z,length,width,height,yaw){
+  function blocked(x,y,z,length,width,height,yaw,includeTemporary=true){
     const c=Math.cos(yaw),s=Math.sin(yaw),a=Math.abs(c),b=Math.abs(s);
     const rx=a*length+b*width,rz=b*length+a*width;
     for(let i=Math.floor((x-rx)/size);i<=Math.floor((x+rx)/size);i++){
@@ -34,10 +34,13 @@ export function streetSolids(boxes){
         }
       }
     }
+    if(includeTemporary)for(const box of temporary()){
+      if(x+rx>box.min.x&&x-rx<box.max.x&&z+rz>box.min.z&&z-rz<box.max.z&&y+height>box.min.y&&y<box.max.y)return true;
+    }
     return false;
   }
   function vehicle(car,p,yaw){
-    return blocked(p.x,p.y,p.z,car.halfW+.06,car.halfD+.06,car.height,yaw);
+    return blocked(p.x,p.y,p.z,car.halfW+.06,car.halfD+.06,car.height,yaw,false);
   }
   return {refresh,blocked,vehicle};
 }

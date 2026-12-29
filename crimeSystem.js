@@ -7,7 +7,7 @@ import {interceptors} from './interceptors.js?v=81';
 import {createRecovery} from './recovery.js';
 import {createTrafficEnforcement} from './trafficEnforcement.js';
 import {createResponderMissions} from './responderMissions.js?v=84';
-import {createDispatch} from './dispatch.js?v=97';
+import {createDispatch} from './dispatch.js?v=98';
 
 export function createCrimeSystem(world) {
   const {scene,nearby,camera,driving,ranRed,stations,blockSpacing:step,civilians,hitCivilian,airPatrol}=world;
@@ -1427,7 +1427,8 @@ export function createCrimeSystem(world) {
     get wounds(){return wounds;},
     get healthKits(){return recovery.kits;},
     get hospitalEntrance(){return recovery.entrance;},
-    get actorPositions(){return [...actors,hostage].filter(a=>a.root.visible&&(!a.down||(!joker&&!a.police))).map(a=>a.root.position).concat(dispatch.custody.positions,responders.positions,trafficEnforcement.positions);},
+    get actorPositions(){return [...actors,hostage].filter(a=>a.root.visible&&(!a.down||(!joker&&!a.police))).map(a=>a.root.position).concat(dispatch.custody.positions,responders.positions,trafficEnforcement.positions,dispatch.crimeScenes.positions);},
+    get crimeSceneBounds(){return dispatch.crimeScenes.bounds;},
     get objectiveSolid(){
       if(!mission?.prop || !target.visible)return null;
       const p=target.position,b=new THREE.Box3(new THREE.Vector3(p.x-0.65,p.y,p.z-0.55),new THREE.Vector3(p.x+0.65,p.y+1.2,p.z+0.55));

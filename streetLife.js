@@ -1,9 +1,9 @@
-import {createWitnessCalls} from './witnessCalls.js';
+import {createWitnessCalls} from './witnessCalls.js?v=98';
 import {createCrowdPanic} from './crowdPanic.js';
 import {sportsFootprint} from './parkSports.js';
 import {playAreas,createDogModels} from './parkActivities.js';
 import {lampLayout} from './vehicleLampLayout.js';
-import {streetSolids,pedestrianSpace} from './streetCollision.js?v=96';
+import {streetSolids,pedestrianSpace} from './streetCollision.js?v=98';
 import {crowdDetail} from './crowdDetail.js?v=93';
 import {createTireSpray} from './tireSpray.js?v=87';
 import {fixtures,lampMist} from './streetDetail.js?v=86';
@@ -575,7 +575,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
   const active = new Map();
   const routePopulation=new Map();
   const lastTrafficObserver=new THREE.Vector3(Infinity,0,Infinity);
-  const solids=streetSolids(colliders);
+  const solids=streetSolids(colliders,()=>scene.userData.crimeSceneBarriers||[]);
   const traffic=trafficGrid(solids.vehicle);
   const walkers=pedestrianSpace(solids,traffic,blockSpacing);
   const panic=createCrowdPanic({solids,traffic,bridges:bridgeRoutes,waterfront});
@@ -1427,7 +1427,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     const call=witnessCalls.forCaller(key);
     if(call&&call.age>=1.65&&previous&&!seated){
       x=previous.x;y=previous.y;z=previous.z;yaw=previous.yaw;
-      activity={kind:'witnessPhone',callAge:call.age};
+      activity={kind:call.age<6?'witnessPhone':call.interviewer?'witnessInterview':'witnessWait',callAge:call.age};
       refreshment=0;
     }
     const reaction=(call||panicState||key.startsWith('cross:'))?null:reactOnSidewalk(x,y,z,yaw,phase,key,seated);
@@ -1473,7 +1473,11 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     recordCivilian(key,x,y,z,yaw,id,crossingAxis,crossingCenter);
     const sample=civilians[civilians.length-1];
     sample.height=1.82*look.height;sample.radius=.34*look.width;sample.role=role;sample.groupType=groupType;sample.panic=activity?.kind==='flee';
-    if(call&&call.age>=1.65){activity={kind:'witnessPhone',callAge:call.age};refreshment=0;}
+    if(call){
+      call.waitingPosition.set(x,y,z);call.rendered=time;
+      if(call.interviewer)yaw=Math.atan2(call.interviewer.x-x,call.interviewer.z-z);
+    }
+    if(call&&call.age>=1.65){activity={kind:call.age<6?'witnessPhone':call.interviewer?'witnessInterview':'witnessWait',callAge:call.age};refreshment=0;}
     const person={x,y,z,yaw,phase,id,key,seated,refreshment,role,groupType,look,state,reaction,dogWalker,activity};
     socialWalks.push(person);
     if(!seated&&!panicState&&!call&&groupType!=='solo'){
@@ -1530,10 +1534,11 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     stamp(collars,x,y+hy-.16,z,yaw,id%3===0?0xcac3b7:0x272633);
     stamp(hair,x-Math.sin(headYaw)*.023,y+hy+.043,z-Math.cos(headYaw)*.023,headYaw,look.elder?0xb6b3ae:detail.styles[id%detail.styles.length]);
     stamp(heads,x,y+hy,z,headYaw,skin);
-    detail.face(x,y+hy,z,headYaw,id,skin,look.elder,(person.conversation?.speaking||person.activity?.kind==='witnessPhone'&&person.activity.callAge>2.35)?time:undefined);
+    detail.face(x,y+hy,z,headYaw,id,skin,look.elder,(person.conversation?.speaking||person.activity?.kind==='witnessInterview'||person.activity?.kind==='witnessPhone'&&person.activity.callAge>2.35)?time:undefined);
     const usesCane=!seated&&look.elder&&id%3!==0;
     const caneSide=-1;
     const phoneCall=person.activity?.kind==='witnessPhone';
+    const interview=person.activity?.kind==='witnessInterview';
     const umbrellaSide=person.linkPose?.side===1?-1:1;
     const sheltered=scene.userData.rainIntensity>0&&!playing&&!['ball','basketball','swing','slide','slideReady','climb'].includes(person.activity?.kind);
     if(sheltered){
@@ -1650,6 +1655,12 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
         }else if(action==='catch'){
           hand=localPoint(person,side*.22,1.12,.43);
         }else hand=localPoint(person,side*.27,hy-.62,.17+stride*.17);
+        linkedArm(person,side,hand,coat,skin,hy);
+        continue;
+      }
+      if(interview&&side===-1){
+        const gesture=.5+.5*Math.sin(time*3.4+id);
+        const hand=localPoint(person,-.32,.93+.22*gesture,.25+.1*gesture);
         linkedArm(person,side,hand,coat,skin,hy);
         continue;
       }
@@ -1981,6 +1992,11 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
       if(Math.hypot(p.x-observer.x,p.z-observer.z)>250)continue;
       walk(p.x,p.y,p.z,p.yaw,0,state.id,key,false,0,null,0,state.role,state.groupType);
     }
+    for(const call of witnessCalls.waiting){
+      if(call.rendered===time||call.ended||Math.hypot(call.waitingPosition.x-observer.x,call.waitingPosition.z-observer.z)>250)continue;
+      const p=call.waitingPosition;
+      walk(p.x,p.y,p.z,0,0,call.id||0,call.caller,false,0,null,0,call.role||'adult',call.groupType||'solo');
+    }
     prepareSocialPoses();prepareDogs();
     for(const person of socialWalks)renderWalker(person);
     dogModels.end();upload(playBall);upload(playBallStripe);upload(witnessPhone);upload(witnessScreen);
@@ -1990,5 +2006,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
   const ranRed=(from,to)=>signals.crossedRed(from,to,time);
   return {ranRed,pedestrianSpeedLimit,pedestrianBlocked:(unit,position,yaw)=>solids.vehicle(unit,position,yaw)||roadPedestrians.blocked(unit,position,yaw),responderMayProceed:(unit,goal)=>signals.responderMayProceed(unit,goal,time),sabotageSignals:pos=>signals.sabotage(pos,time),cars,takeCar,leaveCar,preserveCar,updateTraffic,updatePedestrians,civilians,dogs,hitCivilian,reportPanic:position=>panic.alarm(position,time),
     queueWitnessCall:(position,details,witnesses)=>witnessCalls.queue(position,details,witnesses,time),
-    drainWitnessCalls:()=>witnessCalls.drain(),holdMedicalVictim,takeMedicalVictim,resetCivilians};
+    drainWitnessCalls:()=>witnessCalls.drain(),holdMedicalVictim,takeMedicalVictim,
+    witnessPosition:key=>{const call=witnessCalls.forCaller(key);return call?call.waitingPosition.clone():null;},
+    interviewWitness:(key,position)=>witnessCalls.interview(key,position),releaseWitness:key=>witnessCalls.release(key),resetCivilians};
 }
