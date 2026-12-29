@@ -31,6 +31,15 @@ export function computeSkinData(pos) {
   for (let v = 0; v < n; v++) {
     const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
     const isCape = z < -0.28;                                   // the cape sheet hangs behind the body
+    // Blend the boot into its shin at the ankle, keeping each sole rigid.
+    if (!isCape && y < .19) {
+      const side = x < 0 ? 1 : 0;
+      skinIndex[v*4] = 11 + side;
+      skinIndex[v*4+1] = 9 + side;
+      skinWeight[v*4+1] = THREE.MathUtils.smoothstep(y,.085,.19);
+      skinWeight[v*4] = 1 - skinWeight[v*4+1];
+      continue;
+    }
     const ws = SEGMENTS.map((s) => {
       const d = distToSegment(x, y, z, s.a, s.c);
       let w = 1 / Math.pow(d + 0.035, 3);
@@ -58,7 +67,8 @@ export function buildRiggedBatman(geometry, material) {
   const faP = bone('forearm+', 0.26, -0.25, 0.08, uaP), faN = bone('forearm-', -0.26, -0.25, 0.08, uaN);
   const thP = bone('thigh+', 0.14, -0.02, 0, hips), thN = bone('thigh-', -0.14, -0.02, 0, hips);
   const shP = bone('shin+', 0, -0.46, 0.03, thP), shN = bone('shin-', 0, -0.46, 0.03, thN);
-  const list = [hips, chest, head, uaP, uaN, faP, faN, thP, thN, shP, shN];
+  const ftP = bone('foot+', 0, -.39, .02, shP), ftN = bone('foot-', 0, -.39, .02, shN);
+  const list = [hips, chest, head, uaP, uaN, faP, faN, thP, thN, shP, shN, ftP, ftN];
   const mat = material.clone();
   mat.skinning = true;
   mat.side = THREE.DoubleSide;
@@ -94,5 +104,5 @@ export function buildRiggedBatman(geometry, material) {
   mesh.updateMatrixWorld(true);
   mesh.bind(new THREE.Skeleton(list));
   mesh.frustumCulled = false;
-  return { mesh, bones: { wind, hips, chest, head, uaP, uaN, faP, faN, thP, thN, shP, shN } };
+  return { mesh, bones: { wind, hips, chest, head, uaP, uaN, faP, faN, thP, thN, shP, shN, ftP, ftN } };
 }
