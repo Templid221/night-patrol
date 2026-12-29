@@ -7,7 +7,7 @@ export function roadClosures(scene){
 }
 
 export function directedLane(zones,car,order){
-  order.stopGap=Infinity;
+  order.stopGap=Infinity;order.emergencyCorridor=false;
   if(!zones.size)return null;
   const {axis,offset}=car.bridgeRoute,cross=axis==='x'?'z':'x';
   const heading=axis==='x'?Math.cos(car.mesh.rotation.y):-Math.sin(car.mesh.rotation.y);
@@ -16,6 +16,17 @@ export function directedLane(zones,car,order){
   let nearest=Infinity,target=null;
   for(const zone of zones){
     const {min,max}=zone;
+    if(zone.crimeScene){
+      if(axis!==zone.axis||Math.abs(offset-zone.offset)>.1)continue;
+      const ahead=(sign>0?min[axis]-p[axis]:p[axis]-max[axis])-car.halfW;
+      const past=sign>0?p[axis]-max[axis]:min[axis]-p[axis];
+      if(ahead>33||past>car.halfW+3||ahead>=nearest)continue;
+      nearest=ahead;order.emergencyCorridor=true;
+      // Keep a clear centre corridor and do not stop a car already inside.
+      if(zone.stop&&ahead>=0)order.stopGap=Math.min(order.stopGap,Math.max(0,ahead-3));
+      target=side*Math.min(5.65,7.45-car.halfD);
+      continue;
+    }
     if(min[cross]>offset+7||max[cross]<offset-7)continue;
     const ahead=(sign>0?min[axis]-p[axis]:p[axis]-max[axis])-car.halfW;
     const past=sign>0?p[axis]-max[axis]:min[axis]-p[axis];

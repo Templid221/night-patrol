@@ -1,7 +1,8 @@
+import {roadClosures} from './trafficControl.js?v=99';
 // Reusable police scene kits. A unit remains reserved while its officer is
 // outside the cruiser, so the driving AI cannot leave personnel behind.
 export function createCrimeScenes(scene,world,team){
-  const active=new Map(),pool=[];
+  const active=new Map(),pool=[],closures=roadClosures(scene);
   function refreshBarriers(){
     const boxes=[];
     for(const state of active.values()){
@@ -23,6 +24,7 @@ export function createCrimeScenes(scene,world,team){
       }
     }
     scene.userData.crimeSceneBarriers=boxes;
+    scene.userData.crimeSceneCrowds=[...active.values()].filter(s=>s.crowd&&s.stage!=='collect'&&s.stage!=='return').map(s=>s.crowd);
   }
   const up=new THREE.Vector3(0,1,0),color=0xf3cb36;
   const poleGeometry=new THREE.CylinderGeometry(.035,.055,1,8);
@@ -41,7 +43,16 @@ export function createCrimeScenes(scene,world,team){
   const torchGeo=new THREE.CylinderGeometry(.032,.045,.20,8),torchMat=new THREE.MeshStandardMaterial({color:0x17202a,metalness:.6});
   const evidenceGeo=new THREE.ConeGeometry(.105,.16,3),evidenceMat=new THREE.MeshStandardMaterial({color,emissive:0x845800,emissiveIntensity:.24});
   function makeKit(){
-    const officer=team.createOfficer();
+    const officer=team.createOfficer(),crowdOfficer=team.createOfficer(),trafficOfficer=team.createOfficer();
+    const wand=new THREE.Mesh(new THREE.CylinderGeometry(.035,.035,.38,8),new THREE.MeshBasicMaterial({color:0xff6b24}));
+    wand.position.y=-.79;trafficOfficer.arms[1].add(wand);
+    const coneGeometry=new THREE.CylinderGeometry(.035,.19,.57,10);
+    const cones=Array.from({length:2},()=>{
+      const mesh=new THREE.Group(),body=new THREE.Mesh(coneGeometry,new THREE.MeshStandardMaterial({color:0xe76a25,roughness:.75})),
+        foot=new THREE.Mesh(new THREE.BoxGeometry(.43,.055,.43),poleMat);
+      body.position.y=.30;foot.position.y=.03;mesh.add(body,foot);mesh.visible=false;scene.add(mesh);
+      return {mesh,point:new THREE.Vector3(),halfW:.23,halfD:.23,height:.6,placed:false};
+    });
     const clipboard=new THREE.Group(),board=new THREE.Mesh(clipboardGeo,clipboardMat),paper=new THREE.Mesh(paperGeo,paperMat);
     paper.position.z=.018;clipboard.add(board,paper);clipboard.position.set(.03,-.61,.08);clipboard.rotation.x=-.45;officer.arms[0].add(clipboard);
     const torch=new THREE.Mesh(torchGeo,torchMat);torch.position.set(0,-.65,.02);officer.arms[1].add(torch);
@@ -56,7 +67,7 @@ export function createCrimeScenes(scene,world,team){
       const m=new THREE.Mesh(tapeGeometry,tapeMat.clone());m.material.map=texture.clone();m.material.map.needsUpdate=true;scene.add(m);m.visible=false;return m;
     });
     const evidence=Array.from({length:3},()=>{const mesh=new THREE.Mesh(evidenceGeo,evidenceMat);scene.add(mesh);mesh.visible=false;return mesh;});
-    return {officer,clipboard,torch,reel,posts,tapes,evidence};
+    return {officer,crowdOfficer,trafficOfficer,wand,cones,clipboard,torch,reel,posts,tapes,evidence};
   }
   function ground(p,reference=0){
     let height=0;
@@ -103,6 +114,62 @@ export function createCrimeScenes(scene,world,team){
     mesh.rotation.set(0,Math.atan2(-direction.z,direction.x),0);
     mesh.scale.set(length,1,1);mesh.material.map.repeat.x=Math.max(1,length/2.3);
   }
+  function setCrowd(state){
+    const posts=state.kit.posts.filter(p=>p.placed);
+    if(posts.length<2)return;
+    const center=new THREE.Vector3();
+    posts.forEach(p=>center.add(p.point));center.multiplyScalar(1/posts.length);
+    const spots=[];
+    const road=state.road;
+    for(let i=0;i<posts.length;i++){
+      const a=posts[i].point,b=posts[(i+1)%posts.length].point;
+      const length=a.distanceTo(b);
+      if(length<.8)continue;
+      const mid=a.clone().lerp(b,.5),out=mid.clone().sub(center);out.y=0;
+      if(out.lengthSq()<.03){
+        // A single span has two sides. Choose the one away from the avenue.
+        out.copy(mid).sub(state.call.pos);out.y=0;
+      }
+      if(out.lengthSq()<.03)out.set(1,0,0);
+      out.normalize();
+      for(const fraction of [.15,.5,.85]){
+        const edge=a.clone().lerp(b,fraction);
+        for(const setback of [1.4,2.3]){
+          const candidate=edge.clone().addScaledVector(out,setback);
+          const p=safePoint(candidate,edge.y);
+          if(!p||p.clone().sub(edge).dot(out)<1.0)continue;
+          if(road&&Math.abs(p[road.cross]-road.offset)<8.35)continue;
+          if(posts.some(post=>post.point.distanceToSquared(p)<1.15**2)||spots.some(q=>q.distanceToSquared(p)<1.05**2))continue;
+          spots.push(p);break;
+        }
+        if(spots.length>=6)break;
+      }
+      if(spots.length>=6)break;
+    }
+    if(road&&spots.length<4){
+      const alongValues=posts.map(post=>post.point[road.axis]);
+      const lo=Math.min(...alongValues),hi=Math.max(...alongValues);
+      for(const [sign,edge] of [[-1,lo],[1,hi]]){
+        for(const distance of [1.45,2.6,3.7]){
+          const candidate=center.clone();
+          candidate[road.cross]=road.offset+road.side*9.65;
+          candidate[road.axis]=edge+sign*distance;
+          const p=safePoint(candidate,center.y);
+          if(!p||Math.abs(p[road.cross]-road.offset)<8.35||
+             sign*(p[road.axis]-edge)<.95||spots.some(q=>q.distanceToSquared(p)<1.0**2))continue;
+          spots.push(p);
+          if(spots.length>=5)break;
+        }
+        if(spots.length>=5)break;
+      }
+    }
+    if(spots.length){
+      state.crowd={id:state.call.witnessId,focus:state.origin.clone(),spots,guard:state.guard.position,road:state.road};
+      const middle=spots[Math.floor(spots.length/2)],toward=state.origin.clone().sub(middle);toward.y=0;
+      if(toward.lengthSq()>.01)toward.normalize();
+      state.guard.target=safePoint(middle.clone().addScaledVector(toward,.75),middle.y)||state.scenePoint;
+    }
+  }
   function updateTape(state){
     const posts=state.kit.posts.filter(post=>post.placed);
     for(let i=0;i<state.kit.tapes.length;i++){
@@ -110,13 +177,14 @@ export function createCrimeScenes(scene,world,team){
       if(i<posts.length-1||i===posts.length-1&&posts.length>=3)
         tapeBetween(tape,posts[i].point,posts[(i+1)%posts.length].point);
     }
+    if(state.stage!=='collect'&&state.stage!=='return')setCrowd(state);
     refreshBarriers();
   }
   function begin(call){
     const kit=pool.pop()||makeKit();
     const origin=call.rescuePoint.clone(),door=team.vehicleSide(call.cop,-1);
     const start=safePoint(door,door.y)||safePoint(call.pos,call.pos.y)||door;
-    const state={kit,position:call.cop.mesh.position.clone(),door:start.clone(),exitStart:call.cop.mesh.position.clone(),origin,stage:'exit',age:0,yaw:call.cop.mesh.rotation.y,stride:0,index:0,walkTime:0};
+    const state={call,kit,position:call.cop.mesh.position.clone(),door:start.clone(),exitStart:call.cop.mesh.position.clone(),origin,stage:'exit',age:0,yaw:call.cop.mesh.rotation.y,stride:0,index:0,walkTime:0};
     // Keep tape at the scene, with each post on clear ground. If the
     // crime is in a live roadway, move the boundary to the nearest shoulder.
     const center=origin.clone();
@@ -141,15 +209,73 @@ export function createCrimeScenes(scene,world,team){
     }
     state.scenePoint=safePoint(origin.clone().add(new THREE.Vector3(.85,0,.55)),origin.y)||center;
     state.searchPoints=[state.scenePoint,...kit.posts.filter(p=>p.valid).map(p=>p.point)];
+    const spacing=world.blockSpacing,crossCenter=k=>Math.round((call.pos[k]-spacing/2)/spacing)*spacing+spacing/2;
+    const cross=Math.abs(call.pos.x-crossCenter('x'))<Math.abs(call.pos.z-crossCenter('z'))?'x':'z',axis=cross==='x'?'z':'x';
+    const offset=crossCenter(cross),side=Math.sign(origin[cross]-offset)||1;
+    state.road={axis,cross,offset,side};
+    const stand=call.pos.clone();stand[cross]=offset+side*8.6;stand[axis]-=6;
+    const guardStart=safePoint(team.vehicleSide(call.cop,1),door.y)||start;
+    state.guard={position:guardStart.clone(),target:state.scenePoint.clone(),yaw:0,stride:0};
+    state.trafficOfficer={position:guardStart.clone(),target:safePoint(stand,call.pos.y)||guardStart,yaw:0,stride:0};
+    // The zone keeps cars on their own side and shifts them toward the
+    // outside shoulder, leaving a continuous central emergency corridor.
+    const min=call.pos.clone(),max=call.pos.clone();
+    min[axis]-=13;max[axis]+=13;min[cross]=offset-7;max[cross]=offset+7;
+    const zone={crimeScene:true,axis,offset,min,max,stop:false,kit:{officer:kit.trafficOfficer,
+      guard:{mesh:kit.trafficOfficer.root,halfW:.32,halfD:.32,height:1.8},cones:kit.cones}};
+    state.zone=zone;
+    for(const [i,cone] of kit.cones.entries()){
+      cone.point.copy(call.pos);cone.point[cross]=offset+side*7.35;cone.point[axis]+=(i?5:-5);
+      cone.point.y=ground(cone.point,call.pos.y);
+      cone.mesh.position.copy(cone.point);cone.placed=false;cone.mesh.visible=false;
+    }
     active.set(call,state);call.sceneStage=state.stage;return state;
   }
   function clearScene(call){
     const state=active.get(call);if(!state)return;
     const {kit}=state;kit.officer.root.visible=false;kit.clipboard.visible=kit.torch.visible=kit.reel.visible=false;
     for(const item of [...kit.posts.map(p=>p.root),...kit.tapes,...kit.evidence])item.visible=false;
-    world.releaseWitness?.(call.caller);active.delete(call);pool.push(kit);refreshBarriers();
+    world.releaseWitness?.(call.caller);closures.delete(state.zone);
+    kit.crowdOfficer.root.visible=kit.trafficOfficer.root.visible=false;
+    for(const cone of kit.cones)cone.placed=cone.mesh.visible=false;
+    active.delete(call);pool.push(kit);refreshBarriers();
   }
-  function update(call,dt){
+  function updateSupport(state,dt,ambulance){
+    const {kit,guard,trafficOfficer,zone,road}=state;
+    const working=!['exit','interview','return','collect'].includes(state.stage);
+    if(working&&!closures.has(zone)){
+      closures.add(zone);
+      for(const cone of kit.cones){cone.placed=true;cone.mesh.visible=true;}
+    }else if(!working&&closures.has(zone)){
+      closures.delete(zone);for(const cone of kit.cones)cone.placed=cone.mesh.visible=false;
+    }
+    const incoming=Boolean(ambulance?.siren&&!ambulance.parkedForResponse&&ambulance.mesh.position.distanceToSquared(state.call.pos)<38**2);
+    zone.stop=incoming;
+    if(working){
+      const stopped=move(trafficOfficer,trafficOfficer.target,dt,2.5);
+      if(stopped)trafficOfficer.yaw=road.axis==='x'?Math.PI/2:0;
+      team.poseOfficer(kit.trafficOfficer,trafficOfficer.position,trafficOfficer.yaw,trafficOfficer.stride,stopped?0:1,false,false);
+      if(stopped){
+        kit.trafficOfficer.arms[0].rotation.x=-1.55;
+        kit.trafficOfficer.arms[1].rotation.x=incoming?-2.8:-1.65+.35*Math.cos(state.age*5);
+        kit.trafficOfficer.arms[1].rotation.z=incoming?0:road.side*(.8+.55*Math.sin(state.age*5));
+      }
+      const there=move(guard,guard.target,dt,2.3);
+      if(there&&state.crowd){const q=state.crowd.spots[Math.floor(state.crowd.spots.length/2)];face(guard,q);}
+      team.poseOfficer(kit.crowdOfficer,guard.position,guard.yaw,guard.stride,there?0:1,false,false);
+      if(there){kit.crowdOfficer.arms[0].rotation.x=-1.45;kit.crowdOfficer.arms[1].rotation.x=-1.25+.24*Math.sin(state.age*4);}
+    }else if(state.stage==='collect'||state.stage==='return'){
+      for(const [actor,rig] of [[guard,kit.crowdOfficer],[trafficOfficer,kit.trafficOfficer]]){
+        if(!rig.root.visible)continue;
+        const there=move(actor,state.door,dt,2.8);
+        if(there)rig.root.visible=false;else team.poseOfficer(rig,actor.position,actor.yaw,actor.stride,1,false,false);
+      }
+    }
+    if(state.stage==='collect'||state.stage==='return'){
+      if(state.crowd){state.crowd=null;refreshBarriers();}
+    }
+  }
+  function update(call,dt,ambulance=null){
     const state=active.get(call)||begin(call),{kit}=state;
     state.age+=dt;let walking=0,kneel=false;
     kit.clipboard.visible=kit.torch.visible=kit.reel.visible=false;
@@ -229,9 +355,9 @@ export function createCrimeScenes(scene,world,team){
     }
     if(kit.reel.visible){kit.officer.arms[1].rotation.x=-.8+.22*Math.sin(state.age*4);}
     if(kit.torch.visible){kit.officer.arms[1].rotation.x=kneel?-1.35:-.6+.20*Math.sin(state.age*3);}
-    call.sceneStage=state.stage;return false;
+    updateSupport(state,dt,ambulance);call.sceneStage=state.stage;return false;
   }
   function reset(){for(const call of [...active.keys()])clearScene(call);}
-  return {update,clear:clearScene,reset,get positions(){return [...active.values()].map(s=>s.position);},
+  return {update,clear:clearScene,reset,get positions(){return [...active.values()].flatMap(s=>[s.position,...(s.kit.crowdOfficer.root.visible?[s.guard.position]:[]),...(s.kit.trafficOfficer.root.visible?[s.trafficOfficer.position]:[])]);},
     get bounds(){return scene.userData.crimeSceneBarriers||[];}};
 }

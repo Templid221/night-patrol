@@ -3,7 +3,7 @@ import {createAccidentDuty} from './accidentDuty.js?v=85';
 import {createCustodyTransport} from './custodyTransport.js?v=49';
 import {createTowRoad} from './towRoad.js';
 import {createVehicleRescue} from './vehicleRescue.js?v=82';
-import {createAccidentScene} from './accidentScene.js?v=98';
+import {createAccidentScene} from './accidentScene.js?v=99';
 import {ambulanceModel,spin} from './fleetModels.js?v=91';
 import {overlapsAt} from './junctions.js?v=90';
 import {unlockAudio} from './gameAudio.js';
@@ -627,7 +627,7 @@ export function createDispatch(world) {
   function serviceInteract(driven,speed){
     if(Math.abs(speed)>1)return false;
     if(driven===ambulance&&accident){
-      if(accident.phase==='respond'&&ambulance.mesh.position.distanceTo(accident.pos)<17){beginTreatment();return true;}
+      if(accident.phase==='respond'&&ambulance.mesh.position.distanceTo(accident.pos)<(accident.kind==='witness'?22:17)){beginTreatment();return true;}
       if(accident.phase==='transport'&&ambulance.mesh.position.distanceTo(hospitalRoad)<17){beginUnload();return true;}
     }
     return rescue.serviceInteract(driven,speed);
@@ -709,7 +709,7 @@ export function createDispatch(world) {
             }else incident.approachWait=(incident.approachWait||0)+dt;
             // Officers can finish an obstructed final approach on foot.
             if(distance>17&&!(distance<30&&incident.approachWait>4))drive(unit,incident.pos,dt,24);
-            else{parkResponder(unit,dt);incident.policeOnScene+=dt;crimeScenes.update(incident,dt);}
+            else{parkResponder(unit,dt);incident.policeOnScene+=dt;crimeScenes.update(incident,dt,ambulance);}
           }else if(incident.sceneStage==='search'){
             incident.searchAge+=dt;
             if(!incident.searchRoute){
@@ -724,7 +724,7 @@ export function createDispatch(world) {
             else drive(unit,incident.searchRoute[incident.searchIndex],dt,17);
           }else{
             unit.parkedForResponse=true;incident.policeOnScene+=dt;
-            if(crimeScenes.update(incident,dt)){unit.parkedForResponse=false;unit.goal=nearest(p);unit.curb=null;}
+            if(crimeScenes.update(incident,dt,ambulance)){unit.parkedForResponse=false;unit.goal=nearest(p);unit.curb=null;}
           }
           continue;
         }
@@ -768,7 +768,7 @@ export function createDispatch(world) {
       if(accident.phase==='respond'){
         if(!manual){
           ambulance.siren=true;
-          if(ambulance.mesh.position.distanceTo(accident.pos)>17)drive(ambulance,accident.pos,dt,23);
+          if(ambulance.mesh.position.distanceTo(accident.pos)>(accident.kind==='witness'?22:17))drive(ambulance,accident.pos,dt,23);
           else beginTreatment();
         }
       }else if(accident.phase==='treat'){
