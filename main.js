@@ -16,9 +16,9 @@ import {createIntro} from './intro.js?v=103';
 import {createCrimeSystem} from './crimeSystem.js?v=103';
 import { createDriving } from './driving.js?v=103';
 import { createMinimap } from './minimap.js?v=68';
-import { indexBounds } from './spatial.js?v=103';
+import { indexBounds } from './spatial.js?v=104';
 import { buildZipline, createRush } from './transit.js?v=89';
-import { buildGothamCity, landmarks } from './city.js?v=103';
+import { buildGothamCity, landmarks } from './city.js?v=104';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { createLocomotion } from './locomotion.js';
 import { buildRiggedBatman } from './batmanRig.js?v=101';
@@ -29,7 +29,9 @@ import {flightPose} from './flightPose.js';
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.85, 3400);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+// Only the final full-screen grading quad touches the canvas. Scene depth
+// and edge smoothing live in nightWeather's offscreen and post passes.
+const renderer = new THREE.WebGLRenderer({ antialias: false, depth: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputEncoding = THREE.sRGBEncoding;
@@ -1714,8 +1716,8 @@ function animate() {
   if(intro.active && intro.update(dt,introRole==='batman'?Boolean(batModel):jokerLoadState==='ready')){
     if(!intro.waiting){
       camera.updateMatrixWorld();
-      updateDistricts(camera);
       if(updateLighting(camera.position))renderer.shadowMap.needsUpdate=true;
+      updateDistricts(camera);
       updateHarbor(dt);
       airPatrol.update(dt,camera.position,false);
       renderNight(camera,clock.elapsedTime,settings.quality);
@@ -1771,8 +1773,8 @@ function animate() {
   updateServiceMarker();
   const repairTarget=updateRepairMarker();
   minimap.update(dt, playerPos, playerHeli.riding ? Math.PI-playerHeli.yaw : driving.car ? Math.PI/2-driving.car.mesh.rotation.y : Math.PI-facing, deployed, Boolean(driving.car)||playerHeli.riding,crime,repairTarget,playerHeli);
-  updateDistricts(camera);
   if (updateLighting(playerPos)) renderer.shadowMap.needsUpdate = true;
+  updateDistricts(camera);
   renderNight(camera,clock.elapsedTime,settings.quality);
 }
 

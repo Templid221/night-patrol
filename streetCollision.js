@@ -19,13 +19,15 @@ export function streetSolids(boxes,temporary=()=>[]){
   function blocked(x,y,z,length,width,height,yaw,includeTemporary=true){
     const c=Math.cos(yaw),s=Math.sin(yaw),a=Math.abs(c),b=Math.abs(s);
     const rx=a*length+b*width,rz=b*length+a*width;
-    for(let i=Math.floor((x-rx)/size);i<=Math.floor((x+rx)/size);i++){
-      for(let j=Math.floor((z-rz)/size);j<=Math.floor((z+rz)/size);j++){
+    const maxI=Math.floor((x+rx)/size),minJ=Math.floor((z-rz)/size),maxJ=Math.floor((z+rz)/size);
+    for(let i=Math.floor((x-rx)/size);i<=maxI;i++){
+      for(let j=minJ;j<=maxJ;j++){
         const list=grid.get(i*10000+j);
         if(!list)continue;
         for(const {min,max} of list){
           if(x+rx<=min.x||x-rx>=max.x||z+rz<=min.z||z-rz>=max.z||
              y+height<=min.y||y>=max.y)continue;
+          if(yaw===0)return true;
           // Complete the separating-axis test on the vehicle's own axes.
           const hw=(max.x-min.x)/2,hd=(max.z-min.z)/2;
           const dx=x-min.x-hw,dz=z-min.z-hd;

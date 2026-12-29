@@ -1,14 +1,14 @@
 import {buildParkSports,sportsFootprint} from './parkSports.js?v=103';
 import {inPlayArea} from './parkActivities.js';
-import {createBenches} from './benches.js?v=57';
+import {createBenches} from './benches.js?v=104';
 import {personalCars} from './fleetModels.js?v=103';
 import {createBatmobile} from './batmobile.js';
 import {brickPaving,wetAsphalt} from './paving.js?v=88';
 export { landmarks };
 import {buildCivic, landmarks, districtSites} from './civic.js?v=102';
-import { createDistricts } from './spatial.js?v=103';
-import { buildStreetLife } from './streetLife.js?v=103';
-import { buildHarborTraffic, BRIDGE_LAYOUT, BRIDGE_DECK_WIDTH, shoreSegments } from './harborTraffic.js?v=89';
+import { createDistricts } from './spatial.js?v=104';
+import { buildStreetLife } from './streetLife.js?v=104';
+import { buildHarborTraffic, BRIDGE_LAYOUT, BRIDGE_DECK_WIDTH, shoreSegments } from './harborTraffic.js?v=104';
 
 function createSeededRandom(seed) {
   let state = seed >>> 0;
@@ -579,7 +579,7 @@ export function buildGothamCity(scene) {
   colliders.push(islandGround);
   const sidewalkMat = brickPaving();
   const updateWater = buildGothamHarbor(scene, islandHalf, waterLevel, sidewalkMat, solidBounds);
-  const { updateVessels, boatBounds, bridgeRoutes, mainlandEdge, mainlandOuter } = buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, envMap, asphalt:streetMat, paving:sidewalkMat });
+  const { updateVessels, boatBounds, bridgeRoutes, mainlandEdge, mainlandOuter } = buildHarborTraffic(scene, { districts, islandHalf, waterLevel, colliders, envMap, asphalt:streetMat, paving:sidewalkMat });
   const {update:updateCivic,fleet} = buildCivic(scene, colliders, bridgeRoutes, [islandHalf, mainlandEdge, mainlandOuter],benches);
   const updateHarbor = (dt,rider) => {
     updateCivic(dt);
@@ -1557,7 +1557,7 @@ export function buildGothamCity(scene) {
   }
   flushArchitecture();
   addRobinsonPark(blockSpacing * 3.5, blockSpacing * 3.5);
-  benches.build();
+  benches.build(districts);
   addCreatorBalloon();
 
   const curbGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -1583,7 +1583,7 @@ export function buildGothamCity(scene) {
   const cars = street.cars;
 
   return {
-    trafficReady:street.trafficReady,sky, moonLight, reflection, fleet, batmobile, jokermobile, ranRed: street.ranRed, pedestrianSpeedLimit:street.pedestrianSpeedLimit, pedestrianBlocked:street.pedestrianBlocked, responderMayProceed:street.responderMayProceed, sabotageSignals:street.sabotageSignals, updateDistricts: districts.update, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar: street.takeCar, leaveCar: street.leaveCar, preserveCar: street.preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
+    trafficReady:street.trafficReady,sky, moonLight, reflection, fleet, batmobile, jokermobile, ranRed: street.ranRed, pedestrianSpeedLimit:street.pedestrianSpeedLimit, pedestrianBlocked:street.pedestrianBlocked, responderMayProceed:street.responderMayProceed, sabotageSignals:street.sabotageSignals, updateDistricts: camera=>districts.update(camera,shadowCell), bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar: street.takeCar, leaveCar: street.leaveCar, preserveCar: street.preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
     sportsBounds:()=>parkSports?.movingBounds||[], updatePedestrians: street.updatePedestrians, updateTraffic: street.updateTraffic, civilians:street.civilians, dogs:street.dogs, hitCivilian:street.hitCivilian, reportPanic:street.reportPanic, queueWitnessCall:street.queueWitnessCall, captureWitnessFootage:street.captureWitnessFootage, drainWitnessCalls:street.drainWitnessCalls, holdMedicalVictim:street.holdMedicalVictim, takeMedicalVictim:street.takeMedicalVictim, witnessPosition:street.witnessPosition, interviewWitness:street.interviewWitness, releaseWitness:street.releaseWitness, resetCivilians:street.resetCivilians,
     updateHarbor, updateLighting, boatBounds, islandHalf, mainlandEdge, mainlandOuter, waterLevel, spawnY: ctY + 2
   };

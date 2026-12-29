@@ -19,7 +19,7 @@ function spring(g,key,velocity,target,rate,dt){
   g[velocity]=(v-rate*k*dt)*f;
 }
 
-export function stepGait(g,dt,x,y,z,yaw,role,height=1,width=1,bend=0,air=0,spacing=.108){
+export function stepGait(g,dt,x,y,z,yaw,role,height=1,width=1,bend=0,air=0,spacing=.108,pose=true){
   dt=clamp(dt,.001,.1);
   const dx=x-(g.x??x),dz=z-(g.z??z),distance=Math.hypot(dx,dz);
   const reset=g.x===undefined || distance>Math.max(.75,dt*13) || Math.abs(y-g.y)>.45;
@@ -64,6 +64,9 @@ export function stepGait(g,dt,x,y,z,yaw,role,height=1,width=1,bend=0,air=0,spaci
       const blend=1-Math.exp(-13*dt);
       f.x+=(x+c*hip-f.x)*blend;f.z+=(z-s*hip-f.z)*blend;
     }
+    // Contacts and springs above carry state. The knee solve below only
+    // produces this frame's visible pose and can be skipped off camera.
+    if(!pose)continue;
     f.xLocal=right/width;f.zLocal=front/width;
     f.lift=lift*(clearance+.16*run)+air*.12+(f.lock?(f.y-y)/height:0);
     f.pitch=lift*(1-swing)*.65;

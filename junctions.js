@@ -279,12 +279,24 @@ export function junctions(scene,spacing,land,mount=signalMounts([],spacing)) {
 // Spatial reservations retain the exact oriented footprint of every car.
 export function trafficGrid(staticBlocked=()=>false){
   const grid=frameGrid(),buckets=grid.cells;
-  const size=8;
+  // Avoid 25 Map probes for every lane check. Index nearby buckets
+  // directly, retaining the original grid for removal and outlying roads.
+  const size=8,side=512,half=side/2;
+  const local=new Array(side*side),touched=[];
+  function clear(){
+    for(const index of touched)local[index]=undefined;
+    touched.length=0;grid.clear();
+  }
   const key=(x,z)=>Math.floor(x/size)*10000+Math.floor(z/size);
   function reserve(car){
     const {x,z}=car.mesh.position;
     const cell=key(x,z);
     grid.add(cell,car);car.cell=cell;
+    const i=Math.floor(x/size)+half,j=Math.floor(z/size)+half;
+    if(i>=0&&j>=0&&i<side&&j<side){
+      const index=i*side+j;
+      if(!local[index]){local[index]=buckets.get(cell);touched.push(index);}
+    }
   }
   function remove(car){
     const list=buckets.get(car.cell);
@@ -295,9 +307,11 @@ export function trafficGrid(staticBlocked=()=>false){
     list.pop();
   }
   function some(x,z,predicate,range=2){
-    const center=key(x,z);
+    const a=Math.floor(x/size)+half,b=Math.floor(z/size)+half;
+    const inside=a>=range&&b>=range&&a<side-range&&b<side-range;
+    const stride=inside?side:10000,center=inside?a*side+b:key(x,z);
     for(let i=-range;i<=range;i++)for(let j=-range;j<=range;j++){
-      const list=buckets.get(center+i*10000+j);
+      const index=center+i*stride+j,list=inside?local[index]:buckets.get(index);
       if(list)for(let k=0;k<list.length;k++)if(predicate(list[k]))return true;
     }
     return false;
@@ -374,7 +388,7 @@ export function trafficGrid(staticBlocked=()=>false){
         (q[axis]-p[axis])*direction>-6 && Math.abs(q[axis]-p[axis])<25;
     });
   }
-  return {reserve,remove,crossingOccupied,blocked,blockedAt,overlapsAt,occupied,laneBlocked,leadingVehicle,containsPedestrian,accidentAhead,clear:grid.clear};
+  return {reserve,remove,crossingOccupied,blocked,blockedAt,overlapsAt,occupied,laneBlocked,leadingVehicle,containsPedestrian,accidentAhead,clear};
 }
 
 export function overlapsAt(car,p,a,other,q,b,margin=.35){

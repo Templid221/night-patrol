@@ -31,11 +31,9 @@ export function createBenches(scene,colliders) {
     bounds.noGrapple=true;colliders.push(bounds);
     for(const lx of [-0.62,0.62])seats.push({x:x+lx*c+0.07*s,z:z-lx*s+0.07*c,y:y+0.59,yaw,refreshment:waterfront?(lx<0?1:2):0});
   }
-  function build(){
+  function build(districts){
     for(const {geometry,material,matrices} of batches.values()){
-      const mesh=new THREE.InstancedMesh(geometry,material,matrices.length);
-      matrices.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));
-      mesh.instanceMatrix.needsUpdate=true;mesh.castShadow=mesh.receiveShadow=true;mesh.frustumCulled=false;scene.add(mesh);
+      districts.add(geometry,material,matrices,Infinity,true,true);
     }
   }
   return {add,build,seats};

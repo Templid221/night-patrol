@@ -1,3 +1,4 @@
+import {merge} from './mergeGeometry.js';
 // All crossings follow the city's half-block avenue coordinates.
 import {solidMember} from './collisionShapes.js';
 export const BRIDGE_DECK_WIDTH=22;
@@ -34,7 +35,7 @@ export function shoreSegments(axis,sign,min,max) {
 }
 
 // Mainland connections and moving marine traffic around the existing Gotham island.
-export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, envMap, asphalt, paving }) {
+export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, envMap, asphalt, paving, districts }) {
   const channelWidth = 260;
   const mainlandEdge = islandHalf + channelWidth;
   const mainlandOuter = 2250;
@@ -313,20 +314,9 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
   }
   BRIDGE_LAYOUT.forEach(buildBridge);
 
-  for (const [mat, matrices] of boxBatches) {
-    const mesh = new THREE.InstancedMesh(unitBox, mat, matrices.length);
-    matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.frustumCulled = false;
-    scene.add(mesh);
-  }
-  for (const [mat, matrices] of rodBatches) {
-    const mesh = new THREE.InstancedMesh(unitRod, mat, matrices.length);
-    matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.frustumCulled = false;
-    scene.add(mesh);
-  }
+  // Bridge spans have no distance cutoff. Cull only outside both views.
+  for(const [mat,matrices] of boxBatches)districts.add(unitBox,mat,matrices,Infinity,false,false);
+  for(const [mat,matrices] of rodBatches)districts.add(unitRod,mat,matrices,Infinity,false,false);
 
   // Three distinct boat silhouettes share their prototype geometry and materials.
   const hullColors = [material(0x253f54, 0.38, 0.4), material(0x67352f, 0.46, 0.35), material(0x6b7887, 0.42, 0.35)];
@@ -386,6 +376,17 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
     part(model, green, width * 0.48, 1.6, 0.8, 0.24, 0.24, 0.24);
     part(model, boatLight, 0, 1.25, -length * 0.45, 0.35, 0.25, 0.30);
     part(model, boatLight, 0, 1.25, length * 0.42, 0.35, 0.25, 0.30);
+    // Keep the whole vessel animated, but draw repeated windows, containers
+    // and navigation lights once per material across each rigid hull.
+    for(const mat of [warm,white,boatLight,...containerColors]){
+      const parts=model.children.filter(child=>child.material===mat);
+      if(parts.length<2)continue;
+      const geometry=merge(parts.map(part=>{
+        part.updateMatrix();
+        return {geo:part.geometry,m:part.matrix};
+      }));
+      model.remove(...parts);model.add(new THREE.Mesh(geometry,mat));
+    }
     return model;
   }
   const dimensions = [[22, 5.7], [29, 7.2], [12, 3.5]];

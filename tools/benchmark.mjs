@@ -6,6 +6,10 @@ const require=createRequire(import.meta.url);
 const puppeteer=require('puppeteer-core');
 const three=resolve(dirname(require.resolve('three')),'..');
 const width=Number(process.env.WIDTH||1280),height=Math.round(width*9/16);
+const scenes=(process.env.SCENES||'roof,street,park,drive').split(',');
+const storm=process.env.WEATHER==='storm';
+if(scenes.slice(0,-1).some(name=>['flight','drive','chase'].includes(name)))
+  throw Error('Run drive, chase or flight as the final scene or in separate runs');
 const browser=await puppeteer.launch({channel:'chrome',headless:true,args:['--enable-gpu','--ignore-gpu-blocklist'],
   defaultViewport:{width,height,deviceScaleFactor:1}});
 try{
@@ -29,7 +33,11 @@ try{
     let body=fs.readFileSync(f);
     // Hold the opening forecast constant even when object allocation changes
     // Three's UUID random-number consumption.
-    if(f==='weatherCycle.js')body=body.toString().replace('let from=draw(),to=from','let from=drizzle,to=from');
+    if(f==='weatherCycle.js')body=body.toString().replace('let from=draw(),to=from,hold=duration(from)',
+      'let from='+(storm?'storm':'drizzle')+',to=from,hold=Infinity');
+    // Only the benchmark page exposes these setup hooks. Dispatch, AI,
+    // aircraft physics and rendering run through the normal game loop.
+    if(f==='crimeSystem.js')body=body.toString().replace('return {update,attack,','return {raise,cops:dispatch.cops,update,attack,');
     if(f==='main.js'){
       let code=body.toString().replace('function animate() {','function animate(timestamp) {\n  const marks=[performance.now()];');
       for(const line of ['updateSimulation(dt);','updatePedestrians(dt,playerPos);','animateActors(scene,dt);','if (updateLighting(playerPos)) renderer.shadowMap.needsUpdate = true;']){
@@ -40,7 +48,7 @@ try{
       const at=code.lastIndexOf('renderNight(camera,clock.elapsedTime,settings.quality);');
       body=code.slice(0,at)+'renderer.info.reset();'+code.slice(at).replace('settings.quality);',
         'settings.quality);marks.push(performance.now());window.sample?.(timestamp,marks,renderer.info.render);')+
-        '\nrenderer.info.autoReset=false;window.game={renderer,settings,keys,playerPos,playerVel,scene,civilians,driving,jokermobile,start(x,y,z){keys.clear();playerVel.setScalar(0);playerPos.set(x,y,z);yaw=0;pitch=.12;facing=Math.PI;}}';
+        '\nrenderer.info.autoReset=false;window.game={crime,playerHeli,renderer,settings,keys,playerPos,playerVel,scene,civilians,driving,jokermobile,start(x,y,z){keys.clear();playerVel.setScalar(0);playerPos.set(x,y,z);yaw=0;pitch=.12;facing=Math.PI;}}';
     }
     return req.respond({body,contentType:f.endsWith('.js')?'text/javascript':f.endsWith('.css')?'text/css':f.endsWith('.html')?'text/html':'application/octet-stream'});
   });
@@ -58,8 +66,27 @@ try{
     return [ext&&gl.getParameter(ext.UNMASKED_RENDERER_WEBGL),gl.drawingBufferWidth,gl.drawingBufferHeight];
   }));
   const client=await page.createCDPSession();
-  const runs=[['roof'],['street',29,.48,23],['park',181,.48,231],['drive']];
-  for(const [name,...pos] of runs){
+  const starts={roof:[],street:[29,.48,23],park:[181,.48,231],chase:[29,.48,23],drive:[],flight:[]};
+  await new Promise(r=>setTimeout(r,4000));
+  for(const name of scenes){
+    const pos=starts[name];
+    if(!pos)throw Error('Unknown scene '+name);
+    if(name==='flight'){
+      await page.evaluate(()=>{
+        const {playerHeli:h,playerPos:p}=game;
+        if(!h.call(p))throw Error('No helicopter available');
+        h.unit.mesh.position.copy(h.landing);
+        h.unit.mesh.rotation.y=0;
+        p.copy(h.landing);
+      });
+      await page.waitForFunction(()=>game.playerHeli.phase==='landed',{timeout:10000});
+      await page.keyboard.press('g');
+      await page.evaluate(()=>{
+        const h=game.playerHeli;
+        if(!h.riding)throw Error('Could not board');
+        h.unit.mesh.position.set(0,350,-220);
+      });
+    }
     if(name==='drive'){
       await page.evaluate(()=>{const p=game.jokermobile.mesh.position;game.start(p.x,p.y+.5,p.z+2.8)});
       await new Promise(r=>setTimeout(r,700));
@@ -67,7 +94,8 @@ try{
       if(!await page.evaluate(()=>game.driving.car===game.jokermobile))throw Error('Could not enter vehicle');
     }
     if(pos.length)await page.evaluate(p=>game.start(...p),pos);
-    await new Promise(r=>setTimeout(r,name==='roof'?4000:1800));
+    if(name==='chase')await page.evaluate(()=>game.crime.raise('Benchmark pursuit',4));
+    if(name!=='roof')await new Promise(r=>setTimeout(r,1800));
     if(process.env.PROFILE===name){
       await client.send('Profiler.enable');
       await client.send('Profiler.start');
@@ -92,11 +120,15 @@ try{
         const pct=q=>+frames[Math.floor(q*frames.length)].toFixed(2);
         const worst=rows.reduce((a,b)=>a[0]>b[0]?a:b);
         const slowest=rows.reduce((a,b)=>Math.max(a,b.slice(1,6).reduce((s,t)=>s+t)),0);
-        done({name,spikes:spikes.slice(0,6),maxMs:+worst[0].toFixed(2),maxCpu:+slowest.toFixed(2),damage:game.driving.car?.damage,frames:rows.length,fps:+(1000*rows.length/(now-start)).toFixed(2),p50:pct(.5),p95:pct(.95),p99:pct(.99),
+        const cops=game.crime.cops.filter(c=>c.siren&&c.mesh.visible).length;
+        if(name==='chase'&&(!game.crime.heat||!cops))return reject(Error('No active pursuit'));
+        if(name==='flight'&&(!game.playerHeli.riding||game.playerHeli.speed<10))return reject(Error('Flight interrupted'));
+        done({name,cops,heat:game.crime.heat,airspeed:game.playerHeli.speed,spikes:spikes.slice(0,6),maxMs:+worst[0].toFixed(2),maxCpu:+slowest.toFixed(2),damage:game.driving.car?.damage,frames:rows.length,fps:+(1000*rows.length/(now-start)).toFixed(2),p50:pct(.5),p95:pct(.95),p99:pct(.99),
           over20ms:frames.filter(v=>v>20).length,ms:['simulation','crowd','crime','other','render'].map((_,i)=>avg(i+1)),
           calls:avg(6),triangles:avg(7),rain:game.scene.userData.rainIntensity,people:civilians.length,end:playerPos.toArray().map(Math.round)});
       };
     }),{name,duration:Number(process.env.DURATION||5000)});
+    if(result.rain!==(storm?1:.28))throw Error('Forecast setup failed');
     console.log(JSON.stringify(result));
     if(process.env.PROFILE===name){
       const {profile}=await client.send('Profiler.stop');

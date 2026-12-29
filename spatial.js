@@ -1,7 +1,7 @@
 // Three r128 has no per-instance culling. Keep contiguous cell ranges on
 // the CPU and repack the visible prefix only when the view changes cells.
 export function createDistricts(scene) {
-  const cells = new Map(), batches = [];
+  const cells = new Map(), batches = [], bounds = new THREE.Box3();
   const frustum = new THREE.Frustum(), projection = new THREE.Matrix4();
   const size = 116;
   const previousView=new THREE.Matrix4();
@@ -10,6 +10,7 @@ export function createDistricts(scene) {
     if (!matrices.length) return;
     const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
     mesh.frustumCulled = false;
+    mesh.matrixAutoUpdate = false;
     mesh.castShadow = cast;
     mesh.receiveShadow = receive;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -26,30 +27,59 @@ export function createDistricts(scene) {
       groups.get(cell).push(matrix);
     }
     const spans = [];
+    if((!cast||range===Infinity)&&!geometry.boundingBox)geometry.computeBoundingBox();
     for (const [cell, list] of groups) {
       const data = new Float32Array(list.length * 16);
       list.forEach((m, i) => m.toArray(data, i * 16));
-      spans.push({ cell, data, active: false });
+      // Nearby cells used to submit even the streets behind the camera.
+      // Keep shadow casters in the original set. Share conservative bounds
+      // across low street fixtures and separately across taller structures.
+      let region=null;
+      if(!cast||range===Infinity){
+        const box=new THREE.Box3();
+        for(const matrix of list)box.union(bounds.copy(geometry.boundingBox).applyMatrix4(matrix));
+        region=cell[range===Infinity?'permanent':box.max.y<32?'street':'high']??={box:new THREE.Box3(),visible:true};
+        region.box.union(box.expandByScalar(2));
+      }
+      spans.push({ cell, data, region, active: false });
     }
     batches.push({ mesh, spans, rangeSq:range*range });
     viewValid=false;
     matrices.length = 0;
   }
-  function update(camera) {
+  function updateRegion(region){
+    if(!region)return;
+    const box=region.box;
+    if(frustum.intersectsBox(box)){region.visible=true;return;}
+    // The wet street pass reflects the viewing volume about world Y=0.
+    bounds.copy(box);
+    bounds.min.y=-box.max.y;bounds.max.y=-box.min.y;
+    region.visible=frustum.intersectsBox(bounds);
+  }
+  const previousShadow=new THREE.Vector3();
+  function update(camera,shadowCenter) {
     camera.updateMatrixWorld();
     projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
-    if(viewValid&&previousView.equals(projection))return;
+    if(viewValid&&previousView.equals(projection)&&(!shadowCenter||previousShadow.equals(shadowCenter)))return;
+    if(shadowCenter)previousShadow.copy(shadowCenter);
     previousView.copy(projection);viewValid=true;
     frustum.setFromProjectionMatrix(projection);
     for (const cell of cells.values()) {
       const p = cell.sphere.center;
       cell.distanceSq=(p.x-camera.position.x)**2+(p.z-camera.position.z)**2;
       cell.visible = cell.distanceSq < 400**2 || frustum.intersectsSphere(cell.sphere);
+      updateRegion(cell.permanent);
+      // The 224 m square moon shadow volume extends less than 400 m
+      // from its snapped target, including the far corners. Retain every
+      // potential caster there even when the camera faces away.
+      if(cell.permanent)cell.casts=!shadowCenter||cell.permanent.box.distanceToPoint(shadowCenter)<400;
+      if(cell.visible){updateRegion(cell.street);updateRegion(cell.high);}
     }
     for (const { mesh, spans, rangeSq } of batches) {
       let changed = false;
       for (const span of spans) {
-        const active = span.cell.visible && span.cell.distanceSq < rangeSq;
+        const active = rangeSq===Infinity ? (span.region.visible||mesh.castShadow&&span.cell.casts) :
+          span.cell.visible && span.cell.distanceSq < rangeSq && (!span.region||span.region.visible);
         if (active !== span.active) changed = true;
         span.active = active;
       }

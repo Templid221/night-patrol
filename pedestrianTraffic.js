@@ -50,11 +50,12 @@ export function createRoadPedestrians(){
   const grid=frameGrid(),cells=grid.cells,size=32;
   const player={position:null,radius:.75};
   const key=(x,z)=>Math.floor(x/size)*10000+Math.floor(z/size);
-  function clear(){grid.clear();}
+  let maxRadius=.4;
+  function clear(){grid.clear();maxRadius=.4;}
   function setPlayer(position,radius=.75){player.position=position;player.radius=radius;}
   function add(person){
     const p=person.position,id=key(p.x,p.z);
-    grid.add(id,person);
+    grid.add(id,person);maxRadius=Math.max(maxRadius,person.radius??.4);
   }
   function visit(x,z,callback){
     const id=key(x,z);
@@ -111,7 +112,18 @@ export function createRoadPedestrians(){
       if(!alreadyInside||dx*dx+dz*dz<=ox*ox+oz*oz+.00001)hit=true;
     }
     test(player);
-    if(!hit)visit(position.x,position.z,test);
+    // A sweep sample only overlaps cells touched by the expanded vehicle.
+    // Keep the wider braking query above for people entering crosswalks.
+    const radius=maxRadius+margin;
+    const rx=Math.abs(fx)*(car.halfW+radius)+Math.abs(fz)*(car.halfD+radius);
+    const rz=Math.abs(fz)*(car.halfW+radius)+Math.abs(fx)*(car.halfD+radius);
+    const x1=Math.floor((position.x+rx)/size),z1=Math.floor((position.z+rz)/size);
+    const z0=Math.floor((position.z-rz)/size);
+    for(let i=Math.floor((position.x-rx)/size);!hit&&i<=x1;i++)
+      for(let j=z0;!hit&&j<=z1;j++){
+        const people=cells.get(i*10000+j);
+        if(people)for(const person of people)test(person);
+      }
     return hit;
   }
   return {clear,add,setPlayer,playerClearance,clearance,safeSpeed,blocked,get player(){return player;}};
