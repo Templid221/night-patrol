@@ -7,7 +7,7 @@ import {interceptors} from './interceptors.js?v=81';
 import {createRecovery} from './recovery.js';
 import {createTrafficEnforcement} from './trafficEnforcement.js';
 import {createResponderMissions} from './responderMissions.js?v=84';
-import {createDispatch} from './dispatch.js?v=99';
+import {createDispatch} from './dispatch.js?v=100';
 
 export function createCrimeSystem(world) {
   const {scene,nearby,camera,driving,ranRed,stations,blockSpacing:step,civilians,hitCivilian,airPatrol}=world;
@@ -262,7 +262,7 @@ export function createCrimeSystem(world) {
     const visible=candidates.filter(person=>clear(person.position.clone().add(new THREE.Vector3(0,1.25,0)),target));
     const details={reason,victim:victim?{key:victim.key,position:victim.position.clone(),yaw:victim.yaw,id:victim.id}:null,fatal};
     const call=world.queueWitnessCall?.(position,details,visible);
-    if(call&&details.victim&&fatal)world.holdMedicalVictim?.(details.victim);
+    if(call){world.captureWitnessFootage?.(player,clear,true);if(details.victim&&fatal)world.holdMedicalVictim?.(details.victim);}
     return call;
   }
   function raise(reason,minimum=0) {
@@ -1293,6 +1293,7 @@ export function createCrimeSystem(world) {
     for(let i=0;shot && i<steps;i++) projectile(dt/steps);
     if(!freeRoam)pursuit(dt);
     if(failed)return;
+    if(joker&&!freeRoam)world.captureWitnessFootage?.(player,clear);
     for(const report of world.drainWitnessCalls?.()||[]){
       if(report.victim){
         const patient=civilians.find(person=>person.key===report.victim.key);

@@ -1,8 +1,10 @@
+import {reviewFootage} from './crimeFootage.js';
+import {createEvidenceReview} from './evidenceReview.js';
 import {roadClosures} from './trafficControl.js?v=99';
 // Reusable police scene kits. A unit remains reserved while its officer is
 // outside the cruiser, so the driving AI cannot leave personnel behind.
 export function createCrimeScenes(scene,world,team){
-  const active=new Map(),pool=[],closures=roadClosures(scene);
+  const active=new Map(),pool=[],closures=roadClosures(scene),evidenceReview=createEvidenceReview();
   function refreshBarriers(){
     const boxes=[];
     for(const state of active.values()){
@@ -67,7 +69,7 @@ export function createCrimeScenes(scene,world,team){
       const m=new THREE.Mesh(tapeGeometry,tapeMat.clone());m.material.map=texture.clone();m.material.map.needsUpdate=true;scene.add(m);m.visible=false;return m;
     });
     const evidence=Array.from({length:3},()=>{const mesh=new THREE.Mesh(evidenceGeo,evidenceMat);scene.add(mesh);mesh.visible=false;return mesh;});
-    return {officer,crowdOfficer,trafficOfficer,wand,cones,clipboard,torch,reel,posts,tapes,evidence};
+    return {officer,crowdOfficer,trafficOfficer,wand,cones,clipboard,torch,reel,posts,tapes,evidence,review:evidenceReview.makeKit(officer,scene)};
   }
   function ground(p,reference=0){
     let height=0;
@@ -93,16 +95,54 @@ export function createCrimeScenes(scene,world,team){
     }
     return null;
   }
+  function footPath(start,target){
+    const cell=.7,radius=13;
+    const origin=start.clone(),key=(x,z)=>x+','+z;
+    const goalX=Math.round((target.x-origin.x)/cell),goalZ=Math.round((target.z-origin.z)/cell);
+    if(Math.abs(goalX)>radius||Math.abs(goalZ)>radius)return null;
+    const open=[{x:0,z:0,cost:0,score:Math.hypot(goalX,goalZ),parent:null,p:origin}],seen=new Map([[key(0,0),0]]);
+    let expanded=0;
+    while(open.length&&expanded++<360){
+      open.sort((a,b)=>b.score-a.score);const n=open.pop();
+      if(Math.hypot(n.p.x-target.x,n.p.z-target.z)<.75){
+        const path=[target.clone()];for(let p=n;p?.parent;p=p.parent)path.push(p.p);
+        return path.reverse();
+      }
+      for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){
+        const x=n.x+dx,z=n.z+dz;
+        if(Math.abs(x)>radius||Math.abs(z)>radius)continue;
+        const cost=n.cost+Math.hypot(dx,dz),id=key(x,z);
+        if((seen.get(id)??Infinity)<=cost)continue;
+        const p=origin.clone().add(new THREE.Vector3(x*cell,0,z*cell));p.y=ground(p,n.p.y);
+        const mid=n.p.clone().lerp(p,.5);mid.y=ground(mid,n.p.y);
+        if(Math.abs(p.y-n.p.y)>.55||!clear(p,.25)||!clear(mid,.25))continue;
+        seen.set(id,cost);open.push({x,z,p,cost,score:cost+Math.hypot(goalX-x,goalZ-z),parent:n});
+      }
+    }
+    return null;
+  }
   function move(state,target,dt,speed=2.6){
-    const p=state.position,dx=target.x-p.x,dz=target.z-p.z,dist=Math.hypot(dx,dz);
-    if(dist<.22)return true;
+    const p=state.position,distance=Math.hypot(target.x-p.x,target.z-p.z);
+    if(distance<.22){state.path=null;return true;}
+    if(!state.pathTarget||state.pathTarget.distanceToSquared(target)>.25){
+      state.path=null;state.pathTarget=target.clone();state.stuck=0;
+    }
+    if(state.path?.length&&p.distanceToSquared(state.path[0])<.15)state.path.shift();
+    const waypoint=state.path?.[0]||target;
+    const dx=waypoint.x-p.x,dz=waypoint.z-p.z,dist=Math.hypot(dx,dz);
     const angle=Math.atan2(dx,dz),step=Math.min(speed*dt,dist);
     for(const offset of [0,.55,-.55,1.05,-1.05,1.6,-1.6]){
       const a=angle+offset,next=p.clone().add(new THREE.Vector3(Math.sin(a)*step,0,Math.cos(a)*step));
       next.y=ground(next,p.y);
       if(Math.abs(next.y-p.y)>.55||!clear(next))continue;
-      p.copy(next);state.yaw=a;state.stride+=step*5;return false;
+      const progress=Math.hypot(target.x-next.x,target.z-next.z);
+      state.stuck=progress<distance-.015?0:(state.stuck||0)+dt;
+      p.copy(next);state.yaw=a;state.stride+=step*5;
+      if(state.stuck>.65&&!state.path?.length){state.path=footPath(p,target);state.stuck=0;}
+      return false;
     }
+    state.stuck=(state.stuck||0)+dt;
+    if(state.stuck>.35){state.path=footPath(p,target);state.stuck=0;}
     return false;
   }
   function face(state,target){state.yaw=Math.atan2(target.x-state.position.x,target.z-state.position.z);}
@@ -207,6 +247,7 @@ export function createCrimeScenes(scene,world,team){
       const p=safePoint(origin.clone().add(new THREE.Vector3(Math.cos(i*2.1)*.8,0,Math.sin(i*2.1)*.8)),origin.y);
       e.visible=false;e.valid=Boolean(p);if(p)e.position.copy(p).y+=.08;
     }
+    evidenceReview.setup(kit.review,kit.evidence,call.reason);call.evidenceCollected=call.evidenceCollected||[];
     state.scenePoint=safePoint(origin.clone().add(new THREE.Vector3(.85,0,.55)),origin.y)||center;
     state.searchPoints=[state.scenePoint,...kit.posts.filter(p=>p.valid).map(p=>p.point)];
     const spacing=world.blockSpacing,crossCenter=k=>Math.round((call.pos[k]-spacing/2)/spacing)*spacing+spacing/2;
@@ -237,6 +278,7 @@ export function createCrimeScenes(scene,world,team){
     for(const item of [...kit.posts.map(p=>p.root),...kit.tapes,...kit.evidence])item.visible=false;
     world.releaseWitness?.(call.caller);closures.delete(state.zone);
     kit.crowdOfficer.root.visible=kit.trafficOfficer.root.visible=false;
+    evidenceReview.hide(kit.review);
     for(const cone of kit.cones)cone.placed=cone.mesh.visible=false;
     active.delete(call);pool.push(kit);refreshBarriers();
   }
@@ -279,6 +321,7 @@ export function createCrimeScenes(scene,world,team){
     const state=active.get(call)||begin(call),{kit}=state;
     state.age+=dt;let walking=0,kneel=false;
     kit.clipboard.visible=kit.torch.visible=kit.reel.visible=false;
+    kit.review.bag.visible=kit.review.tablet.visible=false;
     if(state.stage==='exit'){
       const progress=THREE.MathUtils.smoothstep(state.age,0,.95);
       state.position.copy(state.exitStart).lerp(state.door,progress);
@@ -300,7 +343,24 @@ export function createCrimeScenes(scene,world,team){
       }else if(state.age>2){setStage(state,'tape');state.index=0;}
     }else if(state.stage==='tape'){
       const post=kit.posts[state.index];
-      if(!post){setStage(state,'investigate');state.index=0;}
+      if(!post){
+        // Recheck evidence positions after the perimeter is set. Loose
+        // clues can be found at its accessible edge and escape-side corner.
+        for(const [i,marker] of kit.evidence.entries()){
+          if(!marker.valid)continue;
+          const anchor=kit.posts.filter(p=>p.placed).sort((a,b)=>a.point.distanceToSquared(state.position)-b.point.distanceToSquared(state.position))[i];
+          if(!anchor)continue;
+          const direction=state.origin.clone().sub(anchor.point);direction.y=0;
+          if(direction.lengthSq()>.01)direction.normalize();
+          const near=anchor.point.clone().addScaledVector(direction,.45);
+          const point=safePoint(near,anchor.point.y);
+          if(point&&point.distanceToSquared(state.origin)<9**2){
+            marker.position.copy(point).y+=.08;
+            kit.review.items[i].root.position.copy(point).y+=.025;
+          }
+        }
+        setStage(state,'investigate');state.index=0;state.path=null;state.pathTarget=null;
+      }
       else if(!post.valid){state.index++;state.age=0;}
       else if(state.position.distanceTo(post.point)>.48&&state.age<7.5){walking=1;kit.reel.visible=true;move(state,post.point,dt);}
       else{
@@ -324,13 +384,42 @@ export function createCrimeScenes(scene,world,team){
       }
     }else if(state.stage==='investigate'){
       const target=kit.evidence[state.index];
-      if(!target){setStage(state,'footSearch');state.index=0;}
+      if(!target){setStage(state,'review');state.index=0;}
       else if(!target.valid){state.index++;state.age=0;}
-      else if(state.position.distanceTo(target.position)>.8&&state.age<6){walking=1;move(state,target.position,dt);}
-      else{
+      else if(state.position.distanceTo(target.position)>.8&&state.age<10){walking=1;move(state,target.position,dt);}
+      else if(state.position.distanceTo(target.position)>1.35){
+        // An inaccessible clue remains on the ground, never collected remotely.
+        state.index++;state.age=state.checkAge=0;
+      }else{
         face(state,target.position);kneel=true;kit.torch.visible=true;target.visible=true;
         state.checkAge=(state.checkAge||0)+dt;
-        if(state.checkAge>2.5){state.index++;state.age=state.checkAge=0;}
+        if(state.checkAge>1.4){
+          kit.torch.visible=false;
+          const item=kit.review.items[state.index];
+          if(!item.collected){
+            const evidence=evidenceReview.collect(kit.review,state.index);
+            if(evidence)call.evidenceCollected.push(evidence);
+          }
+          kit.review.bag.visible=true;
+          if(state.checkAge>=2.6){state.index++;state.age=state.checkAge=0;}
+        }
+      }
+    }else if(state.stage==='review'){
+      // Officers review forwarded clips from the phone witnesses. The
+      // search direction comes exclusively from recorded visible frames.
+      if(state.age<.1){
+        call.reviewedClips=call.footage?.clips.filter(c=>c.frames.length).length||0;
+        call.footageLead=reviewFootage(call.footage);
+      }
+      evidenceReview.playback(kit.review,call.footage,state.age);
+      if(state.age>=6){
+        call.footageLead=reviewFootage(call.footage);call.reviewedClips=call.footage?.clips.filter(c=>c.frames.length).length||0;
+        if(call.evidenceCollected.length){
+          call.evidenceOrigin=new THREE.Vector3();
+          for(const item of call.evidenceCollected)call.evidenceOrigin.add(item.position);
+          call.evidenceOrigin.multiplyScalar(1/call.evidenceCollected.length);
+        }
+        setStage(state,'footSearch');state.index=0;
       }
     }else if(state.stage==='footSearch'){
       const target=state.searchPoints[state.index%state.searchPoints.length];
@@ -350,6 +439,13 @@ export function createCrimeScenes(scene,world,team){
       if(move(state,target,dt)||state.age>12){clearScene(call);call.sceneStage='search';return true;}
     }
     team.poseOfficer(kit.officer,state.position,state.yaw,state.stride,walking,kneel,false);
+    if(kit.review.bag.visible){
+      kit.officer.arms[1].rotation.x=-1.25-.25*Math.sin(state.checkAge*5);
+      kit.officer.arms[0].rotation.x=-.85;
+    }
+    if(kit.review.tablet.visible){
+      kit.officer.arms[0].rotation.x=-1.14;kit.officer.arms[1].rotation.x=-1.30+.12*Math.sin(state.age*5);
+    }
     if(kit.clipboard.visible){
       kit.officer.arms[0].rotation.x=-1.0;kit.officer.arms[1].rotation.x=-1.12+.18*Math.sin(state.age*6);
     }

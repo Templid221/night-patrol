@@ -1,4 +1,5 @@
-import {createWitnessCalls} from './witnessCalls.js?v=98';
+import {createCrimeFootage} from './crimeFootage.js';
+import {createWitnessCalls} from './witnessCalls.js?v=100';
 import {createCrowdPanic} from './crowdPanic.js';
 import {sportsFootprint} from './parkSports.js';
 import {playAreas,createDogModels} from './parkActivities.js';
@@ -1236,7 +1237,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     }
     crowdAssignments.clear();for(const [key,a] of next)crowdAssignments.set(key,a);
   }
-  const witnessCalls=createWitnessCalls();
+  const witnessCalls=createWitnessCalls(),crimeFootage=createCrimeFootage();
   const witnessPhone=pool(new THREE.BoxGeometry(.065,.135,.021),std(0x161a25,.32),64);
   const witnessScreen=pool(new THREE.BoxGeometry(.052,.10,.023),new THREE.MeshBasicMaterial({color:0x91c7de}),64);
   const socialPose=new THREE.Object3D(),socialUp=new THREE.Vector3(0,1,0),socialDelta=new THREE.Vector3();
@@ -1402,7 +1403,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
   }
   const pedestrianReactions=new Map();
   let pedestrianDt=0;
-  function resetCivilians(){crowdAssignments.clear();witnessCalls.clear();panic.clear();handTransitions.clear();walkers.clear();civilianState.clear();fallen.clear();pedestrianReactions.clear();roadPedestrians.clear();}
+  function resetCivilians(){crimeFootage.clear();crowdAssignments.clear();witnessCalls.clear();panic.clear();handTransitions.clear();walkers.clear();civilianState.clear();fallen.clear();pedestrianReactions.clear();roadPedestrians.clear();}
   function reactOnSidewalk(x,y,z,yaw,phase,key,seated){
     const threat=pedestrianTraffic.threat(x,y,z);
     let reaction=pedestrianReactions.get(key);
@@ -1479,6 +1480,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
       }
     }
     const call=witnessCalls.forCaller(key);
+    const recorder=!call?crimeFootage.recorder(key):null;
     const gathering=!call&&!panicState?crowdAssignments.get(key):null;
     if(call&&call.age>=1.65&&previous&&!seated){
       x=previous.x;y=previous.y;z=previous.z;yaw=previous.yaw;
@@ -1494,7 +1496,12 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
       yaw=Math.atan2(gathering.focus.x-x,gathering.focus.z-z);
       seated=false;refreshment=0;activity={kind:'gatherCrime'};
     }
-    const reaction=(gathering||call||panicState||key.startsWith('cross:'))?null:reactOnSidewalk(x,y,z,yaw,phase,key,seated);
+    if(recorder&&previous&&!seated){
+      x=previous.x;y=previous.y;z=previous.z;
+      yaw=Math.atan2(recorder.focus.x-x,recorder.focus.z-z);
+      activity={kind:'recordCrime',caseId:recorder.entry.id,focus:recorder.focus};
+    }
+    const reaction=(recorder||gathering||call||panicState||key.startsWith('cross:'))?null:reactOnSidewalk(x,y,z,yaw,phase,key,seated);
     if(reaction)({x,z,yaw,phase}=reaction);
     if(socialWalks.length>=Math.min(torsos.instanceMatrix.count,Math.floor(limbs.instanceMatrix.count/8)))return;
     const dogWalker=!seated&&hasDog(key,role,groupType,id);
@@ -1516,9 +1523,10 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
       gathering.position.set(x,y,z);gathering.rendered=true;
       if(!gathering.leaving&&Math.hypot(x-gathering.target.x,z-gathering.target.z)<.62){
         phase=0;yaw=Math.atan2(gathering.focus.x-x,gathering.focus.z-z);
-        activity={kind:gathering.leaving?'gatherCrime':gathering.record?'recordCrime':'watchCrime',focus:gathering.focus};
+        activity={kind:gathering.leaving?'gatherCrime':gathering.record?'recordCrime':'watchCrime',focus:gathering.focus,caseId:gathering.zoneId};
       }
     }
+    if(recorder&&activity?.kind==='recordCrime'){phase=0;yaw=Math.atan2(recorder.focus.x-x,recorder.focus.z-z);}
     if(crossingAxis&&!panicState){
       const along=(crossingAxis==='x'?x:z)-crossingCenter;
       if(Math.abs(along)>=9.5)crossingAxis=null;
@@ -1551,7 +1559,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     if(call&&call.age>=1.65){activity={kind:call.age<6?'witnessPhone':call.interviewer?'witnessInterview':'witnessWait',callAge:call.age};refreshment=0;}
     const person={x,y,z,yaw,phase,id,key,seated,refreshment,role,groupType,look,state,reaction,dogWalker,activity};
     socialWalks.push(person);
-    if(!seated&&!panicState&&!call&&!gathering&&groupType!=='solo'){
+    if(!seated&&!panicState&&!call&&!recorder&&!gathering&&groupType!=='solo'){
       const groupKey=key.slice(0,key.lastIndexOf(':'));
       person.member=Number(key.slice(key.lastIndexOf(':')+1));
       if(!socialGroups.has(groupKey))socialGroups.set(groupKey,[]);
@@ -1883,7 +1891,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
   function updatePedestrians(dt, observer) {
     socialWalks.length=0;socialGroups.clear();dogs.length=0;dogModels.begin();playBall.count=playBallStripe.count=0;
     caneShaft.count=caneGrip.count=caneTip.count=0;
-    panic.refresh(time);walkers.begin(dt);
+    crimeFootage.refresh(time);panic.refresh(time);walkers.begin(dt);
     witnessPhone.count=witnessScreen.count=0;
     witnessCalls.tick(dt,time,key=>{const state=civilianState.get(key);return !state||state.health>0&&!state.medical;});
     detail.begin(observer);
@@ -2083,7 +2091,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     for(const call of witnessCalls.waiting){
       if(call.rendered===time||call.ended||Math.hypot(call.waitingPosition.x-observer.x,call.waitingPosition.z-observer.z)>250)continue;
       const p=call.waitingPosition;
-      walk(p.x,p.y,p.z,0,0,call.id||0,call.caller,false,0,null,0,call.role||'adult',call.groupType||'solo');
+      walk(p.x,p.y,p.z,0,0,call.callerId||0,call.caller,false,0,null,0,call.role||'adult',call.groupType||'solo');
     }
     for(const assignment of crowdAssignments.values()){
       if(assignment.rendered||civilianState.get(assignment.key)?.health<=0||civilianState.get(assignment.key)?.medical)continue;
@@ -2098,7 +2106,12 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
   }
   const ranRed=(from,to)=>signals.crossedRed(from,to,time);
   return {ranRed,pedestrianSpeedLimit,pedestrianBlocked:(unit,position,yaw)=>solids.vehicle(unit,position,yaw)||roadPedestrians.blocked(unit,position,yaw),responderMayProceed:(unit,goal)=>signals.responderMayProceed(unit,goal,time),sabotageSignals:pos=>signals.sabotage(pos,time),cars,takeCar,leaveCar,preserveCar,updateTraffic,updatePedestrians,civilians,dogs,hitCivilian,reportPanic:position=>panic.alarm(position,time),
-    queueWitnessCall:(position,details,witnesses)=>witnessCalls.queue(position,details,witnesses,time),
+    queueWitnessCall:(position,details,witnesses)=>{
+      const call=witnessCalls.queue(position,details,witnesses,time);
+      if(call)crimeFootage.register(call,witnesses,time);
+      return call;
+    },
+    captureWitnessFootage:(suspect,canSee,initial=false)=>crimeFootage.capture(time,suspect,initial?civilians:socialWalks,canSee,initial),
     drainWitnessCalls:()=>witnessCalls.drain(),holdMedicalVictim,takeMedicalVictim,
     witnessPosition:key=>{const call=witnessCalls.forCaller(key);return call?call.waitingPosition.clone():null;},
     interviewWitness:(key,position)=>witnessCalls.interview(key,position),releaseWitness:key=>witnessCalls.release(key),resetCivilians};

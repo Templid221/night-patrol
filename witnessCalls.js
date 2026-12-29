@@ -20,7 +20,7 @@ export function createWitnessCalls(){
     if(!witness)return null;
     const call={id:++serial,position:position.clone(),caller:witness.key,started:time,
       reason:details.reason||'Crime reported',victim:details.victim||null,fatal:Boolean(details.fatal),
-      age:0,sent:false,ended:false,role:witness.role,id:witness.id,groupType:witness.groupType,waitingPosition:witness.position.clone()};
+      age:0,sent:false,ended:false,role:witness.role,callerId:witness.id,groupType:witness.groupType,waitingPosition:witness.position.clone()};
     calls.push(call);byCaller.set(witness.key,call);
     return call;
   }

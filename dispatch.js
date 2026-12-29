@@ -154,7 +154,7 @@ export function createDispatch(world) {
   function reportWitness(report){
     const existing=[accident,...calls,...incidentCalls].find(call=>call?.witnessId===report.id);
     if(existing){
-      existing.fatal=existing.fatal||report.fatal;
+      existing.fatal=existing.fatal||report.fatal;existing.footage=report.footage||existing.footage;
       if(report.victim&&!existing.victimKey){
         existing.victimKey=report.victim.key;
         existing.rescuePoint.copy(report.position);
@@ -170,7 +170,7 @@ export function createDispatch(world) {
     if(dx<13)pos.z=incident.z;
     else if(dz<13)pos.x=incident.x;
     pos.y=roadY(pos.x,pos.z);
-    const call={kind:'witness',witnessId:report.id,caller:report.caller,sceneStage:'respond',searchAge:0,pos,rescuePoint:incident.clone(),victimKey:report.victim?.key,
+    const call={kind:'witness',witnessId:report.id,caller:report.caller,reason:report.reason,footage:report.footage,sceneStage:'respond',searchAge:0,pos,rescuePoint:incident.clone(),victimKey:report.victim?.key,
       fatal:report.fatal,age:0,onScene:0,phase:'respond',unloadTime:0,policeAge:0,policeOnScene:0,
       sceneSafe:false,blocking:false,vehicles:[],extraPatients:[]};
     incidentCalls.push(call);
@@ -713,9 +713,19 @@ export function createDispatch(world) {
           }else if(incident.sceneStage==='search'){
             incident.searchAge+=dt;
             if(!incident.searchRoute){
-              const origin=nearest(pursuit?player:incident.pos);
-              // Search adjacent avenues around the last reported sighting.
-              incident.searchRoute=[origin,...origin.links.slice(0,3)];
+              const lead=incident.footageLead;
+              const origin=nearest(pursuit?player:lead?.position||incident.evidenceOrigin||incident.pos);
+              // When Joker escaped, prioritise the recorded direction of
+              // travel. With no usable clip, search the reported location.
+              const neighbors=[...origin.links];
+              if(!pursuit&&lead?.heading.lengthSq()>.01){
+                neighbors.sort((a,b)=>{
+                  const score=n=>(n.x-origin.x)*lead.heading.x+(n.z-origin.z)*lead.heading.z;
+                  return score(b)-score(a);
+                });
+              }
+              incident.searchRoute=[origin,...neighbors.slice(0,3)];
+              incident.searchEvidence=Boolean(!pursuit&&lead);
               incident.searchIndex=0;unit.goal=nearest(p);unit.curb=null;unit.recoveryPass=null;
             }
             const target=incident.searchRoute[incident.searchIndex];

@@ -12,12 +12,12 @@ import {equipment} from './equipment.js?v=81';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
 import {createIntro} from './intro.js?v=81';
-import {createCrimeSystem} from './crimeSystem.js?v=99';
+import {createCrimeSystem} from './crimeSystem.js?v=100';
 import { createDriving } from './driving.js?v=94';
 import { createMinimap } from './minimap.js?v=68';
 import { indexBounds } from './spatial.js';
 import { buildZipline, createRush } from './transit.js?v=89';
-import { buildGothamCity, landmarks } from './city.js?v=99';
+import { buildGothamCity, landmarks } from './city.js?v=100';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { buildRiggedBatman } from './batmanRig.js?v=24';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=53';
@@ -42,7 +42,7 @@ document.body.appendChild(renderer.domElement);
 
 const {
   sky, moonLight, reflection, fleet, batmobile, jokermobile, ranRed, pedestrianSpeedLimit, pedestrianBlocked, responderMayProceed, sabotageSignals, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
-  updateTraffic, updatePedestrians, civilians,dogs,sportsBounds,hitCivilian,reportPanic,queueWitnessCall,drainWitnessCalls,holdMedicalVictim,takeMedicalVictim,witnessPosition,interviewWitness,releaseWitness,resetCivilians,updateHarbor, updateLighting,boatBounds, islandHalf,
+  updateTraffic, updatePedestrians, civilians,dogs,sportsBounds,hitCivilian,reportPanic,queueWitnessCall,captureWitnessFootage,drainWitnessCalls,holdMedicalVictim,takeMedicalVictim,witnessPosition,interviewWitness,releaseWitness,resetCivilians,updateHarbor, updateLighting,boatBounds, islandHalf,
   mainlandEdge, mainlandOuter, waterLevel, spawnY
 } = buildGothamCity(scene);
 const updateWeather=createWeather(scene,{sky,moonLight,reflection});
@@ -84,7 +84,7 @@ const crime=createCrimeSystem({scene,camera,nearby,driving,onVehicleRepaired(car
 },onServiceComplete(message){
   recoveryToast.textContent=message;recoveryToastTime=8;
 },fleet,cars,ranRed,pedestrianSpeedLimit,pedestrianBlocked,responderMayProceed,sabotageSignals,speedLimit,gear,hit:()=>impactShake=0.45,
-  bridgeRoutes,blockSpacing,outerGridRadius,inland,coast,stations:landmarks,civilians,hitCivilian,reportPanic,queueWitnessCall,drainWitnessCalls,holdMedicalVictim,takeMedicalVictim,witnessPosition,interviewWitness,releaseWitness,airPatrol,waterLevel,islandHalf,mainlandEdge,mainlandOuter,preserveCar,
+  bridgeRoutes,blockSpacing,outerGridRadius,inland,coast,stations:landmarks,civilians,hitCivilian,reportPanic,queueWitnessCall,captureWitnessFootage,drainWitnessCalls,holdMedicalVictim,takeMedicalVictim,witnessPosition,interviewWitness,releaseWitness,airPatrol,waterLevel,islandHalf,mainlandEdge,mainlandOuter,preserveCar,
   protectedTraversal:()=>playerHeli.riding || grappleActive || zipline.riding || (!grounded && !driving.car && playerVel.y<-5),
   playerPosition:()=>playerPos,interacting:()=>keys.has('KeyX')&&!crime.onAccidentDuty,canInteract:()=>grounded&&!driving.car&&!playerHeli.riding&&!grappleActive&&!zipline.riding,heading:()=>facing,
   playerAircraft:()=>playerHeli.phase==='piloting'&&playerHeli.unit?.state==='patrol'?playerHeli.unit:null,hand:handPosition});
