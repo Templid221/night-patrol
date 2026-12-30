@@ -1,7 +1,7 @@
-import {makeLeg,registerActor,animateActors} from './npcMotion.js?v=106';
+import {makeLeg,registerActor,animateActors} from './npcMotion.js?v=107';
 // A short, in-engine opening sequence. It borrows the selected hero model
 // and returns it to the regular loadout when the director finishes.
-import {spin} from './fleetModels.js?v=106';
+import {spin} from './fleetModels.js?v=107';
 export function createIntro(scene,camera,role,ride,poseHero,onFinish){
   let arrived=false;
   ride.ready.then(()=>arrived=true);

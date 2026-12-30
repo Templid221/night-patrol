@@ -1,8 +1,8 @@
 import {merge} from './mergeGeometry.js';
-import {gaitState,stepGait,impactPose} from './npcMotion.js?v=106';
+import {gaitState,stepGait,impactPose} from './npcMotion.js?v=107';
 import {createCrimeFootage} from './crimeFootage.js';
 import {createWitnessCalls} from './witnessCalls.js?v=100';
-import {createCrowdPanic} from './crowdPanic.js?v=106';
+import {createCrowdPanic} from './crowdPanic.js?v=107';
 import {sportsFootprint} from './parkSports.js?v=103';
 import {playAreas,createDogModels} from './parkActivities.js';
 import {lampLayout} from './vehicleLampLayout.js';
@@ -11,16 +11,16 @@ import {crowdDetail} from './crowdDetail.js?v=93';
 import {createTireSpray} from './tireSpray.js?v=87';
 import {fixtures,lampMist} from './streetDetail.js?v=106';
 import {roadClosures,directedLane} from './trafficControl.js?v=99';
-import {fleetViews} from './fleetModels.js?v=106';
+import {fleetViews} from './fleetModels.js?v=107';
 import {createCurbParking} from './curbParking.js?v=90';
 import {createTransitStops} from './transitStops.js';
-import {createParkingPeople} from './parkingPeople.js?v=102';
+import {createParkingPeople} from './parkingPeople.js?v=107';
 import {trafficPaints,paintForTrafficId} from './trafficPaint.js?v=106';
 import {updateBrakeLights,resetVehicleLights} from './vehicleLights.js';
 import {createPedestrianTraffic,createRoadPedestrians} from './pedestrianTraffic.js?v=106';
 import {createTrafficPass} from './trafficPass.js?v=90';
 import {createTrafficTurns} from './trafficTurns.js?v=90';
-import { junctions, signalMounts, trafficGrid } from './junctions.js?v=104';
+import { junctions, signalMounts, trafficGrid } from './junctions.js?v=107';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
 // Almost everything is drawn as instanced batches (one draw call per kind of object).
@@ -540,7 +540,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
   const taxiTexture=new THREE.CanvasTexture(taxiCanvas);taxiTexture.encoding=THREE.sRGBEncoding;
   const taxiSigns=pool(new THREE.BoxGeometry(.34,.19,.60),new THREE.MeshStandardMaterial({map:taxiTexture,emissive:0xffbb39,emissiveIntensity:.35}),1024);
   const reverseLamps=pool(new THREE.BoxGeometry(.13,.11,.20),new THREE.MeshBasicMaterial({color:0xe9f5ff}),4096);
-  const cars = [], nearbyBlocks = [];
+  const cars = [], nearbyBlocks = [], blockRoutes=new Map();
   let time = 0, lastX, lastZ;
   let personScale=1,personWidth=1,personOriginX=0,personOriginY=0,personOriginZ=0,personLift=0;
   let lastStampYaw=NaN,lastStampCos=1,lastStampSin=0;
@@ -587,7 +587,21 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
           stamp(covers,cx+6,.001,cz+27.45,0);
           stamp(covers,cx+30.55,.001,cz-6,Math.PI/2);
         }
-        nearbyBlocks.push({cx,cz,phase: ((i*71 + j*131) % 151 + 151) % 151});
+        const key=i*10000+j;
+        let block=blockRoutes.get(key);
+        if(!block){
+          const phase=((i*71+j*131)%151+151)%151;
+          const groups=Array.from({length:3},(_,group)=>{
+            const householdId=i*17+j*31+group,party=household(householdId);
+            const members=party.roles.map((role,member)=>({
+              role,id:Math.abs(householdId*13+member),key:'block:'+cx+':'+cz+':'+group+':'+member,
+              spacing:partySpacing(party,member)
+            }));
+            return {party,members,phase,offset:group*50.4};
+          });
+          block={cx,cz,groups};blockRoutes.set(key,block);
+        }
+        nearbyBlocks.push(block);
         if (r > 5) for (const s of [-1,1]) stamp(streetLights, cx+s*20,0.42,cz+s*15,s>0?0:Math.PI);
       }
       // Each block owns its south and east stripes. Fill the remaining
@@ -1246,8 +1260,16 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     socialWalks.push(person);return person;
   }
   const crowdAssignments=new Map();
+  let lastCrowdPlan=-Infinity,lastCrowdZones=-1;
   function gatherCrimeWitnesses(observer){
-    const zones=scene.userData.crimeSceneCrowds||[],used=new Set(),next=new Map();
+    const zones=scene.userData.crimeSceneCrowds||[];
+    if(!zones.length&&!crowdAssignments.size){lastCrowdZones=0;return;}
+    if(zones.length===lastCrowdZones&&time-lastCrowdPlan<.12){
+      for(const assignment of crowdAssignments.values())assignment.rendered=false;
+      return;
+    }
+    lastCrowdZones=zones.length;lastCrowdPlan=time;
+    const used=new Set(),next=new Map();
     for(const zone of zones){
       if(zone.focus.distanceToSquared(observer)>250**2)continue;
       const candidates=civilians.filter(p=>p.visible!==false&&p.role==='adult'&&p.groupType!=='family'&&
@@ -1467,7 +1489,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
   }
   const pedestrianReactions=new Map();
   let pedestrianDt=0;
-  function resetCivilians(){gaits.clear();crimeFootage.clear();crowdAssignments.clear();witnessCalls.clear();panic.clear();handTransitions.clear();walkers.clear();civilianState.clear();fallen.clear();pedestrianReactions.clear();roadPedestrians.clear();}
+  function resetCivilians(){gaits.clear();crimeFootage.clear();crowdAssignments.clear();lastCrowdPlan=-Infinity;lastCrowdZones=-1;witnessCalls.clear();panic.clear();handTransitions.clear();walkers.clear();civilianState.clear();fallen.clear();pedestrianReactions.clear();roadPedestrians.clear();}
   function reactOnSidewalk(x,y,z,yaw,phase,key,seated){
     const threat=pedestrianTraffic.threat(x,y,z);
     let reaction=pedestrianReactions.get(key);
@@ -2019,19 +2041,16 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
       if(state.until<=time){fallen.delete(key);continue;}
       if(Math.hypot(state.x-observer.x,state.z-observer.z)<245)drawFallen(state);
     }
-    for (const {cx,cz,phase} of nearbyBlocks) {
-      if ((cx-observer.x)**2+(cz-observer.z)**2 > 245**2) continue;
-      for(let group=0;group<3;group++){
-        const householdId=Math.round(cx/blockSpacing)*17+Math.round(cz/blockSpacing)*31+group;
-        const party=household(householdId);
-        const tick=time*party.speed+phase+group*50.4;
-        for(let member=0;member<party.roles.length;member++){
-          const spacing=partySpacing(party,member);
+    for(const {cx,cz,groups} of nearbyBlocks){
+      if((cx-observer.x)**2+(cz-observer.z)**2>245**2)continue;
+      for(const {party,members,phase,offset} of groups){
+        const tick=time*party.speed+phase+offset;
+        for(const {role,id,key,spacing} of members){
           const u=((tick-spacing.back)%151.2+151.2)%151.2,side=Math.floor(u/37.8),a=u%37.8-18.9;
-          const id=Math.abs(householdId*13+member);
           const lane=18.9+spacing.lateral;
-          walk(cx+[a,lane,-a,-lane][side],cx||cz?.42:0,cz+[-lane,a,lane,-a][side],
-            (1-side)*Math.PI/2,tick*5,id,'block:'+cx+':'+cz+':'+group+':'+member,false,0,null,0,party.roles[member],party.kind);
+          const dx=side===0?a:side===1?lane:side===2?-a:-lane;
+          const dz=side===0?-lane:side===1?a:side===2?lane:-a;
+          walk(cx+dx,cx||cz?.42:0,cz+dz,(1-side)*Math.PI/2,tick*5,id,key,false,0,null,0,role,party.kind);
         }
       }
     }

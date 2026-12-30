@@ -1,6 +1,6 @@
-import {makeLeg,registerActor} from './npcMotion.js?v=106';
-import {roadServiceModel,spin} from './fleetModels.js?v=106';
-import {clearDamage,recordDamage} from './vehicleDamage.js?v=103';
+import {makeLeg,registerActor} from './npcMotion.js?v=107';
+import {roadServiceModel,spin} from './fleetModels.js?v=107';
+import {clearDamage,recordDamage} from './vehicleDamage.js?v=107';
 
 export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canTow,towRoad,parkResponder}){
   const {scene,fleet}=world;

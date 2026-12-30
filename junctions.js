@@ -144,39 +144,43 @@ export function junctions(scene,spacing,land,mount=signalMounts([],spacing)) {
   // Stage each junction once per block crossing. Its four heads always
   // travel together when compacting the visible draw buffers.
   const batches=[hardware,lens,signs,indicators];
-  const matrices=batches.map(mesh=>new Float32Array(mesh.instanceMatrix.array.length));
+  const junctionCache=new Map();
+  function cachedJunction(x,z){
+    const id=junctionKey(x,z);
+    let block=junctionCache.get(id);
+    if(block)return block;
+    // Each signal has a fixed transform. Generate it once even when the
+    // observer crosses many blocks, then compact cached parts into the
+    // current camera's instance buffers.
+    for(const mesh of batches)mesh.count=0;
+    for(let k=0;k<4;k++){
+      const {yaw,c,s,px,pz,arm,ax,az,hx,hz}=mount(x,z,k);
+      add(hardware,px,3.15,pz,0.19,6.3,0.19,yaw);
+      add(hardware,ax,6.2,az,arm,0.15,0.15,yaw);
+      add(hardware,hx,5.39,hz,0.59,1.6,0.43,yaw);
+      for(let row=0;row<3;row++){
+        const y=5.88-row*0.49;
+        add(hardware,hx+s*0.33,y+0.2,hz+c*0.33,0.46,0.05,0.36,yaw);
+        add(lens,hx+s*0.23,y,hz+c*0.23,1,1,1,yaw,Math.PI/2);
+      }
+      add(hardware,px,2.75,pz,0.57,0.79,0.27,yaw);
+      add(signs,px+s*0.15,2.78,pz+c*0.15,0.47,0.47,1,yaw);
+      add(indicators,px+s*0.16,2.42,pz+c*0.16,0.42,0.12,0.05,yaw);
+    }
+    block={x,z,parts:batches.map(mesh=>mesh.instanceMatrix.array.slice(0,mesh.count*16)),active:false};
+    junctionCache.set(id,block);
+    return block;
+  }
   function refresh(pos,time,visible){
     let changed=false;
     const gx=Math.floor(pos.x/spacing),gz=Math.floor(pos.z/spacing);
     if(gx!==lastX || gz!==lastZ){
       lastX=gx;lastZ=gz;changed=true;blocks.length=0;
-      hardware.count=lens.count=signs.count=indicators.count=heads.length=0;
-      for(let i=gx-9;i<=gx+9;i++) for(let j=gz-9;j<=gz+9;j++){
-        const x=(i+0.5)*spacing,z=(j+0.5)*spacing;
-        if(!valid(x,z)) continue;
-        const block={x,z,parts:[],active:false};
-        const offsets=batches.map(mesh=>mesh.count*16);
-        blocks.push(block);
-        for(let k=0;k<4;k++){
-          const {yaw,c,s,px,pz,arm,ax,az,hx,hz}=mount(x,z,k);
-          add(hardware,px,3.15,pz,0.19,6.3,0.19,yaw);
-          add(hardware,ax,6.2,az,arm,0.15,0.15,yaw);
-          add(hardware,hx,5.39,hz,0.59,1.6,0.43,yaw);
-
-          for(let row=0;row<3;row++){
-            const y=5.88-row*0.49;
-            add(hardware,hx+s*0.33,y+0.2,hz+c*0.33,0.46,0.05,0.36,yaw);
-            add(lens,hx+s*0.23,y,hz+c*0.23,1,1,1,yaw,Math.PI/2);
-          }
-          add(hardware,px,2.75,pz,0.57,0.79,0.27,yaw);
-          add(signs,px+s*0.15,2.78,pz+c*0.15,0.47,0.47,1,yaw);
-          add(indicators,px+s*0.16,2.42,pz+c*0.16,0.42,0.12,0.05,yaw);
-        }
-        for(let n=0;n<batches.length;n++){
-          block.parts.push(matrices[n].subarray(offsets[n],batches[n].count*16));
-        }
+      for(let i=gx-9;i<=gx+9;i++)for(let j=gz-9;j<=gz+9;j++){
+        const x=(i+.5)*spacing,z=(j+.5)*spacing;
+        if(!valid(x,z))continue;
+        const block=cachedJunction(x,z);block.active=false;blocks.push(block);
       }
-      batches.forEach((mesh,n)=>matrices[n].set(mesh.instanceMatrix.array));
     }
     for(const block of blocks){
       // Include the extended arms at bridge approaches and retain a small

@@ -151,7 +151,7 @@ try{
         const batchedCars=game.scene.children.filter(o=>o.name==='Traffic instances'&&o.visible).reduce((sum,o)=>sum+(o.children[0]?.count||0),0);
         if((name==='chase'||name==='car-chase')&&(!game.crime.heat||!cops))return reject(Error('No active pursuit'));
         if(name==='flight'&&(!game.playerHeli.riding||game.playerHeli.speed<10))return reject(Error('Flight interrupted'));
-        done({name,cops,batchedCars,travel:+travel.toFixed(1),movingSeconds:+(movingMs/1000).toFixed(1),movingFps:movingMs?+(1000*movingFrames/movingMs).toFixed(2):null,heat:game.crime.heat,airspeed:game.playerHeli.speed,spikes:spikes.slice(0,6),maxMs:+worst[0].toFixed(2),maxCpu:+slowest.toFixed(2),damage:game.driving.car?.damage,frames:rows.length,fps:+(1000*rows.length/(now-start)).toFixed(2),p50:pct(.5),p95:pct(.95),p99:pct(.99),
+        done({name,cops,batchedCars,travel:+travel.toFixed(1),movingSeconds:+(movingMs/1000).toFixed(1),movingFps:movingMs?+(1000*movingFrames/movingMs).toFixed(2):null,heat:game.crime.heat,airspeed:game.playerHeli.speed,spikes:spikes.slice(0,6),maxMs:+worst[0].toFixed(2),maxCpu:+slowest.toFixed(2),damage:game.driving.car?.damage,damageWorkerUpdates:game.driving.car?.mesh.userData.damageWorkerUpdates||0,frames:rows.length,fps:+(1000*rows.length/(now-start)).toFixed(2),p50:pct(.5),p95:pct(.95),p99:pct(.99),
           over20ms:frames.filter(v=>v>20).length,ms:['simulation','crowd','crime','other','render'].map((_,i)=>avg(i+1)),
           calls:avg(6),triangles:avg(7),rain:game.scene.userData.rainIntensity,people:civilians.length,end:playerPos.toArray().map(Math.round)});
       };

@@ -122,6 +122,66 @@ export function makeLeg(part,root,side,pants,sole,spacing=.13){
   return leg;
 }
 
+// Procedural responders share materials and shapes. Submit their animated
+// world transforms in instance batches while keeping the original rig and
+// every visibility switch available to the gameplay systems.
+const actorBatches=new WeakMap(),actorCapacity=128;
+function actorBatchMap(scene){
+  let batches=actorBatches.get(scene);
+  if(!batches){batches=new Map();actorBatches.set(scene,batches);}
+  return batches;
+}
+function compatibleActorMesh(mesh){
+  return mesh.isMesh&&!mesh.isInstancedMesh&&!mesh.isSkinnedMesh&&!Array.isArray(mesh.material)&&
+    !mesh.material.transparent&&!mesh.geometry.morphAttributes.position;
+}
+function getActorBatch(batches,mesh,mask){
+  const key=mesh.geometry.id+':'+mesh.material.id+':'+Number(mesh.castShadow)+':'+Number(mesh.receiveShadow)+':'+mask;
+  let batch=batches.get(key);
+  if(!batch){batch={meshes:[],used:0};batches.set(key,batch);}
+  return batch;
+}
+function addActorBatchMesh(scene,batch,mesh,mask){
+  const target=new THREE.InstancedMesh(mesh.geometry,mesh.material,actorCapacity);
+  target.name='Animated responders';target.frustumCulled=false;target.matrixAutoUpdate=false;
+  target.layers.mask=mask;target.castShadow=mesh.castShadow;target.receiveShadow=mesh.receiveShadow;
+  target.instanceMatrix.setUsage(THREE.DynamicDrawUsage);target.count=0;target.visible=false;
+  scene.add(target);batch.meshes.push(target);return target;
+}
+function batchActors(scene,team){
+  if(!scene.isScene)return;
+  const batches=actorBatchMap(scene);
+  for(const batch of batches.values())batch.used=0;
+  for(const {actor} of team){
+    const root=actor.root;
+    if(!root.parent||!root.visible)continue;
+    let visible=true;
+    for(let parent=root.parent;parent;parent=parent.parent)if(!parent.visible){visible=false;break;}
+    if(!visible)continue;
+    root.updateWorldMatrix(true,true);
+    root.userData.preparedForNight=true;
+    root.traverseVisible(mesh=>{
+      if(!mesh.isMesh)return;
+      if(!compatibleActorMesh(mesh)||mesh.matrixWorld.determinant()<=0){
+        if(mesh.userData.actorRenderMask!==undefined)mesh.layers.mask=mesh.userData.actorRenderMask;
+        return;
+      }
+      const mask=mesh.userData.actorRenderMask??mesh.layers.mask;
+      if(!(mask&1))return;
+      const batch=getActorBatch(batches,mesh,mask);
+      const slot=batch.used%actorCapacity,index=Math.floor(batch.used/actorCapacity);
+      const target=batch.meshes[index]||addActorBatchMesh(scene,batch,mesh,mask);
+      mesh.userData.actorRenderMask=mask;mesh.layers.set(30);
+      target.setMatrixAt(slot,mesh.matrixWorld);batch.used++;
+    });
+  }
+  for(const batch of batches.values())for(let i=0;i<batch.meshes.length;i++){
+    const mesh=batch.meshes[i],count=Math.max(0,Math.min(mesh.instanceMatrix.count,batch.used-i*mesh.instanceMatrix.count));
+    mesh.count=count;mesh.visible=count>0;
+    if(count){mesh.instanceMatrix.updateRange.count=count*16;mesh.instanceMatrix.needsUpdate=true;}
+  }
+}
+
 const teams=new WeakMap();
 export function registerActor(scene,actor,role){
   const {root,legs,arms}=actor;
@@ -142,6 +202,16 @@ export function registerActor(scene,actor,role){
   });
   const joints=legs.map(leg=>({knee:leg.getObjectByName('knee'),foot:leg.getObjectByName('ankle')}));
   teams.get(scene).add({actor,role,torso,shoulders,joints});
+  if(scene.isScene){
+    const batches=actorBatchMap(scene);
+    root.traverse(mesh=>{
+      if(!compatibleActorMesh(mesh))return;
+      const mask=mesh.userData.actorRenderMask??mesh.layers.mask;
+      if(!(mask&1))return;
+      const batch=getActorBatch(batches,mesh,mask);
+      if(!batch.meshes.length)addActorBatchMesh(scene,batch,mesh,mask);
+    });
+  }
   return actor;
 }
 
@@ -150,7 +220,10 @@ export function animateActors(scene,dt){
   if(!team)return;
   for(const unit of team){
     const {actor:a,role,torso,shoulders}=unit,{root,legs,arms}=a;
-    if(!root.parent){team.delete(unit);continue;}
+    if(!root.parent){
+      root.traverse(mesh=>{if(mesh.userData.actorRenderMask!==undefined)mesh.layers.mask=mesh.userData.actorRenderMask;});
+      team.delete(unit);continue;
+    }
     if(!root.visible){unit.g=null;continue;}
     const p=root.position,g=unit.g??=gaitState(root.id);
     const down=Boolean(a.down&&!a.restrained),kneel=a.kneel||down&&root.scale.y<.9;
@@ -178,4 +251,5 @@ export function animateActors(scene,dt){
       }
     }
   }
+  batchActors(scene,team);
 }

@@ -1,8 +1,8 @@
-import {recordDamage,clearDamage} from './vehicleDamage.js?v=103';
+import {recordDamage,clearDamage} from './vehicleDamage.js?v=107';
 import {vehicleProfile,drivePerformance} from './vehicleProfiles.js?v=64';
 import {updateBrakeLights,resetVehicleLights} from './vehicleLights.js';
 import {createTowRoad} from './towRoad.js';
-import {spin} from './fleetModels.js?v=106';
+import {spin} from './fleetModels.js?v=107';
 // Cars face local +X, like the existing traffic models. The same road profile
 // used by AI traffic supports the player across the suspension bridge ramps.
 export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, blockSpacing, islandHalf, mainlandEdge, mainlandOuter,civilians=[],dogs=[],onCrash,onSkid }) {

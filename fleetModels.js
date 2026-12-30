@@ -1,5 +1,5 @@
 import {lampLayout,prepareDiabloLamps,updateDiabloLamps} from './vehicleLampLayout.js';
-import {applyVehicleDamage,restoreVehicleVisual,clearDamage} from './vehicleDamage.js?v=103';
+import {applyVehicleDamage,restoreVehicleVisual,clearDamage,preparePersonalDamage} from './vehicleDamage.js?v=107';
 import {prepareTrafficPaint,applyTrafficPaint,disposeTrafficPaint,instancedTrafficMaterial} from './trafficPaint.js?v=106';
 import {installParkingDoor,poseParkingDoor} from './parkingDoor.js';
 // Normalize the different authoring axes once. All driving uses local +X.
@@ -128,7 +128,7 @@ export function personalCars(scene,batmobile){
   for(const car of [batmobile,joker]){
     car.ready=standalone(car===joker?'haha':'armor').then(model=>{
       const lamps=lampLayout(model);
-      restoreVehicleVisual(car.mesh);car.mesh.clear();car.mesh.add(model);delete car.mesh.rolling;
+      restoreVehicleVisual(car.mesh);car.mesh.clear();car.mesh.add(model);delete car.mesh.rolling;preparePersonalDamage(car.mesh);
       car.lampLayout=lamps;car.halfW=lamps.length/2;car.halfD=lamps.width/2;car.height=lamps.height;
       return true;
     }).catch(e=>{console.error(e);return false;});
@@ -195,7 +195,7 @@ function createTrafficInstances(scene,prototype,capacity=128){
       node.material.transparent||node.matrixWorld.determinant()<=0))compatible=false;
   });
   if(!compatible)return null;
-  const group=new THREE.Group();group.name='Traffic instances';
+  const group=new THREE.Group();group.name='Traffic instances';group.matrixAutoUpdate=false;group.userData.worldSpaceBatch=true;
   pose.traverseVisible(node=>{
     if(!node.isMesh)return;
     let material=null;
@@ -212,7 +212,7 @@ function createTrafficInstances(scene,prototype,capacity=128){
     if(material)mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(capacity*3),3).setUsage(THREE.DynamicDrawUsage);
     mesh.count=0;group.add(mesh);parts.push({node,mesh});
   });
-  scene.add(group);
+  group.updateMatrixWorld(true);scene.add(group);
   let count=0;
   return {group,
     begin(){count=0;},

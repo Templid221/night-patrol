@@ -5,6 +5,7 @@ function streetReflection(scene,renderer,uniforms){
   const mirror=new THREE.PerspectiveCamera(),look=new THREE.Vector3();
   mirror.layers.set(2);
   scene.traverse(o=>{
+    if(o.userData.districtPass)return;
     const m=o.material;
     if(o.isLight||o.isMesh&&m&&!m.transparent&&!m.isShaderMaterial&&!m.bumpMap?.isDataTexture&&
       (m.map||m.emissive?.getHex()||m.isMeshBasicMaterial||o.castShadow))o.layers.enable(2);
@@ -170,6 +171,8 @@ export function nightWeather(scene,renderer,reflection){
       scene.updateWorldMatrix(false,false);
       for(const root of scene.children){
         if(!root.visible)continue;
+        if(root.userData.worldSpaceBatch)continue;
+        if(root.userData.preparedForNight){root.userData.preparedForNight=false;continue;}
         // Immutable district batches already hold world-space matrices.
         if(!root.matrixAutoUpdate&&!root.matrixWorldNeedsUpdate&&!root.children.length)continue;
         root.updateMatrixWorld(true);

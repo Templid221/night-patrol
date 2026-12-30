@@ -14,7 +14,20 @@ export function createDistricts(scene) {
     mesh.castShadow = cast;
     mesh.receiveShadow = receive;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.userData.districtPass='main';
     scene.add(mesh);
+    // Each view receives only its own visible instances. Materials, vertex
+    // data and source transforms remain shared across the two passes.
+    const reflective=!material.transparent&&!material.isShaderMaterial&&!material.bumpMap?.isDataTexture&&
+      (material.map||material.emissive?.getHex()||material.isMeshBasicMaterial||cast);
+    let mirror=null;
+    if(reflective){
+      mirror=new THREE.InstancedMesh(geometry,material,matrices.length);
+      mirror.frustumCulled=false;mirror.matrixAutoUpdate=false;mirror.receiveShadow=receive;
+      mirror.layers.set(2);mirror.userData.districtPass='reflection';
+      mirror.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mirror.count=0;scene.add(mirror);
+    }
     const groups = new Map();
     for (const [index,matrix] of matrices.entries()) {
       const x = Math.round(matrix.elements[12] / size), z = Math.round(matrix.elements[14] / size);
@@ -41,21 +54,24 @@ export function createDistricts(scene) {
       const category=range===Infinity?'permanent':cast?'caster':box.max.y<32?'street':'high';
       const region=cell[category]??={box:new THREE.Box3(),visible:true};
       region.box.union(box.expandByScalar(2));
-      spans.push({ cell, data, tint, region, active: false });
+      spans.push({ cell, data, tint, region, active: false, reflected: false });
     }
-    if(colors)mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(matrices.length*3),3).setUsage(THREE.DynamicDrawUsage);
-    batches.push({ mesh, spans, rangeSq:range*range });
+    if(colors){
+      mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(matrices.length*3),3).setUsage(THREE.DynamicDrawUsage);
+      if(mirror)mirror.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(matrices.length*3),3).setUsage(THREE.DynamicDrawUsage);
+    }
+    batches.push({ mesh, mirror, spans, rangeSq:range*range });
     viewValid=false;
     matrices.length = 0;
   }
   function updateRegion(region){
     if(!region)return;
     const box=region.box;
-    if(frustum.intersectsBox(box)){region.visible=true;return;}
+    region.visible=frustum.intersectsBox(box);
     // The wet street pass reflects the viewing volume about world Y=0.
     bounds.copy(box);
     bounds.min.y=-box.max.y;bounds.max.y=-box.min.y;
-    region.visible=frustum.intersectsBox(bounds);
+    region.reflected=frustum.intersectsBox(bounds);
   }
   const previousShadow=new THREE.Vector3();
   let previousRefresh;
@@ -81,33 +97,32 @@ export function createDistricts(scene) {
         if(cell.caster)cell.caster.casts=!shadowCenter||cell.caster.box.distanceToPoint(shadowCenter)<400;
       }
     }
-    for (const { mesh, spans, rangeSq } of batches) {
-      let changed = false;
-      for (const span of spans) {
-        const active = rangeSq===Infinity ? (span.region.visible||shadowRefresh&&mesh.castShadow&&span.cell.casts) :
-          span.cell.visible && span.cell.distanceSq < rangeSq &&
-          (span.region.visible||shadowRefresh&&mesh.castShadow&&span.region.casts);
-        if (active !== span.active) changed = true;
-        span.active = active;
+    for (const { mesh, mirror, spans, rangeSq } of batches) {
+      let changed=false,reflectionChanged=false;
+      for(const span of spans){
+        const inRange=rangeSq===Infinity||span.cell.visible&&span.cell.distanceSq<rangeSq;
+        const shadow=shadowRefresh&&mesh.castShadow&&(rangeSq===Infinity?span.cell.casts:span.region.casts);
+        const active=inRange&&(span.region.visible||shadow);
+        const reflected=Boolean(mirror&&inRange&&span.region.reflected);
+        if(active!==span.active){changed=true;span.active=active;}
+        if(reflected!==span.reflected){reflectionChanged=true;span.reflected=reflected;}
       }
-      if (!changed && mesh.instanceMatrix.version) continue;
-      const attr = mesh.instanceMatrix;
-      let offset = 0;
-      for (const span of spans) if (span.active) {
-        attr.array.set(span.data, offset);
-        if(span.tint)mesh.instanceColor.array.set(span.tint,offset/16*3);
-        offset += span.data.length;
-      }
-      mesh.visible = offset > 0;
-      mesh.count = offset / 16;
-      if (offset) {
-        attr.updateRange.count = offset;
-        attr.needsUpdate = true;
-        if(mesh.instanceColor){
-          mesh.instanceColor.updateRange.count=offset/16*3;
-          mesh.instanceColor.needsUpdate=true;
-        }
-      }
+      if(changed||!mesh.instanceMatrix.version)repack(mesh,spans,'active');
+      if(mirror&&(reflectionChanged||!mirror.instanceMatrix.version))repack(mirror,spans,'reflected');
+    }
+  }
+  function repack(mesh,spans,property){
+    const attr=mesh.instanceMatrix;
+    let offset=0;
+    for(const span of spans)if(span[property]){
+      attr.array.set(span.data,offset);
+      if(span.tint)mesh.instanceColor.array.set(span.tint,offset/16*3);
+      offset+=span.data.length;
+    }
+    mesh.visible=offset>0;mesh.count=offset/16;
+    if(offset){
+      attr.updateRange.count=offset;attr.needsUpdate=true;
+      if(mesh.instanceColor){mesh.instanceColor.updateRange.count=offset/16*3;mesh.instanceColor.needsUpdate=true;}
     }
   }
   return { add, update };

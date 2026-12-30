@@ -1,4 +1,4 @@
-import {stepGait,gaitState} from './npcMotion.js?v=106';
+import {stepGait,gaitState} from './npcMotion.js?v=107';
 // Small reusable articulated passenger rigs. Ambient street crowds continue
 // to render as instances; only passengers close to a parking event use joints.
 export function createParkingPeople(scene){
