@@ -10,17 +10,17 @@ import {streetSolids,pedestrianSpace} from './streetCollision.js?v=105';
 import {crowdDetail} from './crowdDetail.js?v=93';
 import {createTireSpray} from './tireSpray.js?v=87';
 import {fixtures,lampMist} from './streetDetail.js?v=108';
-import {roadClosures,directedLane} from './trafficControl.js?v=99';
+import {roadClosures,directedLane} from './trafficControl.js?v=109';
 import {fleetViews} from './fleetModels.js?v=107';
-import {createCurbParking} from './curbParking.js?v=90';
+import {createCurbParking} from './curbParking.js?v=109';
 import {createTransitStops} from './transitStops.js';
 import {createParkingPeople} from './parkingPeople.js?v=107';
 import {trafficPaints,paintForTrafficId} from './trafficPaint.js?v=106';
 import {updateBrakeLights,resetVehicleLights} from './vehicleLights.js';
-import {createPedestrianTraffic,createRoadPedestrians} from './pedestrianTraffic.js?v=106';
+import {createPedestrianTraffic,createRoadPedestrians} from './pedestrianTraffic.js?v=109';
 import {createTrafficPass} from './trafficPass.js?v=90';
-import {createTrafficTurns} from './trafficTurns.js?v=90';
-import { junctions, signalMounts, trafficGrid } from './junctions.js?v=107';
+import {createTrafficTurns} from './trafficTurns.js?v=109';
+import { junctions, signalMounts, trafficGrid } from './junctions.js?v=109';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
 // Almost everything is drawn as instanced batches (one draw call per kind of object).
@@ -669,7 +669,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
   const sweptPoint=new THREE.Vector3();
   function movementBlocked(car,from,oldYaw,p=car.mesh.position,yaw=car.mesh.rotation.y,margin=.35){
     if(yaw===oldYaw&&from.distanceToSquared(p)<=.32*.32){
-      return traffic.blockedAt(car,p,yaw,margin)||roadPedestrians.blocked(car,p,yaw,from);
+      return traffic.blockedAt(car,p,yaw,margin,null,from,oldYaw)||roadPedestrians.blocked(car,p,yaw,from);
     }
     const delta=Math.atan2(Math.sin(yaw-oldYaw),Math.cos(yaw-oldYaw));
     // Include the swing of long bus noses and tails when turning.
@@ -677,7 +677,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     for(let i=1;i<=steps;i++){
       sweptPoint.lerpVectors(from,p,i/steps);
       const angle=oldYaw+delta*i/steps;
-      if(traffic.blockedAt(car,sweptPoint,angle,margin)||roadPedestrians.blocked(car,sweptPoint,angle,from))return true;
+      if(traffic.blockedAt(car,sweptPoint,angle,margin,null,from,oldYaw)||roadPedestrians.blocked(car,sweptPoint,angle,from))return true;
     }
     return false;
   }
@@ -695,6 +695,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
   let nextParkingAttempt=0,nextTransitAttempt=0;
   function takeCar(source) {
     if(source.parking)curbParking.release(source);
+    source.resumeDriving=false;source.roadLeg=null;source.goal=null;source.returnTarget=null;source.routeDestination=null;
     if (source.emergency) { controlled=source; source.claimed=true; source.siren=false;source.parkedForResponse=false;source.recoveryPass=null; return source; }
     if(source.owner){controlled=source;return source;}
     const existing = freeCars.includes(source);
@@ -720,12 +721,12 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     car.replace=()=>views.replace(car);freeCars.push(car);
   }
   function leaveCar() {
-    if(controlled?.emergency){
-      controlled.siren=false;
-      if(controlled.playerService){controlled.claimed=false;controlled.goal=null;controlled.curb=null;controlled.serviceBusy=false;}
+    if(controlled){
+      controlled.claimed=false;controlled.siren=false;
+      controlled.goal=controlled.curb=controlled.roadLeg=controlled.recoveryPass=controlled.avoid=controlled.returnTarget=controlled.routeDestination=null;
+      controlled.serviceBusy=false;controlled.parkedForResponse=false;
+      controlled.resumeDriving=true;controlled.hornTimer=0;controlled.pedestrianSpeed=0;
     }
-    if(controlled)controlled.hornTimer=0;
-    if(controlled)controlled.pedestrianSpeed=0;
     controlled=null;
   }
 
@@ -741,7 +742,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     batch.setMatrixAt(batch.count++,lampMatrix);
   }
   function vehicleSignal(car){
-    return car===controlled?car.turnSignal:car.parking?curbParking.signal(car):car.trafficPass?trafficPass.signal(car.trafficPass):car.turnPlan&&(!car.pulledOver||car.turnPlan.progress!=null)?car.turnPlan.side:0;
+    return car===controlled?car.turnSignal:car.parking?curbParking.signal(car):car.trafficPass?trafficPass.signal(car.trafficPass):car.turnPlan&&(!car.pulledOver||car.turnPlan.progress!=null)?car.turnPlan.side:car.roadLeg?.turn?.side||0;
   }
   function drawVehicleLights(car,native=false){
     if(car.aircraftProxy||car.isAircraftWreck)return;
@@ -835,7 +836,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
       if(p[lane.axis]<min-5||p[lane.axis]>max+5)continue;
       const direction=Math.sign(route.axis==='x'?Math.cos(car.mesh.rotation.y):-Math.sin(car.mesh.rotation.y));
       const distance=(lane.offset-p[route.axis])*direction;
-      if(distance>=8&&distance<=23)return 'hold';
+      if(distance>=15&&distance<=23)return 'hold';
     }
     return null;
   }
@@ -982,7 +983,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
       }
       else traffic.reserve(car);
     }
-    turns.prune(active);
+    turns.prune(active,time);
     for (const car of active.values()) {
       const oldTime=car.routeTime,previousSpeed=car.actualSpeed||0;
       oldTrafficPosition.copy(car.mesh.position);
@@ -998,9 +999,14 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
       }
       const fleeing=car.playerStop==='flee';
       const turning=car.turnPlan?.progress!=null;
-      const laneOrder=!turning&&!car.trafficPass&&!car.parking?directedLane(closures,car,order):null;
+      const request=car.yieldFor;
+      if(request&&(!request.siren||!request.mesh.visible||request.parkedForResponse||request.mesh.position.distanceToSquared(car.mesh.position)>30**2))car.yieldFor=null;
+      const responding=!turning&&!fleeing?(car.yieldFor?'pullAside':priorityLanes.length?yieldToResponder(car):null):null;
+      const currentApproach=signals.approach(car);
+      const inJunction=currentApproach&&Math.abs(currentApproach.distance)<12;
+      const yielding=!turning&&!fleeing&&!inJunction?responding||yieldToHorn(car):null;
+      const laneOrder=!turning&&!car.trafficPass&&!car.parking?directedLane(closures,car,order,Boolean(responding),time):null;
       const directed=laneOrder!==null,held=directed&&Number.isFinite(order.stopGap);
-      const yielding=!turning&&!fleeing?(priorityLanes.length?yieldToResponder(car):null)||yieldToHorn(car):null;
       if(!turning){
         if(directed||car.pulledOver||yielding||car.trafficPass||car.parking)turns.clear(car,Boolean(yielding));
         else if(!car.accidentHold)turns.plan(car);
@@ -1048,11 +1054,12 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
       const followingSpeed=leader&&leadingSpeed>1.25?
         leadingSpeed+roadPedestrians.safeSpeed(Math.max(0,leader.gap-(3.5+leadingSpeed*.35)),dt):Infinity;
       const policeLimit=held?Math.min(5.5,roadPedestrians.safeSpeed(order.stopGap,dt)):directed?5.5:Infinity;
-      const travelSpeed=Math.min(policeLimit,crossingSpeed,obstructionSpeed,followingSpeed);
+      const mergeSpeed=curbParking.mergeSpeed(car,dt,roadPedestrians.safeSpeed);
+      const travelSpeed=Math.min(policeLimit,crossingSpeed,obstructionSpeed,followingSpeed,mergeSpeed);
       car.yieldingPedestrians=Number.isFinite(crossingGap);
       const blocked=()=>movementBlocked(car,oldTrafficPosition,oldYaw);
       let ignoreRed=false;
-      if(!directed&&!car.turnPlan&&(fleeing||!car.playerStop)&&signals.canDisobey(car,time)){
+      if(car.variant!==6&&!directed&&!car.turnPlan&&(fleeing||!car.playerStop)&&signals.canDisobey(car,time)){
         const crossing=approach.axis+':'+approach.crossing+':'+approach.direction;
         if(car.lastSignal!==crossing){car.lastSignal=crossing;car.ignoreSignal=Math.random()<.07;}
         ignoreRed=fleeing||car.ignoreSignal;
@@ -1072,7 +1079,12 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
         if(blocked()){
           car.turnPlan.progress=progress;
           car.mesh.position.copy(oldTrafficPosition);car.mesh.rotation.set(0,oldYaw,oldPitch,'YXZ');
-        }else if(complete)turns.finish(car);
+          car.turnBlockedFor=(car.turnBlockedFor||0)+dt;
+          if(car.turnBlockedFor>1.3)turns.recover(car,dt,pathBlocked);
+        }else{
+          car.turnBlockedFor=0;
+          if(complete)turns.finish(car);
+        }
       }
       else if(car.pulledOver){
         const route=car.bridgeRoute,axis=route.axis==='x'?'z':'x',p=car.mesh.position;
@@ -1101,7 +1113,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
         }
       }else if(yielding!=='hold'){
         const signalStop=signals.mustStop(car,time,traffic,dt,ignoreRed);
-        const red=turns.entryBlocked(car,approach,traffic,signalStop||!signals.greenFor(approach,time),dt)||signalStop;
+        const red=turns.entryBlocked(car,approach,traffic,signalStop||!signals.greenFor(approach,time),dt,time)||signalStop;
         if(red&&yielding==='pullAside'){
           const across=car.bridgeRoute.axis==='x'?'z':'x',p=car.mesh.position;
           const center=p[across]-oldBypass;
@@ -1234,7 +1246,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     trafficRenderCount=cars.length;
     const visibleFleet=fleet.filter(car=>car.mesh.visible!==false);
     cars.push(...visibleFleet,batmobile,jokermobile);
-    for(const car of [...visibleFleet,batmobile,jokermobile]){
+    for(const car of [...visibleFleet,batmobile,jokermobile,...freeCars]){
       if(!car.mesh.visible||car.aircraftProxy||car.isAircraftWreck||car.mesh.position.distanceToSquared(observer)>390**2)continue;
       if(!car.lampLayout&&car.mesh.children.length)car.lampLayout=lampLayout(car.mesh);
       sampleFleetLights(car,dt);
@@ -1657,7 +1669,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     if(recorder&&activity?.kind==='recordCrime'){phase=0;yaw=Math.atan2(recorder.focus.x-x,recorder.focus.z-z);}
     if(crossingAxis&&!panicState){
       const along=(crossingAxis==='x'?x:z)-crossingCenter;
-      if(Math.abs(along)>=9.5)crossingAxis=null;
+      if(Math.abs(along)>=8.35)crossingAxis=null;
       y=Math.abs(along)>8?.42:0;
     }
     if(panicState&&activity?.kind==='flee'){
@@ -2268,7 +2280,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     for (const mesh of [torsos,heads,limbs,hair,hands,shoes,shoulders,collars,cones,scoops,cups,straws,bottles,bottleNecks,caneShaft,caneGrip,caneTip]) upload(mesh);
   }
   const ranRed=(from,to)=>signals.crossedRed(from,to,time);
-  return {trafficReady:views.ready,ranRed,pedestrianSpeedLimit,pedestrianBlocked:(unit,position,yaw)=>solids.vehicle(unit,position,yaw)||roadPedestrians.blocked(unit,position,yaw),responderMayProceed:(unit,goal)=>signals.responderMayProceed(unit,goal,time),sabotageSignals:pos=>signals.sabotage(pos,time),cars,takeCar,leaveCar,preserveCar,updateTraffic,updatePedestrians,civilians,dogs,hitCivilian,reportPanic:position=>panic.alarm(position,time),
+  return {trafficReady:views.ready,ranRed,pedestrianSpeedLimit,pedestrianBlocked:(unit,position,yaw)=>solids.vehicle(unit,position,yaw)||roadPedestrians.blocked(unit,position,yaw),responderMayProceed:(unit,goal)=>signals.responderMayProceed(unit,goal,time)&&turns.reserveResponder(unit,traffic,time),sabotageSignals:pos=>signals.sabotage(pos,time),cars,takeCar,leaveCar,preserveCar,updateTraffic,updatePedestrians,civilians,dogs,hitCivilian,reportPanic:position=>panic.alarm(position,time),
     queueWitnessCall:(position,details,witnesses)=>{
       const call=witnessCalls.queue(position,details,witnesses,time);
       if(call)crimeFootage.register(call,witnesses,time);

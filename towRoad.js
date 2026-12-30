@@ -24,45 +24,72 @@ export function createTowRoad({bridgeRoutes,blockSpacing:step,islandHalf,mainlan
     }
     return true;
   }
+  const trailerTransform={x:0,z:0,yaw:0};
+  function trailerPose(unit,x,z,yaw,trailer=unit.towing){
+    const hitchX=x-Math.cos(yaw)*unit.halfW,hitchZ=z+Math.sin(yaw)*unit.halfW;
+    let angle=yaw;
+    if(unit.towing===trailer&&trailer.towedBy===unit){
+      const p=trailer.mesh.position,dx=hitchX-p.x,dz=hitchZ-p.z;
+      if(Math.hypot(dx,dz)>.5){
+        const measured=Math.atan2(-dz,dx),difference=Math.atan2(Math.sin(measured-yaw),Math.cos(measured-yaw));
+        angle=yaw+Math.max(-1.12,Math.min(1.12,difference));
+      }
+    }
+    trailerTransform.x=hitchX-Math.cos(angle)*(trailer.halfW+.15);
+    trailerTransform.z=hitchZ+Math.sin(angle)*(trailer.halfW+.15);
+    trailerTransform.yaw=angle;
+    return trailerTransform;
+  }
   function fits(unit,x,z,yaw,trailer=unit.towing){
     if(!fitsBody(unit,x,z,yaw))return false;
     if(!trailer)return true;
-    const back=unit.halfW+trailer.halfW+.15;
-    return fitsBody(trailer,x-Math.cos(yaw)*back,z+Math.sin(yaw)*back,yaw);
+    const pose=trailerPose(unit,x,z,yaw,trailer);
+    return fitsBody(trailer,pose.x,pose.z,pose.yaw);
   }
-  function hitchYaw(unit,car){
+  function rightLane(x,z,yaw){
+    const axis=Math.abs(Math.cos(yaw))>.5?'x':'z',cross=axis==='x'?'z':'x';
+    const p={x,z},center=k=>Math.round((p[k]-half)/step)*step+half;
+    // At a junction the truck may align with either road. Else its nose
+    // must point in the direction belonging to the occupied half.
+    if(Math.abs(p[cross]-center(cross))>7.5)return false;
+    if(Math.abs(p[axis]-center(axis))<9)return true;
+    const sign=axis==='x'?Math.sign(Math.cos(yaw)):Math.sign(-Math.sin(yaw));
+    return (p[cross]-center(cross))*(axis==='x'?sign:-sign)>=.1;
+  }
+  function hitchYaw(unit,car,maxReach=4.5){
     const p=unit.mesh.position,q=car.mesh.position;
     let best=null,distance=Infinity;
     for(const yaw of [0,Math.PI/2,Math.PI,-Math.PI/2]){
-      if(!fits(unit,p.x,p.z,yaw,car))continue;
+      if(!rightLane(p.x,p.z,yaw)||!fits(unit,p.x,p.z,yaw,car))continue;
       const back=unit.halfW+car.halfW+.15;
       const d=(p.x-Math.cos(yaw)*back-q.x)**2+(p.z+Math.sin(yaw)*back-q.z)**2;
       if(d<distance){distance=d;best=yaw;}
     }
-    return best;
+    return distance<=maxReach**2||car.isAircraftWreck&&!car.wreckAccessible?best:null;
   }
-  function pickupPoint(unit,car){
+  function pickupPoint(unit,car,avoid=[]){
     const q=car.mesh.position;
     const axes=['x','z'];
     let best=null,bestScore=Infinity;
     for(const axis of axes){
       const cross=axis==='x'?'z':'x';
       const center=Math.round((q[cross]-half)/step)*step+half;
-      for(const offset of [0,-2,2])for(const along of [-12,-8,-4,0,4,8,12]){
+      for(const offset of [-1.8,1.8,-3.2,3.2])for(const along of [-12,-8,-4,0,4,8,12]){
         const x=axis==='x'?q.x+along:center+offset;
         const z=axis==='z'?q.z+along:center+offset;
         for(const yaw of axis==='x'?[0,Math.PI]:[Math.PI/2,-Math.PI/2]){
-          if(!fits(unit,x,z,yaw,car))continue;
+          if(avoid.some(point=>Math.hypot(point.x-x,point.z-z)<4)||!rightLane(x,z,yaw)||!fits(unit,x,z,yaw,car))continue;
           const distance=(x-q.x)**2+(z-q.z)**2;
           if(distance>13**2)continue;
           const back=unit.halfW+car.halfW+.15;
           const alignment=(x-Math.cos(yaw)*back-q.x)**2+(z+Math.sin(yaw)*back-q.z)**2;
-          const score=distance*.35+alignment;
-          if(score<bestScore){bestScore=score;best=new THREE.Vector3(x,surface(x,z),z);}
+          const penalty=avoid.some(point=>Math.cos(yaw-(point.heading??yaw))>.9)?100:0;
+          const score=distance*.12+alignment+penalty;
+          if(score<bestScore){bestScore=score;best=new THREE.Vector3(x,surface(x,z),z);best.heading=yaw;}
         }
       }
     }
     return best;
   }
-  return {surface,fits,hitchYaw,pickupPoint};
+  return {surface,fits,hitchYaw,pickupPoint,trailerPose};
 }

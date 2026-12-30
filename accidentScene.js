@@ -1,5 +1,5 @@
 import {makeLeg,registerActor} from './npcMotion.js?v=107';
-import {createTrafficControl} from './trafficControl.js?v=99';
+import {createTrafficControl} from './trafficControl.js?v=109';
 // One reusable response team and stretcher, shared by all accident calls.
 export function createAccidentScene(scene){
   const box=new THREE.BoxGeometry(),sphere=new THREE.SphereGeometry(1,9,7);

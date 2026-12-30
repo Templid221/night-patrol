@@ -1,7 +1,7 @@
 // Intersection routing for cars on the existing right-hand avenue network.
 export function createTrafficTurns(routes,spacing,signals,laneWidth=3.2,staticBlocked){
   const half=spacing/2,entryDistance=11.5;
-  const byStreet=new Map(),reservations=new Map();
+  const byStreet=new Map(),reservations=new Map(),responders=new Map();
   const key=(axis,offset)=>axis+':'+offset;
   const junctionKey=(x,z)=>x+':'+z;
   for(const route of routes){
@@ -15,11 +15,23 @@ export function createTrafficTurns(routes,spacing,signals,laneWidth=3.2,staticBl
   function clear(car,retry=false){
     const plan=car.turnPlan;
     if(plan&&reservations.get(plan.key)===car)reservations.delete(plan.key);
-    car.turnPlan=null;car.turnWait=0;
+    car.turnPlan=null;car.turnWait=car.turnBlockedFor=0;
     if(retry)car.turnDecision=null;
   }
-  function prune(active){
+  function prune(active,time=0){
+    for(const [id,entry] of responders){
+      const {unit,node}=entry,p=unit.mesh.position;
+      if(Math.hypot(p.x-entry.x,p.z-entry.z)>.5){entry.x=p.x;entry.z=p.z;entry.movedAt=time;}
+      if(unit.claimed||!unit.mesh.visible||unit.parkedForResponse||unit.recoveryPending||unit.disabled>0||
+        (unit.roadLeg?.to!==node&&Math.hypot(p.x-node.x,p.z-node.z)>17)||
+        (Math.hypot(p.x-node.x,p.z-node.z)>11&&time-entry.movedAt>5))responders.delete(id);
+    }
     for(const [id,car] of reservations){
+      if(car.turnPlan?.progress===null&&time-(car.turnReservedAt||0)>6){
+        reservations.delete(id);
+        if(car.turnPlan.mandatory)car.turnDecision=null;
+        car.turnPlan=null;car.turnWait=0;continue;
+      }
       const clearance=car.turnClearance;
       const passed=clearance&&(car.mesh.position[clearance.axis]-clearance.along)*clearance.sign>entryDistance+car.halfW+1;
       if(active.get(car.id)!==car||car.accidentHold>0||car.impounded||passed||(!car.turnPlan&&!clearance)){
@@ -92,26 +104,44 @@ export function createTrafficTurns(routes,spacing,signals,laneWidth=3.2,staticBl
     car.turnPlan=turn;car.turnWait=0;
     return turn;
   }
-  function entryBlocked(car,approach,traffic,red,dt){
+  function entryBlocked(car,approach,traffic,red,dt,time=0){
     if(!approach||approach.distance<14||approach.distance>18)return false;
     const x=approach.axis==='x'?approach.crossing:approach.offset;
     const z=approach.axis==='x'?approach.offset:approach.crossing;
     const id=junctionKey(x,z),owner=reservations.get(id),turn=car.turnPlan;
-    if(owner&&owner!==car)return true;
+    if(responders.has(id)||owner&&owner!==car)return true;
     if(red&&owner===car){if(approach.distance>=14.5)reservations.delete(id);return false;}
     if(!turn||turn.key!==id||red)return false;
     if(owner===car)return false;
     const axis=turn.exitRoute.axis,cross=axis==='x'?'z':'x';
     const exit=turn.end[axis]+turn.exitSign*7;
-    const blocked=traffic.occupied(x,z,car.mesh.position.y,14.8,car)||
+    const blocked=traffic.occupied(x,z,car.mesh.position.y,13.4,car)||
       traffic.laneBlocked(axis,exit,turn.end[cross],car);
     if(blocked){
       car.turnWait+=dt;
       if(car.turnWait>5&&!turn.mandatory){clear(car);return false;}
       return true;
     }
-    reservations.set(id,car);car.turnWait=0;
+    reservations.set(id,car);car.turnWait=0;car.turnReservedAt=time;
     return false;
+  }
+  function reserveResponder(unit,traffic,time=0){
+    const leg=unit.roadLeg;
+    if(!leg)return true;
+    const node=leg.to,p=unit.mesh.position,id=junctionKey(node.x,node.z);
+    const distance=(node[leg.axis]-p[leg.axis])*leg.sign;
+    if(distance>14||distance<0)return true;
+    const existing=responders.get(id);
+    if(existing?.unit===unit)return true;
+    if(existing)return false;
+    const civilian=reservations.get(id);
+    // With preemption active, civilian vehicles already in the crossing
+    // continue to clear it. Exact swept collision checks protect the
+    // responder's path; a car on the opposite side is not a road closure.
+    if(civilian&&!unit.siren)return false;
+    if(civilian?.turnPlan?.progress===null&&unit.siren)clear(civilian,true);
+    if(!unit.siren&&traffic.occupied(node.x,node.z,p.y,10.5,unit))return false;
+    responders.set(id,{unit,node,x:p.x,z:p.z,movedAt:time});return true;
   }
   function routeTime(route,along,sign,speed){
     const straight=(route.maxAlong-route.minAlong)/speed;
@@ -144,13 +174,30 @@ export function createTrafficTurns(routes,spacing,signals,laneWidth=3.2,staticBl
     turn.progress=t;
     return t===1;
   }
-  function finish(car){
-    const turn=car.turnPlan,route=turn.exitRoute;
+  function finish(car,along=car.turnPlan.end[car.turnPlan.exitRoute.axis]){
+    const turn=car.turnPlan,route=turn.exitRoute,across=route.axis==='x'?'z':'x';
     car.bridgeRoute=route;
-    car.routeTime=routeTime(route,turn.end[route.axis],turn.exitSign,car.speed);
-    car.turnDecision=turn.key;car.bypassOffset=0;
-    car.turnClearance={axis:route.axis,along:turn.exitRoute.axis==='x'?turn.x:turn.z,sign:turn.exitSign};
-    car.turnPlan=null;car.turnWait=0;
+    car.routeTime=routeTime(route,along,turn.exitSign,car.speed);
+    car.turnDecision=turn.key;car.bypassOffset=car.mesh.position[across]-turn.end[across];
+    car.turnClearance={axis:route.axis,along:route.axis==='x'?turn.x:turn.z,sign:turn.exitSign};
+    car.turnPlan=null;car.turnWait=car.turnBlockedFor=0;
   }
-  return {plan,entryBlocked,enter,advance,finish,clear,prune};
+  const recoveryPoint=new THREE.Vector3();
+  function recover(car,dt,pathBlocked){
+    const turn=car.turnPlan;
+    if(!turn||turn.progress<.65)return false;
+    const route=turn.exitRoute,axis=route.axis,cross=axis==='x'?'z':'x';
+    const p=car.mesh.position,remaining=(turn.end[axis]-p[axis])*turn.exitSign;
+    if(remaining<0||Math.abs(p[cross]-turn.end[cross])>2.5)return false;
+    const yaw=axis==='x'?(turn.exitSign>0?0:Math.PI):(turn.exitSign>0?-Math.PI/2:Math.PI/2);
+    recoveryPoint.copy(p);
+    recoveryPoint[axis]+=turn.exitSign*Math.min(2.5*dt,remaining);
+    recoveryPoint[cross]+=THREE.MathUtils.clamp(turn.end[cross]-p[cross],-dt*1.5,dt*1.5);
+    recoveryPoint.y=route.roadHeight(recoveryPoint[axis]);
+    if(pathBlocked(car,recoveryPoint,yaw,.35))return false;
+    p.copy(recoveryPoint);car.mesh.rotation.set(0,yaw,0,'YXZ');
+    // Join at the actual position; no jump back onto the spline endpoint.
+    finish(car,p[axis]);return true;
+  }
+  return {plan,entryBlocked,enter,advance,finish,recover,clear,prune,reserveResponder};
 }

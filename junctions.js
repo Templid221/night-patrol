@@ -60,7 +60,7 @@ export function junctions(scene,spacing,land,mount=signalMounts([],spacing)) {
     mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);
   }
   const part=new THREE.Object3D();
-  const priority=new Map();
+  const priority=new Map(),priorityCooldown=new Map();
   let lastX,lastZ,lastPhase,override=null;
   const junctionKey=(x,z)=>x*10000+z;
   const opposite=axis=>axis==='x'?'z':'x';
@@ -75,6 +75,7 @@ export function junctions(scene,spacing,land,mount=signalMounts([],spacing)) {
     return phase(axis,time);
   }
   function advancePriority(time){
+    for(const [id,until] of priorityCooldown)if(time>=until)priorityCooldown.delete(id);
     for(const [id,request] of priority){
       const p=request.unit.mesh.position;
       const atJunction=position=>Math.abs(position.x-request.x)<15&&Math.abs(position.z-request.z)<15;
@@ -86,8 +87,15 @@ export function junctions(scene,spacing,land,mount=signalMounts([],spacing)) {
         priority.delete(id);lastPhase=-1;continue;
       }
       // A stopped or decommissioned unit at the intersection cannot own it forever.
-      if(time-request.started>26||(!request.unit.siren&&time-request.seenAt>2.5)){
-        priority.delete(id);lastPhase=-1;continue;
+      const progress=Math.abs(p[request.axis]-request.along);
+      if(request.lastProgress===undefined||Math.abs(progress-request.lastProgress)>.8){
+        request.lastProgress=progress;request.lastProgressAt=time;
+      }
+      const stalled=request.stage==='green'&&progress>11&&time-request.lastProgressAt>8;
+      if(time-request.started>26||stalled||(!request.unit.siren&&time-request.seenAt>2.5)){
+        priority.delete(id);
+        if(stalled||time-request.started>26)priorityCooldown.set(id,time+8);
+        lastPhase=-1;continue;
       }
       const stage=request.releaseAt?'red':time>=request.greenAt?'green':
         time<request.yellowUntil?'yellow':'red';
@@ -95,21 +103,23 @@ export function junctions(scene,spacing,land,mount=signalMounts([],spacing)) {
     }
   }
   function responderMayProceed(unit,goal,time){
-    if(!unit.siren||!SIGNAL_PRIORITY.has(unit.emergency))return true;
+    const priorityResponding=unit.siren&&SIGNAL_PRIORITY.has(unit.emergency);
     const p=unit.mesh.position;
     const pass=unit.recoveryPass;
-    const axis=pass?.axis||(Math.abs(goal.x-p.x)>=Math.abs(goal.z-p.z)?'x':'z'),cross=opposite(axis);
-    const direction=Math.sign(goal[axis]-p[axis]);
+    const axis=pass?.axis||unit.roadLeg?.axis||(Math.abs(goal.x-p.x)>=Math.abs(goal.z-p.z)?'x':'z'),cross=opposite(axis);
+    const direction=unit.roadLeg?.sign||Math.sign(goal[axis]-p[axis]);
     if(!direction)return true;
     const index=(p[axis]-spacing/2)/spacing;
     const along=(direction>0?Math.floor(index+1e-5)+1:Math.ceil(index-1e-5)-1)*spacing+spacing/2;
     const across=Math.round((p[cross]-spacing/2)/spacing)*spacing+spacing/2;
     const distance=(along-p[axis])*direction;
     const x=axis==='x'?along:across,z=axis==='x'?across:along;
-    if(distance>42||distance<10||Math.abs(p[cross]-across)>(unit.claimed?8:pass?6:3)||!valid(x,z)||(goal[axis]-along)*direction<-.1)return true;
+    if(distance>42||distance<10||Math.abs(p[cross]-across)>8||!valid(x,z)||(goal[axis]-along)*direction<-.1)return true;
+    if(!priorityResponding)return distance>14||lightAt(axis,x,z,time)===2;
     const id=junctionKey(x,z);
     let request=priority.get(id);
     if(!request){
+      if(priorityCooldown.has(id))return distance>14||lightAt(axis,x,z,time)===2;
       // If the unit is already past the stop line, let it clear the junction.
       if(distance<12)return true;
       const alreadyGreen=lightAt(axis,x,z,time)===2;
@@ -117,7 +127,7 @@ export function junctions(scene,spacing,land,mount=signalMounts([],spacing)) {
       const yellowUntil=time+(yellowAxis?1.15:0);
       const walkProgress=pedestrianProgress(time);
       const walkClear=walkProgress>=0?(1-walkProgress)*(WALK_END-WALK_START):0;
-      request={x,z,axis,unit,started:time,seenAt:time,yellowAxis,yellowUntil,
+      request={x,z,axis,along,unit,started:time,seenAt:time,yellowAxis,yellowUntil,lastProgressAt:time,
         greenAt:alreadyGreen?time:Math.max(yellowUntil,time+walkClear)+1.3,stage:alreadyGreen?'green':yellowAxis?'yellow':'red'};
       priority.set(id,request);lastPhase=-1;
     }
@@ -378,8 +388,19 @@ export function trafficGrid(staticBlocked=()=>false){
     },1);
   }
   function blocked(car){return blockedAt(car,car.mesh.position,car.mesh.rotation.y);}
-  function blockedAt(car,p,a,margin=.35,ignore=null){
-    return staticBlocked(car,p,a)||some(p.x,p.z,other=>other!==car&&other!==ignore&&overlapsAt(car,p,a,other,other.mesh.position,other.mesh.rotation.y,margin));
+  function blockedAt(car,p,a,margin=.35,ignore=null,from=null,oldYaw=a){
+    if(staticBlocked(car,p,a))return true;
+    return some(p.x,p.z,other=>{
+      if(other===car||other===ignore)return false;
+      const q=other.mesh.position,b=other.mesh.rotation.y;
+      if(!overlapsAt(car,p,a,other,q,b,margin))return false;
+      // Cars can release an existing safety-margin overlap by moving away.
+      // Physical overlap at the proposed pose is still prohibited.
+      if(from&&overlapsAt(car,from,oldYaw,other,q,b,margin)&&
+         !overlapsAt(car,p,a,other,q,b,0)&&
+         Math.hypot(p.x-q.x,p.z-q.z)>Math.hypot(from.x-q.x,from.z-q.z)+.0001)return false;
+      return true;
+    });
   }
   function accidentAhead(car,axis,offset){
     const p=car.mesh.position,across=axis==='x'?'z':'x';

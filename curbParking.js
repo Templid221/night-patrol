@@ -169,7 +169,7 @@ export function createCurbParking({traffic,roadPedestrians,spacing,laneRadius,la
       // the approaching traffic behind the car.
       const path=trip.departure;
       if(!pathClear(car,path))return;
-      for(let d=trip.kind==='bus'?-42:-34;d<path.length+7;d+=4){
+      for(let d=trip.kind==='bus'?-12:-16;d<path.length+7;d+=4){
         if(traffic.laneBlocked(path.axis,path.start+path.sign*d,path.to,car))return;
       }
       trip.progress=0;trip.velocity=0;trip.startTime=car.routeTime;next('depart');
@@ -181,6 +181,21 @@ export function createCurbParking({traffic,roadPedestrians,spacing,laneRadius,la
       }
     }
   }
+  function mergeSpeed(car,dt,safeSpeed){
+    if(car.parking||!car.bridgeRoute)return Infinity;
+    const p=car.mesh.position,yaw=car.mesh.rotation.y;
+    let limit=Infinity;
+    for(const bus of trips){
+      const trip=bus.parking;
+      if(trip?.kind!=='bus'||!['mergeWait','depart'].includes(trip.phase)||trip.path.route!==car.bridgeRoute)continue;
+      const path=trip.departure,heading=path.axis==='x'?Math.cos(yaw):-Math.sin(yaw);
+      if(heading*path.sign<.85||Math.abs(p[path.cross]-path.to)>2.5)continue;
+      const gap=(path.start-p[path.axis])*path.sign-car.halfW-bus.halfW;
+      // Let approaching drivers create a safe space for the departing bus.
+      if(gap>0&&gap<35)limit=Math.min(limit,safeSpeed(Math.max(0,gap-12),dt));
+    }
+    return limit;
+  }
   function signal(car){
     if(!car.parking)return 0;
     return car.parking.phase==='arrive'?1:['mergeWait','depart'].includes(car.parking.phase)?-1:0;
@@ -191,5 +206,5 @@ export function createCurbParking({traffic,roadPedestrians,spacing,laneRadius,la
     if(trip.kind==='taxi')car.taxiPassenger=false;
     trip.pose=null;trip.poses=null;trip.door=0;car.headlights=true;trip.phase='mergeWait';trip.age=0;
   }
-  return {plan,update,release,signal,passengerLost,trips};
+  return {plan,update,release,signal,mergeSpeed,passengerLost,trips};
 }

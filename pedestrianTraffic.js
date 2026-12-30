@@ -69,7 +69,7 @@ export function createRoadPedestrians(){
     const dx=q.x-p.x,dz=q.z-p.z;
     let forward=dx*fx+dz*fz,lateral=Math.abs(dx*fz-dz*fx);
     // A pedestrian crossing from the opposite lane still has right of way.
-    const axis=person.crossingAxis;
+    const axis=car.turnPlan?.progress!=null||car.roadLeg?.turn?null:person.crossingAxis;
     if(axis==='x'&&Math.abs(fz)>.85&&Math.abs(p.x-person.crossingCenter)<8.6){
       forward=dz*fz;lateral=0;
     }else if(axis==='z'&&Math.abs(fx)>.85&&Math.abs(p.z-person.crossingCenter)<8.6){
@@ -78,7 +78,8 @@ export function createRoadPedestrians(){
     const margin=person.radius==null?.65:person.radius+.2;
     if(forward<0||forward>35||lateral>=car.halfD+margin)return Infinity;
     // Leave room for a low-speed lane change if the player stays in the road.
-    return Math.max(0,forward-car.halfW-(person.radius==null?1.1:person.radius+4.0));
+    const buffer=person===player?4:axis?1.4:.9;
+    return Math.max(0,forward-car.halfW-(person.radius??.4)-buffer);
   }
   function playerClearance(car,yaw=car.mesh.rotation.y){
     return gapTo(car,player,Math.cos(yaw),-Math.sin(yaw));

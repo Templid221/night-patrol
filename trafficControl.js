@@ -6,7 +6,7 @@ export function roadClosures(scene){
   return closures.get(scene);
 }
 
-export function directedLane(zones,car,order){
+export function directedLane(zones,car,order,emergencyApproaching=false,clock=0){
   order.stopGap=Infinity;order.emergencyCorridor=false;
   if(!zones.size)return null;
   const {axis,offset}=car.bridgeRoute,cross=axis==='x'?'z':'x';
@@ -40,7 +40,34 @@ export function directedLane(zones,car,order){
     const margin=car.halfD+.85,edge=7.6-car.halfD;
     const left=lower-margin,right=upper+margin;
     const own=side>0?right:-left,opposite=side>0?-left:right;
-    if(own<=edge)target=side*(opposite>edge?edge:Math.max(3.2,own));
+    const onlyOne=(left<-edge)!==(right>edge);
+    if(onlyOne){
+      // A narrowing uses a single alternating lane. Cars already inside
+      // finish their crossing before opposite-direction traffic is admitted.
+      const openSide=left>=-edge?-1:1;
+      const flows=zone.flows??={};
+      const flow=flows[axis]??={side:null,until:0,inside:new Map()};
+      for(const [vehicle,record] of flow.inside){
+        const direction=record.direction,q=vehicle.mesh.position;
+        const passed=direction>0?q[axis]-max[axis]:min[axis]-q[axis];
+        const before=direction>0?min[axis]-q[axis]:q[axis]-max[axis];
+        if(clock-record.seenAt>1.5||passed>vehicle.halfW+4||before>vehicle.halfW+9||vehicle.recoveryPending||vehicle.impounded||
+          clock>=flow.until&&before>vehicle.halfW+1&&vehicle.actualSpeed<.5)flow.inside.delete(vehicle);
+      }
+      const inside=flow.inside.has(car)||ahead<0&&past<=car.halfW+3;
+      const opposing=[...flow.inside.values()].some(record=>record.direction!==sign);
+      if(!inside&&!opposing&&(flow.side===null||flow.side!==sign&&clock>=flow.until)){
+        flow.side=sign;flow.until=clock+6;
+      }
+      if(!inside&&(opposing||flow.side!==sign||emergencyApproaching)){
+        order.stopGap=Math.min(order.stopGap,Math.max(0,ahead-5));
+        target=side*Math.min(5.7,edge);
+        order.emergencyCorridor=true;
+        continue;
+      }
+      if(ahead<7&&past<=car.halfW+3)flow.inside.set(car,{direction:sign,seenAt:clock});
+      target=openSide<0?Math.min(-3.2,left):Math.max(3.2,right);
+    }else if(own<=edge)target=side*(opposite>edge?edge:Math.max(3.2,own));
     else if(opposite<=edge)target=-side*opposite;
     else target=side*3.2; // Hold at the physical barricade if neither side fits.
   }

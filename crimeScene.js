@@ -1,6 +1,6 @@
 import {reviewFootage} from './crimeFootage.js';
 import {createEvidenceReview} from './evidenceReview.js';
-import {roadClosures} from './trafficControl.js?v=99';
+import {roadClosures} from './trafficControl.js?v=109';
 // Reusable police scene kits. A unit remains reserved while its officer is
 // outside the cruiser, so the driving AI cannot leave personnel behind.
 export function createCrimeScenes(scene,world,team){

@@ -29,7 +29,7 @@ export function createCustodyTransport(world,{reserveUnit,patrol,nearest,drive,r
     queue.push({prisoner,escort,position,stage,phase:'respond',age:0});return true;
   }
   function cleanup(call){scene.remove(call.prisoner.root,call.escort.root);}
-  function finish(unit){if(unit.custody)cleanup(unit.custody);unit.custody=null;unit.mesh.visible=false;unit.siren=false;unit.incidentResponse=false;unit.goal=unit.curb=null;}
+  function finish(unit){if(unit.custody)cleanup(unit.custody);unit.custody=null;unit.mesh.visible=false;unit.siren=false;unit.incidentResponse=false;unit.goal=unit.roadLeg=unit.curb=null;unit.parkedForResponse=false;}
   function assign(unit){
     if(unit.custody||!queue.length)return;
     const call=queue[0];
@@ -38,7 +38,7 @@ export function createCustodyTransport(world,{reserveUnit,patrol,nearest,drive,r
     const origin=nearest(home);
     const node=[origin,...origin.links].find(n=>!fleet.some(v=>v!==unit&&v.mesh.visible&&Math.hypot(v.mesh.position.x-n.x,v.mesh.position.z-n.z)<10));
     if(!node)return;queue.shift();unit.custody=call;unit.disabled=0;unit.onFire=false;
-    unit.home.set(node.x,0,node.z);unit.mesh.position.copy(unit.home);unit.goal=node;unit.curb=null;
+    unit.home.set(node.x,0,node.z);unit.mesh.position.copy(unit.home);unit.goal=node;unit.roadLeg=unit.curb=null;unit.parkedForResponse=false;
     unit.mesh.visible=true;unit.siren=true;unit.incidentResponse=true;
   }
   function update(dt){
@@ -47,7 +47,7 @@ export function createCustodyTransport(world,{reserveUnit,patrol,nearest,drive,r
       const p=unit.mesh.position;
       if(c.phase==='respond'){
         if(p.distanceTo(c.stage)>12)drive(unit,c.stage,dt,24);
-        else{c.phase='approach';c.age=0;c.door=atDoor(unit).clone();c.walkTime=Math.max(1.5,c.door.distanceTo(c.position)/4);}
+        else{unit.siren=false;unit.parkedForResponse=true;unit.goal=unit.roadLeg=null;c.phase='approach';c.age=0;c.door=atDoor(unit).clone();c.walkTime=Math.max(1.5,c.door.distanceTo(c.position)/4);}
       }else if(c.phase==='approach'){
         const t=Math.min(1,c.age/c.walkTime),yaw=Math.atan2(c.position.x-c.door.x,c.position.z-c.door.z);
         offset.copy(c.door).lerp(c.position,t);pose(c.escort,offset,yaw,c.age,true);
@@ -56,7 +56,7 @@ export function createCustodyTransport(world,{reserveUnit,patrol,nearest,drive,r
         const t=Math.min(1,c.age/c.walkTime),yaw=Math.atan2(c.door.x-c.position.x,c.door.z-c.position.z);
         offset.copy(c.position).lerp(c.door,t);pose(c.prisoner,offset,yaw,c.age,true);
         offset.x+=Math.cos(yaw)*.62;offset.z-=Math.sin(yaw)*.62;pose(c.escort,offset,yaw,c.age,true);
-        if(t>=1){c.prisoner.root.visible=c.escort.root.visible=false;c.phase='transport';c.age=0;unit.goal=nearest(unit.mesh.position);unit.curb=null;}
+        if(t>=1){c.prisoner.root.visible=c.escort.root.visible=false;c.phase='transport';c.age=0;unit.goal=unit.roadLeg=unit.curb=null;unit.parkedForResponse=false;unit.siren=true;}
       }else if(c.phase==='transport'){
         if(p.distanceTo(jailRoad)>14)drive(unit,jailRoad,dt,28);
         else{c.phase='unload';c.age=0;c.door=atDoor(unit).clone();c.walkTime=Math.max(2,c.door.distanceTo(entrance)/4);unit.siren=false;}
