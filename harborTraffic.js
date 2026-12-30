@@ -108,8 +108,14 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
   const thickness = mainlandOuter - mainlandEdge;
   for (const sign of [-1, 1]) {
     const center = sign * (mainlandEdge + thickness / 2);
-    box(center, -3.5, 0, thickness, 7, mainlandOuter * 2, asphalt, true);
-    box(0, -3.5, center, mainlandEdge * 2, 7, thickness, asphalt, true);
+    // The foundation is below the modular asphalt. Preserve the original
+    // collision surface at road height and avoid coplanar top faces.
+    box(center,-3.53,0,thickness,6.94,mainlandOuter*2,stone,false);
+    box(0,-3.53,center,mainlandEdge*2,6.94,thickness,stone,false);
+    for(const [x,z,w,d] of [[center,0,thickness,mainlandOuter*2],[0,center,mainlandEdge*2,thickness]]){
+      const bounds=new THREE.Box3(new THREE.Vector3(x-w/2,-7,z-d/2),new THREE.Vector3(x+w/2,0,z+d/2));
+      bounds.noGrapple=true;colliders.push(bounds);
+    }
   }
 
   // Leave the avenue lanes clear beside both mainland waterfronts.
@@ -194,10 +200,11 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
     const world = (along, across, y) => axis === 'x'
       ? new THREE.Vector3(sign * (islandHalf + along), y, offset + across)
       : new THREE.Vector3(offset + across, y, sign * (islandHalf + along));
+    const lamps=[];
     bridgeRoutes.push({
       axis, sign, offset, name:bridge.name, islandHalf,
       minAlong: -241, maxAlong: channelWidth + 253,
-      roadHeight: deckY, start, end, width:deckWidth, roadWidth, sidewalkHeight:0.15
+      roadHeight: deckY, start, end, width:deckWidth, roadWidth, sidewalkHeight:0.15,lamps
     });
     const group=new THREE.Group();
     group.position.copy(world(0,0,0));
@@ -255,6 +262,10 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
           const y=deckY(along);
           bridgeBox(along,edge*10.45,y+2.1,0.14,0.14,4.2,steel,true);
           bridgeBox(along,edge*10.05,y+4.1,0.8,0.45,0.22,warm);
+          const p=world(along,edge*10.05,y+4.06);
+          const angle=axis==='x'?(edge>0?Math.PI:0):(edge>0?-Math.PI/2:Math.PI/2);
+          const slope=Math.atan(deckY(along+.5)-deckY(along-.5));
+          lamps.push({x:p.x,y:p.y,z:p.z,angle,ground:y,roll:sign*edge*(axis==='x'?-1:1)*slope});
         }
       }
     }

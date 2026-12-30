@@ -7,7 +7,7 @@ function streetReflection(scene,renderer,uniforms){
   scene.traverse(o=>{
     if(o.userData.districtPass)return;
     const m=o.material;
-    if(o.isLight||o.isMesh&&m&&!m.transparent&&!m.isShaderMaterial&&!m.bumpMap?.isDataTexture&&
+    if(o.isLight||o.isMesh&&m&&!m.userData?.noPlanarReflection&&!m.transparent&&!m.isShaderMaterial&&!m.bumpMap?.isDataTexture&&
       (m.map||m.emissive?.getHex()||m.isMeshBasicMaterial||o.castShadow))o.layers.enable(2);
   });
   uniforms.streetMirror.value=target.texture;
@@ -138,7 +138,7 @@ export function nightWeather(scene,renderer,reflection){
     float edge=abs(dot(n-s,l))+abs(dot(e-w,l));
     c=mix(c,(n+s+e+w)*.25,.34*smoothstep(.13,.48,edge));
     vec3 glow=texture2D(bloom,v).rgb;
-    c+=glow*.70*(1.-c*.72);
+    c+=glow*.80*(1.-c*.72);
     ${mist}
     float lum=dot(c,l);
     c=mix(vec3(lum),c,1.045);

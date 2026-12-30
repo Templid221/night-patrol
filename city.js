@@ -3,12 +3,13 @@ import {inPlayArea} from './parkActivities.js';
 import {createBenches} from './benches.js?v=104';
 import {personalCars} from './fleetModels.js?v=107';
 import {createBatmobile} from './batmobile.js';
-import {brickPaving,wetAsphalt} from './paving.js?v=88';
+import {brickPaving,wetAsphalt,dirtPaving,stonePaving} from './paving.js?v=108';
+import {addStreetTiles,addStreetRepairs,addTreeSoil} from './streetSurface.js?v=108';
 export { landmarks };
 import {buildCivic, landmarks, districtSites} from './civic.js?v=105';
-import { createDistricts } from './spatial.js?v=107';
-import { buildStreetLife } from './streetLife.js?v=107';
-import { buildHarborTraffic, BRIDGE_LAYOUT, BRIDGE_DECK_WIDTH, shoreSegments } from './harborTraffic.js?v=106';
+import { createDistricts } from './spatial.js?v=108';
+import { buildStreetLife } from './streetLife.js?v=108';
+import { buildHarborTraffic, BRIDGE_LAYOUT, BRIDGE_DECK_WIDTH, shoreSegments } from './harborTraffic.js?v=108';
 
 function createSeededRandom(seed) {
   let state = seed >>> 0;
@@ -457,7 +458,7 @@ export function buildGothamCity(scene) {
   const rand = createSeededRandom(4099);
   const colliders = [];
   const benches=createBenches(scene,colliders);
-  const roofPerches = [],helipads=[];
+  const roofPerches = [],helipads=[],parkLamps=[];
   const blockSpacing = 58;
   const districts = createDistricts(scene);
   const outerGridRadius = 16;
@@ -528,7 +529,7 @@ export function buildGothamCity(scene) {
   scene.background = new THREE.Color(0x101a2b);
   scene.fog = new THREE.FogExp2(0x101b2c, 0.00068);
   const sky = buildOvercastSky(scene);
-  scene.add(new THREE.HemisphereLight(0x8c9fbd, 0x17151d, 0.72));
+  scene.add(new THREE.HemisphereLight(0x9aafce, 0x211b1b, 0.78));
 
   // One cool grazing light, with a compact shadow map that follows the
   // player. Static shadows only refresh when crossing a snapped cell.
@@ -560,16 +561,13 @@ export function buildGothamCity(scene) {
     return true;
   }
 
-  const cityBounceLight = new THREE.DirectionalLight(0x7197cf, 0.35);
+  const cityBounceLight = new THREE.DirectionalLight(0x7c9fd3, 0.40);
   cityBounceLight.position.set(160, 80, -130);
   scene.add(cityBounceLight);
 
   // Gotham ends at the quay, with harbor water beyond it.
   const {material:streetMat,reflection,puddleAt}=wetAsphalt();
-  const streetMesh = new THREE.Mesh(new THREE.PlaneGeometry(islandHalf * 2, islandHalf * 2), streetMat);
-  streetMesh.rotation.x = -Math.PI / 2;
-  streetMesh.position.y = 0;
-  scene.add(streetMesh);
+
 
   const islandGround = new THREE.Box3(
     new THREE.Vector3(-islandHalf, -5, -islandHalf),
@@ -578,8 +576,16 @@ export function buildGothamCity(scene) {
   islandGround.noGrapple = true;
   colliders.push(islandGround);
   const sidewalkMat = brickPaving();
+  const soilMat=dirtPaving();
   const updateWater = buildGothamHarbor(scene, islandHalf, waterLevel, sidewalkMat, solidBounds);
   const { updateVessels, updateVesselViews, boatBounds, bridgeRoutes, mainlandEdge, mainlandOuter } = buildHarborTraffic(scene, { districts, islandHalf, waterLevel, colliders, envMap, asphalt:streetMat, paving:sidewalkMat });
+  const streetTiles=addStreetTiles(districts,streetMat,[
+    {minX:-islandHalf,maxX:islandHalf,minZ:-islandHalf,maxZ:islandHalf},
+    {minX:-mainlandOuter,maxX:-mainlandEdge,minZ:-mainlandOuter,maxZ:mainlandOuter},
+    {minX:mainlandEdge,maxX:mainlandOuter,minZ:-mainlandOuter,maxZ:mainlandOuter},
+    {minX:-mainlandEdge,maxX:mainlandEdge,minZ:-mainlandOuter,maxZ:-mainlandEdge},
+    {minX:-mainlandEdge,maxX:mainlandEdge,minZ:mainlandEdge,maxZ:mainlandOuter}
+  ],blockSpacing);
   const {update:updateCivic,fleet} = buildCivic(scene, colliders, bridgeRoutes, [islandHalf, mainlandEdge, mainlandOuter],benches,districts);
   const updateHarbor = (dt,rider) => {
     updateCivic(dt);
@@ -630,7 +636,7 @@ export function buildGothamCity(scene) {
   });
 
 
-  const curbMat = new THREE.MeshStandardMaterial({ color: 0x8b7060, roughness: 0.88 });
+  const curbMat=stonePaving();
   const curbInstances = [];
   const _sidewalkQuat = new THREE.Quaternion();
   const _sidewalkScale = new THREE.Vector3(1, 1, 1);
@@ -1097,7 +1103,8 @@ export function buildGothamCity(scene) {
     }
     const turfMap=new THREE.CanvasTexture(turf);turfMap.encoding=THREE.sRGBEncoding;
     turfMap.wrapS=turfMap.wrapT=THREE.RepeatWrapping;turfMap.repeat.set(22,22);turfMap.anisotropy=8;
-    const grass=new THREE.MeshStandardMaterial({map:turfMap,color:0x9a9a85,roughness:1});
+    const grass=new THREE.MeshStandardMaterial({map:turfMap,color:0x9a9a85,roughness:1,
+      normalMap:soilMat.normalMap,normalScale:new THREE.Vector2(.20,.20),roughnessMap:soilMat.roughnessMap});
     const parkLampMat = new THREE.MeshStandardMaterial({ color: 0x303944, roughness: 0.42, metalness: 0.7 });
     const lawn = new THREE.Mesh(new THREE.BoxGeometry(100, 0.18, 100), grass); lawn.position.set(cx, 0.09, cz); scene.add(lawn);
     colliders.push(new THREE.Box3(new THREE.Vector3(cx - 50, 0, cz - 50), new THREE.Vector3(cx + 50, 0.18, cz + 50)));
@@ -1205,6 +1212,7 @@ export function buildGothamCity(scene) {
       crowns.setMatrixAt(crownCount,treeMatrix);crowns.setColorAt(crownCount++,treeColor.setHex(foliage[1]));
       solidBounds(x,z,2.8,2.8,h+0.3,h+3.3,true);
     }
+    addTreeSoil(districts,soilMat,planted);
     for(const [mesh,count] of [[trunkMesh,trunkCount],[branchMesh,branchCount],[crowns,crownCount]]){
       mesh.count=count;mesh.instanceMatrix.needsUpdate=true;
       if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
@@ -1225,6 +1233,7 @@ export function buildGothamCity(scene) {
       const a = (i + 0.5) * Math.PI / 6, x = cx + Math.cos(a) * 37, z = cz + Math.sin(a) * 37;
       if(sportsFootprint(x-cx,z-cz,1))continue;
       solidBounds(x,z,0.34,0.34,0.18,4.7,true);
+      parkLamps.push({x,y:4.85,z,angle:Math.atan2(cx-x,cz-z),ground:.18});
       treeQuat.identity();
       parkLampPosts.setMatrixAt(lampCount, new THREE.Matrix4().compose(new THREE.Vector3(x, 2.45, z), treeQuat, treeScale.set(1, 1, 1)));
       parkLampGlobes.setMatrixAt(lampCount++, new THREE.Matrix4().compose(new THREE.Vector3(x, 4.85, z), treeQuat, treeScale.set(1, 1, 1)));
@@ -1511,10 +1520,10 @@ export function buildGothamCity(scene) {
     archBox('sidewalk', cx, 0.21, cz, 42, 0.42, 42);
     solidBounds(cx, cz, 42, 42, 0, 0.42, true);
 
-    if (detailed) {
+    {
       [
         [42, 0.22, cx, cz - 20.9], [42, 0.22, cx, cz + 20.9],
-        [0.22, 42, cx - 20.9, cz], [0.22, 42, cx + 20.9, cz]
+        [0.22, 41.58, cx - 20.9, cz], [0.22, 41.58, cx + 20.9, cz]
       ].forEach(([w, d, x, z]) => curbInstances.push({ w, h: 0.12, d, x, y: 0.48, z }));
     }
     const site=districtSites.find(item=>item.x===cx && item.z===cz);
@@ -1566,13 +1575,14 @@ export function buildGothamCity(scene) {
     solidBounds(c.x,c.z,c.w,c.d,c.y-c.h/2,c.y+c.h/2,true);
     return new THREE.Matrix4().compose(_sidewalkPos, _sidewalkQuat, _sidewalkScale);
   });
-  districts.add(curbGeo,curbMat,curbMatrices,Infinity,false,true);
+  districts.add(curbGeo,curbMat,curbMatrices,520,false,true);
 
-  streetMesh.receiveShadow = true;
+  const roadRepairs=addStreetRepairs(districts,streetMat,{blockSpacing,outerGridRadius,inland,coast});
+  scene.userData.streetInstances={tiles:streetTiles,repairPatches:roadRepairs};
 
   const batmobile=createBatmobile(scene,envMap);
   const jokermobile=personalCars(scene,batmobile);
-  const street = buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, jokermobile, districts, blocks: shopBlocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes, outerGridRadius, inland, coast,waterfront:[islandHalf,mainlandEdge],benchSeats:benches.seats });
+  const street = buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, jokermobile, districts, blocks: shopBlocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes, parkLamps, outerGridRadius, inland, coast,waterfront:[islandHalf,mainlandEdge],benchSeats:benches.seats });
   buildRoofProps();
 
   // Traffic (moving cars on every street) comes from streetLife.js

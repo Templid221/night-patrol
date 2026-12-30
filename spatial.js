@@ -18,7 +18,7 @@ export function createDistricts(scene) {
     scene.add(mesh);
     // Each view receives only its own visible instances. Materials, vertex
     // data and source transforms remain shared across the two passes.
-    const reflective=!material.transparent&&!material.isShaderMaterial&&!material.bumpMap?.isDataTexture&&
+    const reflective=!material.userData?.noPlanarReflection&&!material.transparent&&!material.isShaderMaterial&&!material.bumpMap?.isDataTexture&&
       (material.map||material.emissive?.getHex()||material.isMeshBasicMaterial||cast);
     let mirror=null;
     if(reflective){

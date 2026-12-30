@@ -148,7 +148,7 @@ export function createWeather(scene,{sky,moonLight,reflection}){
     sky.children[0].material.opacity=1-smoothstep(cloud,.12,.94);
     scene.fog.density=.00046+.00032*cloud+.00036*rain;
     scene.fog.color.copy(fogColor).lerp(litFog,flash*.6);
-    moonLight.intensity=1.87-.53*cloud+flash*4;
+    moonLight.intensity=1.94-.51*cloud+flash*4;
     scene.userData.rainIntensity=reflection.rainRate.value=rain;
     reflection.wetness.value=wet;
   };

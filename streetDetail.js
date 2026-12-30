@@ -47,13 +47,13 @@ export function fixtures(merge,at,box){
 // Integrate scattering along the camera ray inside a tapered light volume.
 // The instance origin is the lamp lens, its local +Z points toward the street.
 export function lampMist(pool){
-  const shell=new THREE.CylinderGeometry(.2,3.35,6,14,1,false);
+  const shell=new THREE.CylinderGeometry(.24,3.75,6,14,1,false);
   shell.translate(0,-3,0);
   const positions=shell.attributes.position;
   for(let i=0;i<positions.count;i++)positions.setZ(i,positions.getZ(i)-positions.getY(i)*.51);
-  const time={value:0};
+  const time={value:0},humidity={value:.35};
   const beams=pool(shell,new THREE.ShaderMaterial({
-    uniforms:{time},transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+    uniforms:{time,humidity},transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
     vertexShader:`
       varying vec3 localEye,entry;
       void main(){
@@ -63,11 +63,11 @@ export function lampMist(pool){
         gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.);
       }`,
     fragmentShader:`
-      uniform float time;
+      uniform float time,humidity;
       varying vec3 localEye,entry;
       void main(){
         float depth=length(localEye);
-        if(depth>=112.)discard;
+        if(depth>=145.)discard;
         vec3 ray=normalize(entry-localEye);
         float light=0.;
         for(int i=0;i<8;i++){
@@ -75,7 +75,7 @@ export function lampMist(pool){
           float h=-p.y;
           // Samples outside this volume have exactly zero contribution.
           if(h<=0.||h>=6.)continue;
-          float radius=.2+.52*h;
+          float radius=.24+.58*h;
           vec2 offset=p.xz-vec2(0.,.51*h);
           float radialSquared=dot(offset,offset);
           if(radialSquared>=radius*radius)continue;
@@ -83,15 +83,15 @@ export function lampMist(pool){
           float haze=.87+.13*sin(p.x*2.+p.z+time*.7)*cos(p.y*1.7-time*.3);
           light+=falloff*haze*smoothstep(0.,.26,h)*(1.-smoothstep(4.,6.,h))/(1.+.22*h*h);
         }
-        gl_FragColor=vec4(1.,.69,.39,light*.17*(1.-smoothstep(46.,112.,depth)));
+        gl_FragColor=vec4(1.,.69,.39,light*(.24+.13*humidity)*(1.-smoothstep(55.,145.,depth)));
       }`
-  }),256);
-  const glow=pool(new THREE.PlaneGeometry(7.5,9).rotateX(-Math.PI/2),new THREE.ShaderMaterial({
+  }),512);
+  const glow=pool(new THREE.PlaneGeometry(8.8,10.2).rotateX(-Math.PI/2),new THREE.ShaderMaterial({
     transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
     vertexShader:`varying vec2 coord;
       void main(){coord=uv*2.-1.;gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.);}`,
     fragmentShader:`varying vec2 coord;
-      void main(){float a=max(0.,1.-dot(coord,coord));gl_FragColor=vec4(1.,.64,.32,.22*a*a);}`
-  }),256);
-  return {beams,glow,time};
+      void main(){float a=max(0.,1.-dot(coord,coord));gl_FragColor=vec4(1.,.73,.43,.26*a*a+.045*a*a*a);}`
+  }),512);
+  return {beams,glow,time,humidity};
 }
