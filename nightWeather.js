@@ -60,6 +60,9 @@ function rainField(scene){
         vec3 relative=mod(position+time*velocity-cameraPosition+.5*bounds,bounds)-.5*bounds;
         vec3 p=cameraPosition+relative+velocity*tip*(.012+.011*storm);
         float d=length(relative);
+        // Both endpoints share the same distance. Zero-opacity drops
+        // outside the fade envelope need no rasterization.
+        if(d<=1.5||d>=26.){alpha=0.;gl_Position=vec4(2.,2.,2.,1.);return;}
         alpha=(.095+.20*seed)*(.9+.8*storm)*(.25+.75*tip)*smoothstep(1.5,4.,d)*(1.-smoothstep(15.,26.,d))*smoothstep(0.,.65,p.y);
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,

@@ -1,14 +1,14 @@
 import {buildParkSports,sportsFootprint} from './parkSports.js?v=103';
 import {inPlayArea} from './parkActivities.js';
 import {createBenches} from './benches.js?v=104';
-import {personalCars} from './fleetModels.js?v=103';
+import {personalCars} from './fleetModels.js?v=106';
 import {createBatmobile} from './batmobile.js';
 import {brickPaving,wetAsphalt} from './paving.js?v=88';
 export { landmarks };
 import {buildCivic, landmarks, districtSites} from './civic.js?v=105';
-import { createDistricts } from './spatial.js?v=105';
-import { buildStreetLife } from './streetLife.js?v=105';
-import { buildHarborTraffic, BRIDGE_LAYOUT, BRIDGE_DECK_WIDTH, shoreSegments } from './harborTraffic.js?v=104';
+import { createDistricts } from './spatial.js?v=106';
+import { buildStreetLife } from './streetLife.js?v=106';
+import { buildHarborTraffic, BRIDGE_LAYOUT, BRIDGE_DECK_WIDTH, shoreSegments } from './harborTraffic.js?v=106';
 
 function createSeededRandom(seed) {
   let state = seed >>> 0;
@@ -579,7 +579,7 @@ export function buildGothamCity(scene) {
   colliders.push(islandGround);
   const sidewalkMat = brickPaving();
   const updateWater = buildGothamHarbor(scene, islandHalf, waterLevel, sidewalkMat, solidBounds);
-  const { updateVessels, boatBounds, bridgeRoutes, mainlandEdge, mainlandOuter } = buildHarborTraffic(scene, { districts, islandHalf, waterLevel, colliders, envMap, asphalt:streetMat, paving:sidewalkMat });
+  const { updateVessels, updateVesselViews, boatBounds, bridgeRoutes, mainlandEdge, mainlandOuter } = buildHarborTraffic(scene, { districts, islandHalf, waterLevel, colliders, envMap, asphalt:streetMat, paving:sidewalkMat });
   const {update:updateCivic,fleet} = buildCivic(scene, colliders, bridgeRoutes, [islandHalf, mainlandEdge, mainlandOuter],benches,districts);
   const updateHarbor = (dt,rider) => {
     updateCivic(dt);
@@ -1579,7 +1579,7 @@ export function buildGothamCity(scene) {
   const cars = street.cars;
 
   return {
-    trafficReady:street.trafficReady,sky, moonLight, reflection, fleet, batmobile, jokermobile, ranRed: street.ranRed, pedestrianSpeedLimit:street.pedestrianSpeedLimit, pedestrianBlocked:street.pedestrianBlocked, responderMayProceed:street.responderMayProceed, sabotageSignals:street.sabotageSignals, updateDistricts: camera=>districts.update(camera,shadowCell), bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar: street.takeCar, leaveCar: street.leaveCar, preserveCar: street.preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
+    trafficReady:street.trafficReady,sky, moonLight, reflection, fleet, batmobile, jokermobile, ranRed: street.ranRed, pedestrianSpeedLimit:street.pedestrianSpeedLimit, pedestrianBlocked:street.pedestrianBlocked, responderMayProceed:street.responderMayProceed, sabotageSignals:street.sabotageSignals, updateDistricts: (camera,shadowRefresh)=>{districts.update(camera,shadowCell,shadowRefresh);updateVesselViews(camera);}, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar: street.takeCar, leaveCar: street.leaveCar, preserveCar: street.preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
     sportsBounds:()=>parkSports?.movingBounds||[], updatePedestrians: street.updatePedestrians, updateTraffic: street.updateTraffic, civilians:street.civilians, dogs:street.dogs, hitCivilian:street.hitCivilian, reportPanic:street.reportPanic, queueWitnessCall:street.queueWitnessCall, captureWitnessFootage:street.captureWitnessFootage, drainWitnessCalls:street.drainWitnessCalls, holdMedicalVictim:street.holdMedicalVictim, takeMedicalVictim:street.takeMedicalVictim, witnessPosition:street.witnessPosition, interviewWitness:street.interviewWitness, releaseWitness:street.releaseWitness, resetCivilians:street.resetCivilians,
     updateHarbor, updateLighting, boatBounds, islandHalf, mainlandEdge, mainlandOuter, waterLevel, spawnY: ctY + 2
   };

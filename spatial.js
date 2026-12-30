@@ -58,10 +58,12 @@ export function createDistricts(scene) {
     region.visible=frustum.intersectsBox(bounds);
   }
   const previousShadow=new THREE.Vector3();
-  function update(camera,shadowCenter) {
+  let previousRefresh;
+  function update(camera,shadowCenter,shadowRefresh=true) {
     camera.updateMatrixWorld();
     projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
-    if(viewValid&&previousView.equals(projection)&&(!shadowCenter||previousShadow.equals(shadowCenter)))return;
+    if(viewValid&&previousRefresh===shadowRefresh&&previousView.equals(projection)&&(!shadowCenter||previousShadow.equals(shadowCenter)))return;
+    previousRefresh=shadowRefresh;
     if(shadowCenter)previousShadow.copy(shadowCenter);
     previousView.copy(projection);viewValid=true;
     frustum.setFromProjectionMatrix(projection);
@@ -82,9 +84,9 @@ export function createDistricts(scene) {
     for (const { mesh, spans, rangeSq } of batches) {
       let changed = false;
       for (const span of spans) {
-        const active = rangeSq===Infinity ? (span.region.visible||mesh.castShadow&&span.cell.casts) :
+        const active = rangeSq===Infinity ? (span.region.visible||shadowRefresh&&mesh.castShadow&&span.cell.casts) :
           span.cell.visible && span.cell.distanceSq < rangeSq &&
-          (span.region.visible||mesh.castShadow&&span.region.casts);
+          (span.region.visible||shadowRefresh&&mesh.castShadow&&span.region.casts);
         if (active !== span.active) changed = true;
         span.active = active;
       }
@@ -128,7 +130,7 @@ export function indexBounds(boxes) {
   // Bound retained references and preserve the original iteration order.
   const cache=new Array(16);
   let next=0;
-  return (p,radius)=>{
+  const query=(p,radius)=>{
     const x0=cell(p.x-radius),x1=cell(p.x+radius);
     const z0=cell(p.z-radius),z1=cell(p.z+radius);
     if(x0===x1&&z0===z1)return cells.get(x0*1000+z0)?.slice()||[];
@@ -148,4 +150,27 @@ export function indexBounds(boxes) {
     }
     return result;
   };
+  // Visit only cells crossed by a line of sight. Static bounds are inserted
+  // into every cell they touch, including objects exactly on an edge.
+  query.someAlongSegment=(a,b,predicate)=>{
+    const dx=b.x-a.x,dz=b.z-a.z;
+    let x=cell(a.x),z=cell(a.z);
+    const endX=cell(b.x),endZ=cell(b.z),stepX=Math.sign(dx),stepZ=Math.sign(dz);
+    const deltaX=dx?58/Math.abs(dx):Infinity,deltaZ=dz?58/Math.abs(dz):Infinity;
+    let boundaryX=dx?((x+(stepX>0?1:0))*58-a.x)/dx:Infinity;
+    let boundaryZ=dz?((z+(stepZ>0?1:0))*58-a.z)/dz:Infinity;
+    const tested=new Set();
+    while(true){
+      const list=cells.get(x*1000+z);
+      if(list)for(const box of list){
+        if(tested.has(box))continue;
+        tested.add(box);
+        if(predicate(box))return true;
+      }
+      if(x===endX&&z===endZ)return false;
+      if(x!==endX&&(z===endZ||boundaryX<=boundaryZ)){x+=stepX;boundaryX+=deltaX;}
+      else{z+=stepZ;boundaryZ+=deltaZ;}
+    }
+  };
+  return query;
 }

@@ -1,6 +1,6 @@
 import {lampLayout,prepareDiabloLamps,updateDiabloLamps} from './vehicleLampLayout.js';
 import {applyVehicleDamage,restoreVehicleVisual,clearDamage} from './vehicleDamage.js?v=103';
-import {prepareTrafficPaint,applyTrafficPaint,disposeTrafficPaint} from './trafficPaint.js';
+import {prepareTrafficPaint,applyTrafficPaint,disposeTrafficPaint,instancedTrafficMaterial} from './trafficPaint.js?v=106';
 import {installParkingDoor,poseParkingDoor} from './parkingDoor.js';
 // Normalize the different authoring axes once. All driving uses local +X.
 const loader=new THREE.GLTFLoader();
@@ -183,9 +183,66 @@ function sharedTrafficPack(){return packPromise||(packPromise=trafficPack());}
 export async function roadServiceModel(){return (await sharedTrafficPack())[5].clone();}
 export async function ambulanceModel(){return (await sharedTrafficPack())[bodies.length].clone();}
 
+// Healthy traffic shares the original meshes, atlases and wheel/door
+// animation. Each source mesh has one draw call across all visible cars of
+// that type; damaged cars continue to use their individually deformed model.
+function createTrafficInstances(scene,prototype,capacity=128){
+  const pose=prototype.clone(),parts=[],materials=new Map(),color=new THREE.Color();
+  let compatible=true;
+  pose.updateMatrixWorld(true);
+  pose.traverseVisible(node=>{
+    if(node.isMesh&&(node.isSkinnedMesh||node.isInstancedMesh||Array.isArray(node.material)||
+      node.material.transparent||node.matrixWorld.determinant()<=0))compatible=false;
+  });
+  if(!compatible)return null;
+  const group=new THREE.Group();group.name='Traffic instances';
+  pose.traverseVisible(node=>{
+    if(!node.isMesh)return;
+    let material=null;
+    let inWheel=false;
+    for(let p=node;p&&p!==pose;p=p.parent)if(p.name==='rolling')inWheel=true;
+    if(!inWheel){
+      if(!materials.has(node.material))materials.set(node.material,instancedTrafficMaterial(node.material));
+      material=materials.get(node.material);
+    }
+    const mesh=new THREE.InstancedMesh(node.geometry,material||node.material,capacity);
+    mesh.castShadow=node.castShadow;mesh.receiveShadow=node.receiveShadow;
+    mesh.frustumCulled=false;mesh.matrixAutoUpdate=false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    if(material)mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(capacity*3),3).setUsage(THREE.DynamicDrawUsage);
+    mesh.count=0;group.add(mesh);parts.push({node,mesh});
+  });
+  scene.add(group);
+  let count=0;
+  return {group,
+    begin(){count=0;},
+    draw(car){
+      if(count===capacity)return false;
+      pose.position.copy(car.mesh.position);pose.rotation.copy(car.mesh.rotation);
+      spin(pose,car.travel??0,true);poseParkingDoor(pose,car.parking?.door||0);
+      pose.updateMatrixWorld(true);
+      color.setHex(car.paint??0x848b91).convertSRGBToLinear();
+      for(const {node,mesh} of parts){
+        mesh.setMatrixAt(count,node.matrixWorld);
+        if(mesh.instanceColor)mesh.setColorAt(count,color);
+      }
+      count++;return true;
+    },
+    end(){
+      group.visible=count>0;
+      for(const {mesh} of parts){
+        mesh.count=count;
+        if(!count)continue;
+        mesh.instanceMatrix.updateRange.count=count*16;mesh.instanceMatrix.needsUpdate=true;
+        if(mesh.instanceColor){mesh.instanceColor.updateRange.count=count*3;mesh.instanceColor.needsUpdate=true;}
+      }
+    }
+  };
+}
+
 // Pool close-up cars. Distant traffic stays in the instanced batches.
 export function fleetViews(scene){
-  const templates=[],lampLayouts=[],pools=names.map(()=>[]),used=new Uint8Array(names.length);
+  const templates=[],lampLayouts=[],instances=[],pools=names.map(()=>[]),used=new Uint8Array(names.length);
   // A damaged vehicle keeps its own detailed view while nearby. Passing
   // traffic cannot reshuffle it into another pool slot and rebuild its dents.
   const damagedViews=new Map(),usedDamaged=new Set();
@@ -201,6 +258,7 @@ export function fleetViews(scene){
     if(i===10)prepareDiabloLamps(model);
     if(i<4||i===6)installParkingDoor(model,bounds.x/2,bounds.z/2,bounds.y,i===6?'citybus_baked':['Cubara','Liga','Lexus_Is250_2_tga_baseColor','Terra'][i],i===6);
     templates[i]=model;
+    if(i<8)instances[i]=createTrafficInstances(scene,model);
     // The first slot owns the actual paint shader for this model. It can
     // be compiled before the first time the car drives into camera range.
     const view=prepareTrafficPaint(model.clone());
@@ -211,7 +269,7 @@ export function fleetViews(scene){
     pending.push(standalone(key).then(m=>register(m,i)));
   }
   const ready=Promise.all(pending.map(job=>job.catch(console.error)))
-    .then(()=>pools.map(pool=>pool[0]).filter(Boolean));
+    .then(()=>[...pools.map(pool=>pool[0]),...instances.map(batch=>batch?.group)].filter(Boolean));
   let serial=0;
   return {
     ready,
@@ -231,10 +289,11 @@ export function fleetViews(scene){
       this.setVariant(car,index);
     },
     updateBounds(car){applyDimensions(car);car.lampLayout=lampLayouts[car.variant];},
-    begin(){used.fill(0);usedDamaged.clear();},
+    begin(){used.fill(0);usedDamaged.clear();for(const batch of instances)batch?.begin();},
     draw(car,observer,controlled,signal,blink){
       const i=car.variant,prototype=templates[i],d=car.mesh.position.distanceToSquared(observer);
       if(!prototype || (car!==controlled && d>(i>=8?34:75)**2))return false;
+      if(!car.damage&&instances[i]?.draw(car))return true;
       let view;
       if(car.damage){
         let entry=damagedViews.get(car);
@@ -259,6 +318,7 @@ export function fleetViews(scene){
       return true;
     },
     end(){
+      for(const batch of instances)batch?.end();
       pools.forEach((pool,i)=>{for(let j=used[i];j<pool.length;j++)pool[j].visible=false;});
       for(const car of damagedViews.keys())if(!usedDamaged.has(car))discardDamaged(car);
     }

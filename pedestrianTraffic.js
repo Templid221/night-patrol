@@ -48,21 +48,19 @@ export function createPedestrianTraffic(){
 // A crossing occupies the whole crosswalk until its walkers reach the curb.
 export function createRoadPedestrians(){
   const grid=frameGrid(),cells=grid.cells,size=32;
+  const walkers=frameGrid(),crossings=frameGrid(),fineSize=8;
   const player={position:null,radius:.75};
   const key=(x,z)=>Math.floor(x/size)*10000+Math.floor(z/size);
   let maxRadius=.4;
-  function clear(){grid.clear();maxRadius=.4;}
+  function clear(){grid.clear();walkers.clear();crossings.clear();maxRadius=.4;}
   function setPlayer(position,radius=.75){player.position=position;player.radius=radius;}
   function add(person){
     const p=person.position,id=key(p.x,p.z);
     grid.add(id,person);maxRadius=Math.max(maxRadius,person.radius??.4);
-  }
-  function visit(x,z,callback){
-    const id=key(x,z);
-    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
-      const people=cells.get(id+i*10000+j);
-      if(people)for(const person of people)callback(person);
-    }
+    // Crossers have a special right-of-way rule spanning the entire road.
+    // Other pedestrians need only be tested inside the forward corridor.
+    if(person.crossingAxis)crossings.add(id,person);
+    else walkers.add(Math.floor(p.x/fineSize)*10000+Math.floor(p.z/fineSize),person);
   }
 
   function gapTo(car,person,fx,fz){
@@ -88,7 +86,22 @@ export function createRoadPedestrians(){
   function clearance(car,yaw=car.mesh.rotation.y){
     const p=car.mesh.position,fx=Math.cos(yaw),fz=-Math.sin(yaw);
     let gap=gapTo(car,player,fx,fz);
-    visit(p.x,p.z,person=>{gap=Math.min(gap,gapTo(car,person,fx,fz));});
+    const cx=Math.floor(p.x/size),cz=Math.floor(p.z/size);
+    const coarseKey=cx*10000+cz;
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+      const people=crossings.cells.get(coarseKey+i*10000+j);
+      if(people)for(const person of people)gap=Math.min(gap,gapTo(car,person,fx,fz));
+    }
+    const margin=car.halfD+Math.max(.65,maxRadius+.2);
+    const minX=Math.max((cx-1)*size,p.x+Math.min(0,fx*35)-Math.abs(fz)*margin);
+    const maxX=Math.min((cx+2)*size-1e-8,p.x+Math.max(0,fx*35)+Math.abs(fz)*margin);
+    const minZ=Math.max((cz-1)*size,p.z+Math.min(0,fz*35)-Math.abs(fx)*margin);
+    const maxZ=Math.min((cz+2)*size-1e-8,p.z+Math.max(0,fz*35)+Math.abs(fx)*margin);
+    const x1=Math.floor(maxX/fineSize),z0=Math.floor(minZ/fineSize),z1=Math.floor(maxZ/fineSize);
+    for(let i=Math.floor(minX/fineSize);i<=x1;i++)for(let j=z0;j<=z1;j++){
+      const people=walkers.cells.get(i*10000+j);
+      if(people)for(const person of people)gap=Math.min(gap,gapTo(car,person,fx,fz));
+    }
     return gap;
   }
   function safeSpeed(gap,dt){

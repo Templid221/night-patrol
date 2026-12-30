@@ -66,14 +66,20 @@ export function lampMist(pool){
       uniform float time;
       varying vec3 localEye,entry;
       void main(){
-        vec3 ray=normalize(entry-localEye);
         float depth=length(localEye);
+        if(depth>=112.)discard;
+        vec3 ray=normalize(entry-localEye);
         float light=0.;
         for(int i=0;i<8;i++){
           vec3 p=entry+ray*(float(i)+.5)*.77;
           float h=-p.y;
-          float radius=.2+.52*max(h,0.);
-          float falloff=1.-smoothstep(.05,1.,length(p.xz-vec2(0.,.51*h))/radius);
+          // Samples outside this volume have exactly zero contribution.
+          if(h<=0.||h>=6.)continue;
+          float radius=.2+.52*h;
+          vec2 offset=p.xz-vec2(0.,.51*h);
+          float radialSquared=dot(offset,offset);
+          if(radialSquared>=radius*radius)continue;
+          float falloff=1.-smoothstep(.05,1.,sqrt(radialSquared)/radius);
           float haze=.87+.13*sin(p.x*2.+p.z+time*.7)*cos(p.y*1.7-time*.3);
           light+=falloff*haze*smoothstep(0.,.26,h)*(1.-smoothstep(4.,6.,h))/(1.+.22*h*h);
         }

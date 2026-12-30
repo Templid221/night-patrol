@@ -27,7 +27,19 @@ export function createCrowdPanic({solids,traffic,bridges,waterfront}){
     const r=Math.max(Math.abs(x),Math.abs(z));
     return waterfront.length<2||r<waterfront[0]-.3||r>waterfront[1]+.3;
   }
-  function destination(key,position,state){
+  function destination(key,position,state,time){
+    // Route searches test dozens of collision samples. Keep the selected
+    // short waypoint until the next search; the walker still checks the
+    // actual movement against pedestrians, traffic and props each frame.
+    const plan=state.plan;
+    if(plan&&time<plan.until&&(position.x-plan.goal.x)**2+(position.z-plan.goal.z)**2>.16){
+      return plan.goal;
+    }
+    const goal=search(key,position,state);
+    state.plan={goal,until:time+.12+(Math.abs(state.id)%7)*.012};
+    return goal;
+  }
+  function search(key,position,state){
     const {x,y,z}=position;
     const bridge=bridges.find(b=>{
       const long=b.sign*((b.axis==='x'?x:z)-b.sign*b.islandHalf);

@@ -1,23 +1,23 @@
 import {merge} from './mergeGeometry.js';
-import {gaitState,stepGait,impactPose} from './npcMotion.js';
+import {gaitState,stepGait,impactPose} from './npcMotion.js?v=106';
 import {createCrimeFootage} from './crimeFootage.js';
 import {createWitnessCalls} from './witnessCalls.js?v=100';
-import {createCrowdPanic} from './crowdPanic.js';
+import {createCrowdPanic} from './crowdPanic.js?v=106';
 import {sportsFootprint} from './parkSports.js?v=103';
 import {playAreas,createDogModels} from './parkActivities.js';
 import {lampLayout} from './vehicleLampLayout.js';
 import {streetSolids,pedestrianSpace} from './streetCollision.js?v=105';
 import {crowdDetail} from './crowdDetail.js?v=93';
 import {createTireSpray} from './tireSpray.js?v=87';
-import {fixtures,lampMist} from './streetDetail.js?v=86';
+import {fixtures,lampMist} from './streetDetail.js?v=106';
 import {roadClosures,directedLane} from './trafficControl.js?v=99';
-import {fleetViews} from './fleetModels.js?v=103';
+import {fleetViews} from './fleetModels.js?v=106';
 import {createCurbParking} from './curbParking.js?v=90';
 import {createTransitStops} from './transitStops.js';
 import {createParkingPeople} from './parkingPeople.js?v=102';
-import {trafficPaints,paintForTrafficId} from './trafficPaint.js';
+import {trafficPaints,paintForTrafficId} from './trafficPaint.js?v=106';
 import {updateBrakeLights,resetVehicleLights} from './vehicleLights.js';
-import {createPedestrianTraffic,createRoadPedestrians} from './pedestrianTraffic.js?v=104';
+import {createPedestrianTraffic,createRoadPedestrians} from './pedestrianTraffic.js?v=106';
 import {createTrafficPass} from './trafficPass.js?v=90';
 import {createTrafficTurns} from './trafficTurns.js?v=90';
 import { junctions, signalMounts, trafficGrid } from './junctions.js?v=104';
@@ -543,12 +543,14 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
   const cars = [], nearbyBlocks = [];
   let time = 0, lastX, lastZ;
   let personScale=1,personWidth=1,personOriginX=0,personOriginY=0,personOriginZ=0,personLift=0;
+  let lastStampYaw=NaN,lastStampCos=1,lastStampSin=0;
   function stamp(mesh, x, y, z, yaw, color, tilt = 0, heightScale = 1, roll = 0) {
     if(mesh.count>=mesh.instanceMatrix.count)return;
     // Write the scaled YXZ basis straight to the instance buffer. Most
     // accessories have no roll or tilt, so only evaluate those when needed.
     const a=tilt?Math.cos(tilt):1,b=tilt?Math.sin(tilt):0;
-    const c=Math.cos(yaw),d=Math.sin(yaw);
+    if(yaw!==lastStampYaw){lastStampYaw=yaw;lastStampCos=Math.cos(yaw);lastStampSin=Math.sin(yaw);}
+    const c=lastStampCos,d=lastStampSin;
     const e=roll?Math.cos(roll):1,f=roll?Math.sin(roll):0;
     const w=personWidth,h=personScale*heightScale;
     const i=mesh.count++,m=mesh.instanceMatrix.array,k=i*16;
@@ -899,7 +901,8 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     return limit;
   }
   const oldTrafficPosition=new THREE.Vector3();
-  let spawnClock=0;
+  let spawnCredit=0,spawnCursor=0;
+  const spawnProbe={mesh:new THREE.Object3D()};
   function updateTraffic(dt, observer,freeRoam=false,drivenSpeed=0,onFoot=false,playerRadius=.75) {
     time+=dt;
     mist.time.value=time;
@@ -1126,21 +1129,25 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     // Limit each route to its intended free-flow population. Delayed cars
     // keep their IDs and slots, so new traffic cannot accumulate behind them.
     const relocated=observer.distanceToSquared(lastTrafficObserver)>150**2;
-    spawnClock+=dt;
-    if(relocated || spawnClock>=0.18){
-      spawnClock=0;
-      lastTrafficObserver.copy(observer);
+    lastTrafficObserver.copy(observer);
+    // Spread the 180 ms road scan across simulation frames. Relocation
+    // still fills the whole arrival area immediately.
+    spawnCredit+=dt*routes.length/.18;
+    const scans=relocated?routes.length:Math.min(routes.length,Math.floor(spawnCredit));
+    if(scans){
+      spawnCredit=relocated?0:spawnCredit-scans;
       routePopulation.clear();
       for(const car of active.values())
         routePopulation.set(car.bridgeRoute,(routePopulation.get(car.bridgeRoute)||0)+1);
       // Rebuild only traffic entering the visible area. Stable IDs keep
       // delayed vehicles from respawning on top of their own queues.
-      const probe=vehicle();
-      routes.forEach((route,index)=>{
+      const probe=spawnProbe;
+      for(let scan=0;scan<scans;scan++){
+        const index=(spawnCursor+scan)%routes.length,route=routes[index];
         const across=route.axis==='x'?observer.z:observer.x;
         const delta=across-route.offset;
         const radius=Math.sqrt(Math.max(0,390**2-delta**2-observer.y**2));
-        if(radius<=0)return;
+        if(radius<=0)continue;
         const along=route.axis==='x'?observer.x:observer.z;
         const visibleLength=Math.max(0,Math.min(route.maxAlong,along+radius)-Math.max(route.minAlong,along-radius));
         const capacity=Math.ceil(2*visibleLength/(freeRoam?136:106))+1;
@@ -1154,8 +1161,8 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
           const cycle=2*((route.maxAlong-route.minAlong)/probe.speed+Math.PI*laneRadius/4);
           probe.routeTime=time+(i+route.phase)*cycle/route.count;
           updateBridgeCar(probe,0);
-          const approach=signals.approach(probe);
           views.setVariant(probe,variant);
+          const approach=signals.approach(probe);
           const distance=probe.mesh.position.distanceToSquared(observer);
           if (distance>390**2 || (!relocated && distance<310**2) || (priorityLanes.length&&yieldToResponder(probe)) ||
             traffic.occupied(probe.mesh.position.x,probe.mesh.position.z,probe.mesh.position.y,7,probe) || traffic.blocked(probe) || roadPedestrians.blocked(probe) ||
@@ -1174,7 +1181,8 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
           traffic.reserve(car);
           views.updateBounds(car);cars.push(car);
         }
-      });
+      }
+      spawnCursor=(spawnCursor+scans)%routes.length;
     }
     trafficRenderCount=cars.length;
     const visibleFleet=fleet.filter(car=>car.mesh.visible!==false);
@@ -1227,7 +1235,16 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
   const caneShaft=pool(new THREE.CylinderGeometry(.017,.024,1,8),std(0x4b3523),450);
   const caneGrip=pool(new THREE.SphereGeometry(1,8,5),std(0x2d2621),450);
   const caneTip=pool(new THREE.SphereGeometry(.035,6,5),std(0x151719),450);
-  const socialWalks=[],socialGroups=new Map(),handTransitions=new Map();
+  const socialWalks=[],socialPosePool=[],socialGroups=new Map(),handTransitions=new Map();
+  function queuePerson(x,y,z,yaw,phase,id,key,seated,refreshment,role,groupType,look,state,reaction,dogWalker,activity){
+    const index=socialWalks.length;
+    const person=socialPosePool[index]??={};
+    person.x=x;person.y=y;person.z=z;person.yaw=yaw;person.phase=phase;person.id=id;person.key=key;
+    person.seated=seated;person.refreshment=refreshment;person.role=role;person.groupType=groupType;
+    person.look=look;person.state=state;person.reaction=reaction;person.dogWalker=dogWalker;person.activity=activity;
+    person.member=0;person.jump=0;person.dog=person.link=person.linkPose=person.conversation=null;
+    socialWalks.push(person);return person;
+  }
   const crowdAssignments=new Map();
   function gatherCrimeWitnesses(observer){
     const zones=scene.userData.crimeSceneCrowds||[],used=new Set(),next=new Map();
@@ -1319,7 +1336,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     return role==='adult'&&groupType==='solo'&&id%2===0&&
       /^(block:|river:|park:path:)/.test(key);
   }
-  function prepareDogs(){
+  function prepareDogs(camera){
     for(const person of socialWalks){
       if(!person.dogWalker)continue;
       const {x,y,z,yaw,key,id}=person,c=Math.cos(yaw),s=Math.sin(yaw);
@@ -1338,7 +1355,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
       if(!sample){sample={position:new THREE.Vector3(),radius:.51,height:.85};dogSamples.push(sample);}
       sample.key=dogKey;sample.position.set(pet.x,pet.y,pet.z);sample.yaw=pet.yaw;sample.visible=true;
       dogs.push(sample);roadPedestrians.add(sample);
-      dogModels.draw(pet,hand,id,time);
+      if(!camera||inView(pet.x,pet.y,pet.z,3.5)||inView(x,y,z,3.5))dogModels.draw(pet,hand,id,time);
     }
   }
   function prepareSocialPoses(){
@@ -1393,10 +1410,8 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     }
     for(const [key,transition] of handTransitions)if(time-transition.seen>1)handTransitions.delete(key);
   }
-  function partySpacing(party,member){
-    if(party.roles.length===1)return {back:0,lateral:0};
-    return {back:member===2?1.2:0,lateral:member%2?.43:-.43};
-  }
+  const soloSpacing={back:0,lateral:0},groupSpacing=[{back:0,lateral:-.43},{back:0,lateral:.43},{back:1.2,lateral:-.43}];
+  function partySpacing(party,member){return party.roles.length===1?soloSpacing:groupSpacing[member];}
   const flavors=[0xffe4ad,0xff9aaf,0xa8edbf,0xb98f6b,0xb8bbfb];
   const tones=[0x915940,0xe4b796,0xc48661,0x764634,0xefc2aa];
   const civilians=[],civilianState=new Map();
@@ -1487,17 +1502,26 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
   }
   // Stable, evenly distributed household types. Members share the same route
   // and pace, with children and older adults following their companions.
-  const householdTypes=['family','couple','friends','grandparents','solo'];
-  function household(index){
-    const kind=householdTypes[((index%5)+5)%5];
-    const roles=kind==='family'?['parent','child','parent']:kind==='grandparents'?['elder','elder']:kind==='solo'?['adult']:['adult','adult'];
-    return {kind,roles,speed:kind==='grandparents'?.93:kind==='family'?1.15:1.38};
-  }
+  const householdTypes=[
+    {kind:'family',roles:['parent','child','parent'],speed:1.15},
+    {kind:'couple',roles:['adult','adult'],speed:1.38},
+    {kind:'friends',roles:['adult','adult'],speed:1.38},
+    {kind:'grandparents',roles:['elder','elder'],speed:.93},
+    {kind:'solo',roles:['adult'],speed:1.38}
+  ];
+  function household(index){return householdTypes[((index%5)+5)%5];}
+  const looks=Array.from({length:101},(_,index)=>{
+    const seed=index/100;
+    return {
+      child:{height:.61+seed*.19,width:.72+seed*.09,elder:false},
+      elder:{height:.87+seed*.11,width:.91+seed*.16,elder:true},
+      seated:{height:.94+seed*.12,width:.87+seed*.23,elder:false},
+      adult:{height:.85+seed*.28,width:.87+seed*.23,elder:false}
+    };
+  });
   function appearance(id,role,seated){
-    const seed=Math.abs(Math.imul(id+7,2654435761))%101/100;
-    if(role==='child')return {height:.61+seed*.19,width:.72+seed*.09,elder:false};
-    if(role==='elder')return {height:.87+seed*.11,width:.91+seed*.16,elder:true};
-    return {height:seated?.94+seed*.12:.85+seed*.28,width:.87+seed*.23,elder:false};
+    const look=looks[Math.abs(Math.imul(id+7,2654435761))%101];
+    return look[role==='child'||role==='elder'?role:seated?'seated':'adult'];
   }
   function walk(x,y,z,yaw,phase,id,key,seated=false,refreshment=0,crossingAxis=null,crossingCenter=0,role='adult',groupType='solo',activity=null) {
     const state=civilianState.get(key);
@@ -1524,7 +1548,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
       }
       if(!seated||panicState.stood){
         const start=walkers.get(key)||panicState.position;
-        const goal=panic.destination(key,start,panicState);
+        const goal=panic.destination(key,start,panicState,time);
         ({x,y,z,yaw}=goal);seated=false;refreshment=0;activity={kind:'flee'};
       }
     }
@@ -1606,8 +1630,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
       if(call.interviewer)yaw=Math.atan2(call.interviewer.x-x,call.interviewer.z-z);
     }
     if(call&&call.age>=1.65){activity={kind:call.age<6?'witnessPhone':call.interviewer?'witnessInterview':'witnessWait',callAge:call.age};refreshment=0;}
-    const person={x,y,z,yaw,phase,id,key,seated,refreshment,role,groupType,look,state,reaction,dogWalker,activity};
-    socialWalks.push(person);
+    const person=queuePerson(x,y,z,yaw,phase,id,key,seated,refreshment,role,groupType,look,state,reaction,dogWalker,activity);
     if(!seated&&!panicState&&!call&&!recorder&&!gathering&&groupType!=='solo'){
       const groupKey=key.slice(0,key.lastIndexOf(':'));
       person.member=Number(key.slice(key.lastIndexOf(':')+1));
@@ -1642,7 +1665,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     const seated=['swing','slide','slideReady'].includes(kind);
     recordCivilian('sports:'+key,p.x,p.y,p.z,yaw,id,null,0);
     const sample=civilians[civilians.length-1];sample.height=1.82*look.height;sample.radius=.34*look.width;sample.role=role;
-    socialWalks.push({x:p.x,y:p.y,z:p.z,yaw,phase:actor.phase||0,id,key:'sports:'+key,seated,refreshment:0,role,groupType:'solo',look,activity:actor});
+    queuePerson(p.x,p.y,p.z,yaw,actor.phase||0,id,'sports:'+key,seated,0,role,'solo',look,null,null,false,actor);
   }
   // A world-space sphere includes raised hands, props and open umbrellas.
   // Reflecting its center across the street tests the planar camera too.
@@ -2186,7 +2209,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
       const p=assignment.position;
       walk(p.x,p.y,p.z,0,0,assignment.id,assignment.key,false,0,null,0,assignment.role,assignment.groupType);
     }
-    prepareSocialPoses();prepareDogs();
+    prepareSocialPoses();prepareDogs(camera);
     for(const person of socialWalks)renderWalker(person,camera);
     dogModels.end();upload(playBall);upload(playBallStripe);upload(witnessPhone);upload(witnessScreen);
     walkers.end();parkingPeople.end();detail.end();

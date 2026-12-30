@@ -449,7 +449,7 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
       const type = i % prototypes.length;
       const [length, width] = dimensions[type];
       const root = new THREE.Group();
-      const hull = prototypes[type].clone();
+      const hull = new THREE.Group();
       const wake = new THREE.Mesh(wakeGeometry, wakeMaterial);
       wake.rotation.x = -Math.PI / 2;
       wake.position.set(0, 0.025, -length * 0.52 - length);
@@ -458,6 +458,42 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
       root.position.y = waterLevel;
       scene.add(root);
       boats.push({ root, hull, type, lane, total, length,width, distance: (i + 0.35) * total / boatCount, phase: rand() * Math.PI * 2 });
+    }
+  }
+
+  // The wake stays an individually sorted transparent object. Hulls are
+  // opaque, so all visible boats of each type can share their draw calls.
+  const vesselBatches=prototypes.map((prototype,type)=>{
+    const count=boats.filter(boat=>boat.type===type).length;
+    return prototype.children.map(part=>{
+      part.updateMatrix();
+      const mesh=new THREE.InstancedMesh(part.geometry,part.material,count);
+      mesh.frustumCulled=false;mesh.matrixAutoUpdate=false;mesh.count=0;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      scene.add(mesh);
+      return {mesh,matrix:part.matrix.clone()};
+    });
+  });
+  const vesselFrustum=new THREE.Frustum(),vesselProjection=new THREE.Matrix4();
+  const vesselSphere=new THREE.Sphere(new THREE.Vector3(),1),vesselMatrix=new THREE.Matrix4();
+  function updateVesselViews(camera){
+    vesselFrustum.setFromProjectionMatrix(vesselProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    for(const parts of vesselBatches)for(const {mesh} of parts)mesh.count=0;
+    for(const boat of boats){
+      const {root,hull,length,type}=boat;
+      vesselSphere.center.copy(root.position);vesselSphere.radius=length+5;
+      let visible=vesselFrustum.intersectsSphere(vesselSphere);
+      if(!visible){vesselSphere.center.y*=-1;visible=vesselFrustum.intersectsSphere(vesselSphere);}
+      if(!visible)continue;
+      root.updateMatrixWorld(true);
+      for(const {mesh,matrix} of vesselBatches[type]){
+        vesselMatrix.multiplyMatrices(hull.matrixWorld,matrix);
+        mesh.setMatrixAt(mesh.count++,vesselMatrix);
+      }
+    }
+    for(const parts of vesselBatches)for(const {mesh} of parts){
+      mesh.visible=mesh.count>0;
+      if(mesh.count){mesh.instanceMatrix.updateRange.count=mesh.count*16;mesh.instanceMatrix.needsUpdate=true;}
     }
   }
 
@@ -513,5 +549,5 @@ export function buildHarborTraffic(scene, { islandHalf, waterLevel, colliders, e
     return boxes;
   }
   updateVessels(0);
-  return { updateVessels, boatBounds,bridgeRoutes, mainlandEdge, mainlandOuter };
+  return { updateVessels, updateVesselViews, boatBounds,bridgeRoutes, mainlandEdge, mainlandOuter };
 }

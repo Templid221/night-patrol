@@ -1,4 +1,4 @@
-import {makeLeg,registerActor} from './npcMotion.js';
+import {makeLeg,registerActor} from './npcMotion.js?v=106';
 import {createTrafficControl} from './trafficControl.js?v=99';
 // One reusable response team and stretcher, shared by all accident calls.
 export function createAccidentScene(scene){

@@ -16,6 +16,7 @@ try{
   const page=await browser.newPage();
   const errors=[];
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
+  page.on('console',msg=>{if(msg.type()==='error'&&/WebGLProgram|Shader Error|VALIDATE_STATUS/i.test(msg.text()))errors.push(msg.text());});
   await page.evaluateOnNewDocument(()=>{
     let seed=103;
     Math.random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
@@ -66,6 +67,7 @@ try{
     return [ext&&gl.getParameter(ext.UNMASKED_RENDERER_WEBGL),gl.drawingBufferWidth,gl.drawingBufferHeight];
   }));
   const client=await page.createCDPSession();
+  const thresholdFailures=[];
   const starts={roof:[],street:[29,.48,23],park:[181,.48,231],chase:[29,.48,23],drive:[],'car-chase':[],flight:[]};
   await new Promise(r=>setTimeout(r,4000));
   for(const name of scenes){
@@ -88,9 +90,13 @@ try{
       });
     }
     if(name==='drive'||name==='car-chase'){
-      await page.evaluate(()=>{const p=game.jokermobile.mesh.position;game.start(p.x,p.y+.5,p.z+2.8)});
-      await new Promise(r=>setTimeout(r,700));
-      await page.keyboard.press('g');
+      for(const [dx,dz] of [[0,2.8],[0,-2.8],[3.3,0],[-3.3,0]]){
+        if(await page.evaluate(()=>game.driving.car===game.jokermobile))break;
+        if(await page.evaluate(()=>Boolean(game.driving.car)))await page.keyboard.press('g');
+        await page.evaluate(([dx,dz])=>{const p=game.jokermobile.mesh.position;game.start(p.x+dx,p.y+.5,p.z+dz)},[dx,dz]);
+        await new Promise(r=>setTimeout(r,900));
+        await page.keyboard.press('g');
+      }
       if(!await page.evaluate(()=>game.driving.car===game.jokermobile))throw Error('Could not enter vehicle');
     }
     if(pos.length)await page.evaluate(p=>game.start(...p),pos);
@@ -104,12 +110,33 @@ try{
       const {keys,playerPos,civilians}=game;
       const timeout=setTimeout(()=>reject(Error('Gameplay stopped')),duration+10000);
       if(name!=='roof')keys.add('KeyW');
-      let start,last;
+      let start,last,stopped=0,recoverUntil=0,turnUntil=0,turnSide=0;
+      let movingMs=0,movingFrames=0,travel=0,previousX=playerPos.x,previousZ=playerPos.z;
+      const drivingScene=name==='drive'||name==='car-chase';
       const rows=[],spikes=[];
       window.sample=(now,marks,info)=>{
         if(!now)return;
         start??=now;
-        if(last)rows.push([now-last,...marks.slice(1).map((v,i)=>v-marks[i]),info.calls,info.triangles]);
+        if(last){
+          const elapsed=now-last;
+          rows.push([elapsed,...marks.slice(1).map((v,i)=>v-marks[i]),info.calls,info.triangles]);
+          if(drivingScene){
+            const distance=Math.hypot(playerPos.x-previousX,playerPos.z-previousZ);
+            travel+=distance;
+            if(distance>.5*elapsed/1000){movingMs+=elapsed;movingFrames++;}
+            // Use the same driving controls to back out of traffic queues
+            // rather than spending most of the sample stationary.
+            if(now<recoverUntil){keys.delete('KeyW');keys.add('KeyS');}
+            else if(now<turnUntil){
+              keys.delete('KeyS');keys.add('KeyW');keys.add(turnSide?'KeyA':'KeyD');
+            }else{
+              keys.delete('KeyS');keys.delete('KeyA');keys.delete('KeyD');keys.add('KeyW');
+              stopped=distance<.5*elapsed/1000?stopped+elapsed:0;
+              if(stopped>900){stopped=0;recoverUntil=now+850;turnUntil=recoverUntil+650;turnSide=1-turnSide;}
+            }
+          }
+        }
+        previousX=playerPos.x;previousZ=playerPos.z;
         if(marks.at(-1)-marks[0]>20)spikes.push({frame:rows.length,ms:rows.at(-1)?.slice(1,6).map(n=>+n.toFixed(1)),
           programs:game.renderer.info.programs.length,x:Math.round(playerPos.x),damage:game.driving.car?.damage});
         last=now;
@@ -121,15 +148,19 @@ try{
         const worst=rows.reduce((a,b)=>a[0]>b[0]?a:b);
         const slowest=rows.reduce((a,b)=>Math.max(a,b.slice(1,6).reduce((s,t)=>s+t)),0);
         const cops=game.crime.cops.filter(c=>c.siren&&c.mesh.visible).length;
+        const batchedCars=game.scene.children.filter(o=>o.name==='Traffic instances'&&o.visible).reduce((sum,o)=>sum+(o.children[0]?.count||0),0);
         if((name==='chase'||name==='car-chase')&&(!game.crime.heat||!cops))return reject(Error('No active pursuit'));
         if(name==='flight'&&(!game.playerHeli.riding||game.playerHeli.speed<10))return reject(Error('Flight interrupted'));
-        done({name,cops,heat:game.crime.heat,airspeed:game.playerHeli.speed,spikes:spikes.slice(0,6),maxMs:+worst[0].toFixed(2),maxCpu:+slowest.toFixed(2),damage:game.driving.car?.damage,frames:rows.length,fps:+(1000*rows.length/(now-start)).toFixed(2),p50:pct(.5),p95:pct(.95),p99:pct(.99),
+        done({name,cops,batchedCars,travel:+travel.toFixed(1),movingSeconds:+(movingMs/1000).toFixed(1),movingFps:movingMs?+(1000*movingFrames/movingMs).toFixed(2):null,heat:game.crime.heat,airspeed:game.playerHeli.speed,spikes:spikes.slice(0,6),maxMs:+worst[0].toFixed(2),maxCpu:+slowest.toFixed(2),damage:game.driving.car?.damage,frames:rows.length,fps:+(1000*rows.length/(now-start)).toFixed(2),p50:pct(.5),p95:pct(.95),p99:pct(.99),
           over20ms:frames.filter(v=>v>20).length,ms:['simulation','crowd','crime','other','render'].map((_,i)=>avg(i+1)),
           calls:avg(6),triangles:avg(7),rain:game.scene.userData.rainIntensity,people:civilians.length,end:playerPos.toArray().map(Math.round)});
       };
     }),{name,duration:Number(process.env.DURATION||5000)});
     if(result.rain!==(storm?1:.28))throw Error('Forecast setup failed');
     console.log(JSON.stringify(result));
+    if(process.env.TARGET_FPS&&result.fps<Number(process.env.TARGET_FPS))thresholdFailures.push(name+' averaged '+result.fps+' FPS');
+    if(process.env.MAX_SLOW_FRAMES!==undefined&&result.over20ms>Number(process.env.MAX_SLOW_FRAMES))
+      thresholdFailures.push(name+' had '+result.over20ms+' frames longer than 20 ms');
     if(process.env.PROFILE===name){
       const {profile}=await client.send('Profiler.stop');
       const hits=new Map();
@@ -140,5 +171,5 @@ try{
       console.log([...hits].sort((a,b)=>b[1]-a[1]).slice(0,26));
     }
   }
-  if(errors.length)throw Error(errors.join('\n'));
+  if(errors.length||thresholdFailures.length)throw Error([...errors,...thresholdFailures].join('\n'));
 }finally{await browser.close()}

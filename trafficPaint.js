@@ -55,6 +55,36 @@ function atlasMaterial(original,rule){
   return {material,color:paint.value};
 }
 
+// The atlas tint is per instance, while the baked trim and windows retain
+// their original texture colours. The existing uniform path remains for
+// unique vehicles and damaged meshes.
+export function instancedTrafficMaterial(original){
+  const rule=atlasRules[original.name],flat=flatPaints.has(original.name);
+  if(!rule&&!flat)return null;
+  const textured=rule&&original.map;
+  const material=textured?atlasMaterial(original,rule).material:original.clone();
+  if(!textured){
+    material.color.setHex(0xffffff);
+    if(flat)material.map=null;
+  }
+  const compile=material.onBeforeCompile;
+  material.onBeforeCompile=shader=>{
+    compile.call(material,shader);
+    shader.vertexShader=shader.vertexShader.replace('#include <common>',
+      '#include <common>\nvarying vec3 vTrafficPaint;').replace('#include <color_vertex>',
+      THREE.ShaderChunk.color_vertex.replace('vColor.xyz *= instanceColor.xyz;', 'vTrafficPaint = instanceColor;'));
+    if(textured){
+      shader.fragmentShader=shader.fragmentShader.replace('uniform vec3 trafficPaint;','varying vec3 vTrafficPaint;')
+        .replace('trafficPaint*paintShade','vTrafficPaint*paintShade');
+    }else{
+      shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vTrafficPaint;')
+        .replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb *= vTrafficPaint;');
+    }
+  };
+  material.customProgramCacheKey=()=>`traffic-paint-instanced-${original.name}`;
+  return material;
+}
+
 function isWheel(mesh,root){
   for(let p=mesh;p&&p!==root;p=p.parent)if(p.name==='rolling')return true;
   return false;

@@ -1,5 +1,5 @@
 import {createImpactEffects} from './aircraftEffects.js';
-import {normalized} from './fleetModels.js?v=103';
+import {normalized} from './fleetModels.js?v=106';
 
 // One helicopter per district. The same five models are themed for the active role.
 const patrolCenters=[

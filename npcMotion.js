@@ -13,8 +13,12 @@ export function gaitState(seed=0){
 
 // Exact critically damped pose tracking, retaining velocity across changes
 // of target (stop, turn, crouch, recovery).
+const springDecay=new Float64Array(36);
+let springDelta=-1;
 function spring(g,key,velocity,target,rate,dt){
-  const d=g[key]-target,v=g[velocity]||0,k=v+rate*d,f=Math.exp(-rate*dt);
+  if(springDelta!==dt){springDelta=dt;springDecay.fill(0);}
+  const d=g[key]-target,v=g[velocity]||0,k=v+rate*d;
+  const f=springDecay[rate]||(springDecay[rate]=Math.exp(-rate*dt));
   g[key]=target+(d+k*dt)*f;
   g[velocity]=(v-rate*k*dt)*f;
 }
