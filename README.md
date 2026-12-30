@@ -23,3 +23,5 @@ NODE_PATH="$deps/node_modules" WIDTH=1920 WEATHER=storm SCENES=street,drive node
 ```
 
 Use `SCENES` to choose a comma-separated subset. Put driving, pursuit or flight last and run those three in separate sessions. Check `rain` (1 in storms), `heat` (wanted stars), `cops` (visible police units with sirens) and `airspeed` (m/s) alongside FPS. For comparisons, use the same scene order, resolution and duration with other workloads idle. Short samples can vary with system load, traffic and lightning timing.
+
+For a four-star pursuit while driving the Jokermobile, select `SCENES=car-chase`. This raises the wanted level after the normal vehicle boarding action and runs dispatch, vehicle collisions and pursuit AI normally. Use `DURATION=10000` for a longer comparison. Traffic can block the car during the sampled route.

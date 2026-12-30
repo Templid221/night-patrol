@@ -6,7 +6,7 @@ import {createCrowdPanic} from './crowdPanic.js';
 import {sportsFootprint} from './parkSports.js?v=103';
 import {playAreas,createDogModels} from './parkActivities.js';
 import {lampLayout} from './vehicleLampLayout.js';
-import {streetSolids,pedestrianSpace} from './streetCollision.js?v=104';
+import {streetSolids,pedestrianSpace} from './streetCollision.js?v=105';
 import {crowdDetail} from './crowdDetail.js?v=93';
 import {createTireSpray} from './tireSpray.js?v=87';
 import {fixtures,lampMist} from './streetDetail.js?v=86';
@@ -682,22 +682,22 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
   }
 
   const carMatrix=new THREE.Matrix4(),carScale=new THREE.Vector3();
-  const lampPose=new THREE.Object3D(),fleetMotion=new WeakMap();
+  const lampMatrix=new THREE.Matrix4(),lampPosition=new THREE.Vector3(),fleetMotion=new WeakMap();
   const headOn=new THREE.Color(0xfff3d4).multiplyScalar(1.5);
   const tailColor=new THREE.Color(0x701222),brakeColor=new THREE.Color(0xff1427).multiplyScalar(1.6);
   function lamp(batch,car,x,y,z,color){
-    lampPose.position.set(x,y,z).applyQuaternion(car.mesh.quaternion).add(car.mesh.position);
-    lampPose.quaternion.copy(car.mesh.quaternion);
-    lampPose.updateMatrix();
     if(batch.count>=batch.instanceMatrix.count)return;
+    lampPosition.set(x,y,z).applyQuaternion(car.mesh.quaternion).add(car.mesh.position);
+    lampMatrix.setPosition(lampPosition);
     if(color)batch.setColorAt(batch.count,color);
-    batch.setMatrixAt(batch.count++,lampPose.matrix);
+    batch.setMatrixAt(batch.count++,lampMatrix);
   }
   function vehicleSignal(car){
     return car===controlled?car.turnSignal:car.parking?curbParking.signal(car):car.trafficPass?trafficPass.signal(car.trafficPass):car.turnPlan&&(!car.pulledOver||car.turnPlan.progress!=null)?car.turnPlan.side:0;
   }
   function drawVehicleLights(car,native=false){
     if(car.aircraftProxy||car.isAircraftWreck)return;
+    lampMatrix.makeRotationFromQuaternion(car.mesh.quaternion);
     if(car.taxi)lamp(taxiSigns,car,-.20,car.height+.095,0);
     const signal=vehicleSignal(car),blink=Math.floor(time*3)%2===0;
     if(car===controlled)car.signalBlinkTick=Math.floor(time*3);
@@ -732,10 +732,9 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     car.pedestrianSpeed=speed;
   }
   function drawCar(car, observer) {
-    views.updateBounds(car);
     const detailed=views.draw(car,observer,controlled,vehicleSignal(car),Math.floor(time*3)%2===0);
     drawVehicleLights(car,detailed);
-    if(detailed){cars.push(car);return;}
+    if(detailed)return;
     const slot=lights.count++;
     const shell = car.mesh.position.distanceToSquared(observer) < 155**2 ? body : distantCars;
     car.mesh.updateMatrix();
@@ -745,7 +744,6 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     shell.setColorAt(shell.count++, _c.set(car.paint).convertSRGBToLinear());
     if (shell === body) wheels.setMatrixAt(wheels.count++, carMatrix);
     lights.setMatrixAt(slot, carMatrix);
-    cars.push(car);
   }
 
   const priorityLanes=[],playerGoal=new THREE.Vector3();
@@ -912,8 +910,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     if(controlled?.hornTimer)controlled.hornTimer=Math.max(0,controlled.hornTimer-dt);
     collectPriorityLanes(observer,drivenSpeed);
     refreshBlocks(Math.round(observer.x/blockSpacing), Math.round(observer.z/blockSpacing));
-    views.begin();
-    taxiSigns.count=headlamps.count=rearLamps.count=reverseLamps.count=indicators.count=lights.count=cars.length=body.count=wheels.count=distantCars.count=0;
+    cars.length=0;
     signals.advancePriority(time);
     traffic.clear();
     for(const {kit} of closures){
@@ -923,7 +920,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     for (const list of [parked,freeCars]) for (const car of list) {
       if (car !== controlled && car.mesh.position.distanceToSquared(observer)>390**2) continue;
       traffic.reserve(car);
-      drawCar(car,observer);
+      views.updateBounds(car);cars.push(car);
     }
     traffic.reserve(batmobile);traffic.reserve(jokermobile);
     for (const car of fleet) if(car.mesh.visible!==false) traffic.reserve(car);
@@ -1124,7 +1121,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
       if(!car.citationCooldown&&car.actualSpeed*3.6>limit+1)car.speedViolation=9;
       if(!car.citationCooldown&&car.moving&&signals.crossedRed(oldTrafficPosition,car.mesh.position,time))car.redViolation=18;
       traffic.reserve(car);
-      drawCar(car,observer);
+      views.updateBounds(car);cars.push(car);
     }
     // Limit each route to its intended free-flow population. Delayed cars
     // keep their IDs and slots, so new traffic cannot accumulate behind them.
@@ -1175,19 +1172,37 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
           active.set(id,car);
           population++;
           traffic.reserve(car);
-          drawCar(car,observer);
+          views.updateBounds(car);cars.push(car);
         }
       });
     }
-    views.end();
+    trafficRenderCount=cars.length;
     const visibleFleet=fleet.filter(car=>car.mesh.visible!==false);
     cars.push(...visibleFleet,batmobile,jokermobile);
     for(const car of [...visibleFleet,batmobile,jokermobile]){
       if(!car.mesh.visible||car.aircraftProxy||car.isAircraftWreck||car.mesh.position.distanceToSquared(observer)>390**2)continue;
       if(!car.lampLayout&&car.mesh.children.length)car.lampLayout=lampLayout(car.mesh);
-      sampleFleetLights(car,dt);drawVehicleLights(car);
+      sampleFleetLights(car,dt);
     }
     spray(dt,time,cars,observer,controlled);
+  }
+
+  // Simulation retains every car for collisions, dispatch and pedestrians.
+  // The final camera is available here, so only submit visible traffic.
+  let trafficRenderCount=0;
+  function renderTraffic(observer,camera){
+    views.begin();
+    taxiSigns.count=headlamps.count=rearLamps.count=reverseLamps.count=indicators.count=lights.count=body.count=wheels.count=distantCars.count=0;
+    for(let i=0;i<cars.length;i++){
+      const car=cars[i],p=car.mesh.position;
+      const visible=!camera||inView(p.x,p.y+car.height*.5-1,p.z,Math.hypot(car.halfW,car.halfD,car.height)+3);
+      if(i<trafficRenderCount){
+        if(visible||car===controlled||car.damage)drawCar(car,observer);
+      }else if(visible&&car.mesh.visible&&!car.aircraftProxy&&!car.isAircraftWreck&&p.distanceToSquared(observer)<390**2){
+        drawVehicleLights(car);
+      }
+    }
+    views.end();
     for (const batch of [body,wheels,lights,distantCars,indicators,headlamps,rearLamps,reverseLamps,taxiSigns]) upload(batch);
   }
 
@@ -1958,6 +1973,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
   const crossingStates=new Map();
   function updatePedestrians(dt, observer, camera) {
     if(camera)crowdFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    renderTraffic(observer,camera);
     for(const batch of roadBatches)batch.refresh(camera);
     signals.refresh(observer,time,camera?inView:null);
     socialWalks.length=0;socialGroups.clear();dogs.length=0;dogModels.begin();playBall.count=playBallStripe.count=0;

@@ -13,7 +13,7 @@ export const landmarks = [
   {name:'GOTHAM CITY JAIL',x:-348,z:116,accent:0x394451,title:'GOTHAM CITY JAIL  •  DETENTION'}
 ];
 
-export function buildCivic(scene, colliders, bridges, shores,benches) {
+export function buildCivic(scene, colliders, bridges, shores,benches,districts) {
   const box=new THREE.BoxGeometry(), round=new THREE.CylinderGeometry(0.5,0.5,1,12);
   const sphere=new THREE.SphereGeometry(0.5,10,8);
   const solid=new THREE.MeshStandardMaterial({roughness:0.63,metalness:0.18});
@@ -308,12 +308,25 @@ export function buildCivic(scene, colliders, bridges, shores,benches) {
       }
     }
   }
+  // Animated station staff retain writable instance slots. Permanent
+  // railings and street fixtures share the city's view-dependent batches.
+  const animated=new Set();
+  for(const {parts} of stationCrew)for(const {item} of parts)animated.add(item);
+  for(const {sleeve,hand} of gestures){animated.add(sleeve);animated.add(hand);}
   for (const group of batches.values()) {
-    const mesh=new THREE.InstancedMesh(group.geo,group.lit?glow:solid,group.items.length);
+    const material=group.lit?glow:solid;
+    const fixed=group.items.filter(item=>!animated.has(item));
+    districts.add(group.geo,material,fixed.map(item=>item.matrix),Infinity,false,false,
+      fixed.map(item=>new THREE.Color(item.color)));
+    const moving=group.items.filter(item=>animated.has(item));
+    if(!moving.length)continue;
+    const mesh=new THREE.InstancedMesh(group.geo,material,moving.length);
+    mesh.frustumCulled=false;
     group.mesh=mesh;
-    group.items.forEach(({matrix,color},i)=>{
-      mesh.setMatrixAt(i,matrix);
-      mesh.setColorAt(i,new THREE.Color(color));
+    moving.forEach((item,i)=>{
+      item.index=i;
+      mesh.setMatrixAt(i,item.matrix);
+      mesh.setColorAt(i,new THREE.Color(item.color));
     });
     scene.add(mesh);
   }

@@ -8,8 +8,8 @@ const three=resolve(dirname(require.resolve('three')),'..');
 const width=Number(process.env.WIDTH||1280),height=Math.round(width*9/16);
 const scenes=(process.env.SCENES||'roof,street,park,drive').split(',');
 const storm=process.env.WEATHER==='storm';
-if(scenes.slice(0,-1).some(name=>['flight','drive','chase'].includes(name)))
-  throw Error('Run drive, chase or flight as the final scene or in separate runs');
+if(scenes.slice(0,-1).some(name=>['flight','drive','chase','car-chase'].includes(name)))
+  throw Error('Run drive, chase, car-chase or flight as the final scene or in separate runs');
 const browser=await puppeteer.launch({channel:'chrome',headless:true,args:['--enable-gpu','--ignore-gpu-blocklist'],
   defaultViewport:{width,height,deviceScaleFactor:1}});
 try{
@@ -66,7 +66,7 @@ try{
     return [ext&&gl.getParameter(ext.UNMASKED_RENDERER_WEBGL),gl.drawingBufferWidth,gl.drawingBufferHeight];
   }));
   const client=await page.createCDPSession();
-  const starts={roof:[],street:[29,.48,23],park:[181,.48,231],chase:[29,.48,23],drive:[],flight:[]};
+  const starts={roof:[],street:[29,.48,23],park:[181,.48,231],chase:[29,.48,23],drive:[],'car-chase':[],flight:[]};
   await new Promise(r=>setTimeout(r,4000));
   for(const name of scenes){
     const pos=starts[name];
@@ -87,14 +87,14 @@ try{
         h.unit.mesh.position.set(0,350,-220);
       });
     }
-    if(name==='drive'){
+    if(name==='drive'||name==='car-chase'){
       await page.evaluate(()=>{const p=game.jokermobile.mesh.position;game.start(p.x,p.y+.5,p.z+2.8)});
       await new Promise(r=>setTimeout(r,700));
       await page.keyboard.press('g');
       if(!await page.evaluate(()=>game.driving.car===game.jokermobile))throw Error('Could not enter vehicle');
     }
     if(pos.length)await page.evaluate(p=>game.start(...p),pos);
-    if(name==='chase')await page.evaluate(()=>game.crime.raise('Benchmark pursuit',4));
+    if(name==='chase'||name==='car-chase')await page.evaluate(()=>game.crime.raise('Benchmark pursuit',4));
     if(name!=='roof')await new Promise(r=>setTimeout(r,1800));
     if(process.env.PROFILE===name){
       await client.send('Profiler.enable');
@@ -121,7 +121,7 @@ try{
         const worst=rows.reduce((a,b)=>a[0]>b[0]?a:b);
         const slowest=rows.reduce((a,b)=>Math.max(a,b.slice(1,6).reduce((s,t)=>s+t)),0);
         const cops=game.crime.cops.filter(c=>c.siren&&c.mesh.visible).length;
-        if(name==='chase'&&(!game.crime.heat||!cops))return reject(Error('No active pursuit'));
+        if((name==='chase'||name==='car-chase')&&(!game.crime.heat||!cops))return reject(Error('No active pursuit'));
         if(name==='flight'&&(!game.playerHeli.riding||game.playerHeli.speed<10))return reject(Error('Flight interrupted'));
         done({name,cops,heat:game.crime.heat,airspeed:game.playerHeli.speed,spikes:spikes.slice(0,6),maxMs:+worst[0].toFixed(2),maxCpu:+slowest.toFixed(2),damage:game.driving.car?.damage,frames:rows.length,fps:+(1000*rows.length/(now-start)).toFixed(2),p50:pct(.5),p95:pct(.95),p99:pct(.99),
           over20ms:frames.filter(v=>v>20).length,ms:['simulation','crowd','crime','other','render'].map((_,i)=>avg(i+1)),

@@ -5,9 +5,9 @@ import {personalCars} from './fleetModels.js?v=103';
 import {createBatmobile} from './batmobile.js';
 import {brickPaving,wetAsphalt} from './paving.js?v=88';
 export { landmarks };
-import {buildCivic, landmarks, districtSites} from './civic.js?v=102';
-import { createDistricts } from './spatial.js?v=104';
-import { buildStreetLife } from './streetLife.js?v=104';
+import {buildCivic, landmarks, districtSites} from './civic.js?v=105';
+import { createDistricts } from './spatial.js?v=105';
+import { buildStreetLife } from './streetLife.js?v=105';
 import { buildHarborTraffic, BRIDGE_LAYOUT, BRIDGE_DECK_WIDTH, shoreSegments } from './harborTraffic.js?v=104';
 
 function createSeededRandom(seed) {
@@ -580,7 +580,7 @@ export function buildGothamCity(scene) {
   const sidewalkMat = brickPaving();
   const updateWater = buildGothamHarbor(scene, islandHalf, waterLevel, sidewalkMat, solidBounds);
   const { updateVessels, boatBounds, bridgeRoutes, mainlandEdge, mainlandOuter } = buildHarborTraffic(scene, { districts, islandHalf, waterLevel, colliders, envMap, asphalt:streetMat, paving:sidewalkMat });
-  const {update:updateCivic,fleet} = buildCivic(scene, colliders, bridgeRoutes, [islandHalf, mainlandEdge, mainlandOuter],benches);
+  const {update:updateCivic,fleet} = buildCivic(scene, colliders, bridgeRoutes, [islandHalf, mainlandEdge, mainlandOuter],benches,districts);
   const updateHarbor = (dt,rider) => {
     updateCivic(dt);
     updateWater(dt);
@@ -1561,16 +1561,12 @@ export function buildGothamCity(scene) {
   addCreatorBalloon();
 
   const curbGeo = new THREE.BoxGeometry(1, 1, 1);
-  const curbMesh = new THREE.InstancedMesh(curbGeo, curbMat, curbInstances.length);
-  curbInstances.forEach((c, i) => {
+  const curbMatrices=curbInstances.map(c => {
     _sidewalkPos.set(c.x, c.y, c.z); _sidewalkQuat.identity(); _sidewalkScale.set(c.w, c.h, c.d);
     solidBounds(c.x,c.z,c.w,c.d,c.y-c.h/2,c.y+c.h/2,true);
-    curbMesh.setMatrixAt(i, new THREE.Matrix4().compose(_sidewalkPos, _sidewalkQuat, _sidewalkScale));
+    return new THREE.Matrix4().compose(_sidewalkPos, _sidewalkQuat, _sidewalkScale);
   });
-  curbMesh.instanceMatrix.needsUpdate = true;
-  curbMesh.frustumCulled = false;
-  curbMesh.receiveShadow = true;
-  scene.add(curbMesh);
+  districts.add(curbGeo,curbMat,curbMatrices,Infinity,false,true);
 
   streetMesh.receiveShadow = true;
 

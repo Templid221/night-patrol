@@ -6,7 +6,7 @@ export function createDistricts(scene) {
   const size = 116;
   const previousView=new THREE.Matrix4();
   let viewValid=false;
-  function add(geometry, material, matrices, range, cast, receive) {
+  function add(geometry, material, matrices, range, cast, receive, colors=null) {
     if (!matrices.length) return;
     const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
     mesh.frustumCulled = false;
@@ -16,7 +16,7 @@ export function createDistricts(scene) {
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     scene.add(mesh);
     const groups = new Map();
-    for (const matrix of matrices) {
+    for (const [index,matrix] of matrices.entries()) {
       const x = Math.round(matrix.elements[12] / size), z = Math.round(matrix.elements[14] / size);
       const key = x * 1000 + z;
       if (!cells.has(key)) cells.set(key, {
@@ -24,25 +24,26 @@ export function createDistricts(scene) {
       });
       const cell = cells.get(key);
       if (!groups.has(cell)) groups.set(cell, []);
-      groups.get(cell).push(matrix);
+      groups.get(cell).push({matrix,index});
     }
     const spans = [];
-    if((!cast||range===Infinity)&&!geometry.boundingBox)geometry.computeBoundingBox();
+    if(!geometry.boundingBox)geometry.computeBoundingBox();
     for (const [cell, list] of groups) {
       const data = new Float32Array(list.length * 16);
-      list.forEach((m, i) => m.toArray(data, i * 16));
+      list.forEach(({matrix}, i) => matrix.toArray(data, i * 16));
+      const tint=colors?new Float32Array(list.length*3):null;
+      if(tint)list.forEach(({index},i)=>colors[index].toArray(tint,i*3));
       // Nearby cells used to submit even the streets behind the camera.
-      // Keep shadow casters in the original set. Share conservative bounds
+      // Retain shadow casters in the moonlight volume. Share conservative bounds
       // across low street fixtures and separately across taller structures.
-      let region=null;
-      if(!cast||range===Infinity){
-        const box=new THREE.Box3();
-        for(const matrix of list)box.union(bounds.copy(geometry.boundingBox).applyMatrix4(matrix));
-        region=cell[range===Infinity?'permanent':box.max.y<32?'street':'high']??={box:new THREE.Box3(),visible:true};
-        region.box.union(box.expandByScalar(2));
-      }
-      spans.push({ cell, data, region, active: false });
+      const box=new THREE.Box3();
+      for(const {matrix} of list)box.union(bounds.copy(geometry.boundingBox).applyMatrix4(matrix));
+      const category=range===Infinity?'permanent':cast?'caster':box.max.y<32?'street':'high';
+      const region=cell[category]??={box:new THREE.Box3(),visible:true};
+      region.box.union(box.expandByScalar(2));
+      spans.push({ cell, data, tint, region, active: false });
     }
+    if(colors)mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(matrices.length*3),3).setUsage(THREE.DynamicDrawUsage);
     batches.push({ mesh, spans, rangeSq:range*range });
     viewValid=false;
     matrices.length = 0;
@@ -73,13 +74,17 @@ export function createDistricts(scene) {
       // from its snapped target, including the far corners. Retain every
       // potential caster there even when the camera faces away.
       if(cell.permanent)cell.casts=!shadowCenter||cell.permanent.box.distanceToPoint(shadowCenter)<400;
-      if(cell.visible){updateRegion(cell.street);updateRegion(cell.high);}
+      if(cell.visible){
+        updateRegion(cell.street);updateRegion(cell.high);updateRegion(cell.caster);
+        if(cell.caster)cell.caster.casts=!shadowCenter||cell.caster.box.distanceToPoint(shadowCenter)<400;
+      }
     }
     for (const { mesh, spans, rangeSq } of batches) {
       let changed = false;
       for (const span of spans) {
         const active = rangeSq===Infinity ? (span.region.visible||mesh.castShadow&&span.cell.casts) :
-          span.cell.visible && span.cell.distanceSq < rangeSq && (!span.region||span.region.visible);
+          span.cell.visible && span.cell.distanceSq < rangeSq &&
+          (span.region.visible||mesh.castShadow&&span.region.casts);
         if (active !== span.active) changed = true;
         span.active = active;
       }
@@ -88,6 +93,7 @@ export function createDistricts(scene) {
       let offset = 0;
       for (const span of spans) if (span.active) {
         attr.array.set(span.data, offset);
+        if(span.tint)mesh.instanceColor.array.set(span.tint,offset/16*3);
         offset += span.data.length;
       }
       mesh.visible = offset > 0;
@@ -95,6 +101,10 @@ export function createDistricts(scene) {
       if (offset) {
         attr.updateRange.count = offset;
         attr.needsUpdate = true;
+        if(mesh.instanceColor){
+          mesh.instanceColor.updateRange.count=offset/16*3;
+          mesh.instanceColor.needsUpdate=true;
+        }
       }
     }
   }

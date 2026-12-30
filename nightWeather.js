@@ -165,7 +165,12 @@ export function nightWeather(scene,renderer,reflection){
     const auto=scene.autoUpdate;
     if(auto){
       scene.updateWorldMatrix(false,false);
-      for(const root of scene.children)if(root.visible)root.updateMatrixWorld(true);
+      for(const root of scene.children){
+        if(!root.visible)continue;
+        // Immutable district batches already hold world-space matrices.
+        if(!root.matrixAutoUpdate&&!root.matrixWorldNeedsUpdate&&!root.children.length)continue;
+        root.updateMatrixWorld(true);
+      }
       scene.autoUpdate=false;
     }
     try{

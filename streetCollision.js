@@ -2,8 +2,9 @@
 // Index once after the city has installed its last props, including kiosks.
 const cell=(x,z,size)=>Math.floor(x/size)*10000+Math.floor(z/size);
 export function streetSolids(boxes,temporary=()=>[]){
-  const grid=new Map(),size=12;
+  const grid=new Map(),size=8;
   let indexed=0;
+  const vehicleQueries=new WeakMap();
   function refresh(){
     while(indexed<boxes.length){
       const b=boxes[indexed++];
@@ -42,7 +43,16 @@ export function streetSolids(boxes,temporary=()=>[]){
     return false;
   }
   function vehicle(car,p,yaw){
-    return blocked(p.x,p.y,p.z,car.halfW+.06,car.halfD+.06,car.height,yaw,false);
+    // The static geometry does not move. Waiting traffic often repeats
+    // exactly the same sweep sample on consecutive simulation ticks.
+    let query=vehicleQueries.get(car);
+    if(query&&query.revision===indexed&&query.x===p.x&&query.y===p.y&&query.z===p.z&&
+      query.yaw===yaw&&query.w===car.halfW&&query.d===car.halfD&&query.h===car.height)return query.hit;
+    const hit=blocked(p.x,p.y,p.z,car.halfW+.06,car.halfD+.06,car.height,yaw,false);
+    if(!query){query={};vehicleQueries.set(car,query);}
+    query.revision=indexed;query.x=p.x;query.y=p.y;query.z=p.z;query.yaw=yaw;
+    query.w=car.halfW;query.d=car.halfD;query.h=car.height;query.hit=hit;
+    return hit;
   }
   return {refresh,blocked,vehicle};
 }
