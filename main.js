@@ -1,4 +1,4 @@
-import {animateActors} from './npcMotion.js?v=107';
+import {animateActors} from './npcMotion.js?v=112';
 import {createWeather} from './weatherCycle.js?v=108';
 import {nightWeather} from './nightWeather.js?v=108';
 import {applyVehicleDamage,glassTextures} from './vehicleDamage.js?v=107';
@@ -12,15 +12,15 @@ import {poseMissionAction} from './missionActions.js?v=85';
 import {equipment} from './equipment.js?v=110';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
-import {createIntro} from './intro.js?v=107';
-import {createCrimeSystem} from './crimeSystem.js?v=110';
+import {createIntro} from './intro.js?v=112';
+import {createCrimeSystem} from './crimeSystem.js?v=112';
 import { createDriving } from './driving.js?v=107';
 import { createMinimap } from './minimap.js?v=68';
 import { indexBounds } from './spatial.js?v=108';
 import { buildZipline, createRush } from './transit.js?v=89';
-import { buildGothamCity, landmarks } from './city.js?v=110';
+import { buildGothamCity, landmarks } from './city.js?v=112';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
-import { createLocomotion } from './locomotion.js?v=111';
+import { createLocomotion } from './locomotion.js?v=112';
 import { buildRiggedBatman } from './batmanRig.js?v=101';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=53';
 

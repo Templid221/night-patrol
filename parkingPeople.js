@@ -1,4 +1,4 @@
-import {stepGait,gaitState} from './npcMotion.js?v=107';
+import {stepGait,gaitState} from './npcMotion.js?v=112';
 // Small reusable articulated passenger rigs. Ambient street crowds continue
 // to render as instances; only passengers close to a parking event use joints.
 export function createParkingPeople(scene){
@@ -27,13 +27,14 @@ export function createParkingPeople(scene){
       sleeves.push(part(arm,coats[0],0,-.15,0,.9,.31,.9,capsule));elbow.position.y=-.30;arm.add(elbow);
       sleeves.push(part(elbow,coats[0],0,-.14,.015,.75,.28,.75,capsule));
       hands.push(part(elbow,skins[0],0,-.31,.025,.066,.09,.055));arms.push({arm,elbow});
-      const leg=new THREE.Group(),knee=new THREE.Group();
+      const leg=new THREE.Group(),knee=new THREE.Group(),foot=new THREE.Group();
       leg.position.set(side*.115,-.05,0);hips.add(leg);
       part(leg,0x232735,0,-.20,0,1.05,.42,1.05,capsule);
       knee.position.y=-.41;leg.add(knee);
       part(knee,0x232735,0,-.17,0,.90,.35,.9,capsule);
-      part(knee,0x15191f,0,-.36,.055,.16,.12,.27,box);
-      legs.push({leg,knee});
+      foot.position.y=-.36;knee.add(foot);
+      part(foot,0x15191f,0,0,.055,.16,.12,.27,box);
+      legs.push({leg,knee,foot});
     }
     return {root,hips,torso,jacket,head,hair,sleeves,hands,arms,legs};
   }
@@ -52,9 +53,11 @@ export function createParkingPeople(scene){
     a.torso.rotation.set(.40*seat+.17*reach+gait.lean*(1-seat),gait.twist,-.12*seat+gait.bank*(1-seat));
     for(let i=0;i<2;i++){
       const f=gait.feet[i],stride=-f.arm;
-      const {leg,knee}=a.legs[i],{arm,elbow}=a.arms[i];
+      const {leg,knee,foot}=a.legs[i],{arm,elbow}=a.arms[i];
       leg.rotation.set(f.thigh*(1-seat)-1.10*seat,0,f.roll*(1-seat));
       knee.rotation.x=f.knee*(1-seat)+1.32*seat;
+      foot.rotation.set((f.pitch-leg.rotation.x-knee.rotation.x)*(1-seat),
+        (f.poseYaw-p.yaw)*(1-seat),-f.roll*(1-seat));
       arm.rotation.x=.36*stride*(1-seat)-1.05*reach*(i===0?1:.22)-.20*seat;
       arm.rotation.z=(i===0?1:-1)*.13;
       elbow.rotation.x=-.15-.78*reach*(i===0?1:.22)-.45*seat;

@@ -26,25 +26,24 @@ export function createLocomotion(b,model,hipHeight){
       elbow:b[prefix+'Elbow']||b['fa'+suffix],a:shin.position.length(),c:foot.position.length(),
       anchor:vec(),target:vec(),locked:false,yaw:0,poseYaw:0,roll:0,contactWeight:0};
   });
-  if(!joker){
-    const vertices=model.geometry?.attributes.position,indices=model.geometry?.attributes.skinIndex;
-    for(const l of legs){
-      let heel=Infinity,toe=-Infinity;
-      if(vertices&&indices){
-        const footIndex=l.side>0?11:12;
-        const ankleZ=hips.position.z+l.thigh.position.z+l.shin.position.z+l.foot.position.z;
-        // Select the rigid sole vertices assigned to this foot bone.
-        const bottom=-model.position.y/scale-hipHeight/scale;
-        for(let i=0;i<vertices.count;i++){
-          if(indices.getX(i)!==footIndex||vertices.getY(i)>bottom+.075)continue;
-          const z=vertices.getZ(i)-ankleZ;
-          heel=Math.min(heel,z);toe=Math.max(toe,z);
-        }
+  const skin=model.isSkinnedMesh?model:model.children.find(child=>child.isSkinnedMesh);
+  const vertices=skin?.geometry.attributes.position,indices=skin?.geometry.attributes.skinIndex;
+  for(const l of legs){
+    let heel=Infinity,toe=-Infinity;
+    if(vertices&&indices){
+      const footIndex=skin.skeleton.bones.indexOf(l.foot);
+      const ankleZ=hips.position.z+l.thigh.position.z+l.shin.position.z+l.foot.position.z;
+      // Select the rigid sole vertices assigned to this foot bone.
+      const bottom=-model.position.y/scale-hipHeight/scale;
+      for(let i=0;i<vertices.count;i++){
+        if(indices.getX(i)!==footIndex||vertices.getY(i)>bottom+.075)continue;
+        const z=vertices.getZ(i)-ankleZ;
+        heel=Math.min(heel,z);toe=Math.max(toe,z);
       }
-      const length=toe-heel;
-      l.heel=Number.isFinite(length)&&length>.05?heel+length*.12:-.12;
-      l.toe=Number.isFinite(length)&&length>.05?toe-length*.13:.18;
     }
+    const length=toe-heel;
+    l.heel=Number.isFinite(length)&&length>.05?heel+length*.12:-.12;
+    l.toe=Number.isFinite(length)&&length>.05?toe-length*.13:.18;
   }
   const joints=[];
   function joint(bone,mass,kick,tip){
@@ -107,7 +106,7 @@ export function createLocomotion(b,model,hipHeight){
     goal.multiplyScalar(d).sub(pole).normalize().applyQuaternion(inv.copy(thigh.quaternion).invert());
     shin.quaternion.slerp(q.setFromUnitVectors(tmp.copy(foot.position).normalize(),goal),blend);
     parent.multiply(thigh.quaternion).multiply(shin.quaternion).invert();
-    q.setFromAxisAngle(up,joker?(l.locked?l.yaw:lastYaw):l.poseYaw).multiply(inv.setFromAxisAngle(across,lift));
+    q.setFromAxisAngle(up,l.poseYaw).multiply(inv.setFromAxisAngle(across,lift));
     foot.quaternion.slerp(parent.multiply(q),blend);
   }
 
@@ -163,7 +162,7 @@ export function createLocomotion(b,model,hipHeight){
     return Number.isFinite(floor)?floor:pos.y;
   }
 
-  function batContact(l,dt,pos,yaw,speed,sprint,stride,colliders){
+  function groundContact(l,dt,pos,yaw,speed,sprint,stride,colliders){
     // A deliberate walk has overlapping support; a sprint releases earlier
     // so the legs can cycle without holding the character back.
     const stance=THREE.MathUtils.lerp(.53,.29,sprint);
@@ -260,13 +259,12 @@ export function createLocomotion(b,model,hipHeight){
     pitch=damp(pitch,ground?clamp(accel.z*.0025,-.12,.15):0,12,dt);
     turn=damp(turn,clamp(delta/dt,-4,4),10,dt);
     // Distance drives cadence. Fast strides spend less of each cycle planted.
-    const stride=joker?2.92+sprint*2.55:2.62+sprint*2.8;
+    const stride=joker?2.48+sprint*2.68:2.62+sprint*2.8;
     if(ground)phase=(phase+distance/stride)%1;
     const cycle=tau*phase,twist=-Math.sin(cycle-.15)*weight*(joker?.122:.09);
     if(ground){
       hips.rotation.set(0,-twist,Math.cos(cycle)*weight*.026);
-      const hipDrop=joker ? .04+.112*weight-.038*weight*Math.cos(cycle*2) :
-        .024+(.055+.025*sprint)*weight-.035*weight*Math.cos(cycle*2);
+      const hipDrop=.024+(.055+.025*sprint)*weight-.035*weight*Math.cos(cycle*2);
       hips.position.y=basePos.y-(hipDrop+.29*bend)/scale;
       b.chest.rotation.y=twist*1.95-turn*.038;
       b.chest.rotation.x+=pitch+.34*anticipation+.14*bend+sprint*.12;
@@ -285,39 +283,9 @@ export function createLocomotion(b,model,hipHeight){
     }
     for(const l of legs){
       if(!ground){l.locked=false;l.contactWeight=0;continue;}
-      if(!joker){batContact(l,dt,pos,yaw,speed,sprint,stride,colliders);continue;}
-      const stance=1.04/stride,half=stance*.5;
-      const t=(phase+(l.side<0?.5:0)+half)%1;
-      const swing=clamp((t-stance)/(1-stance),0,1);
-      const lift=Math.sin(Math.PI*swing)*weight;
-      const reach=Math.min(.55,stride*half)*weight;
-      // Warp the stance arc to the distance the collision solver allowed.
-      const offset=t<stance?clamp((half-t)*stride,-reach,reach):reach*(2*smoothstep(swing,0,1)-1);
-      l.target.copy(l.rest).applyQuaternion(heading).add(pos).addScaledVector(dir,offset);
-      // Sample only surfaces near the current support plane, including ramps.
-      let floor=-Infinity;
-      for(const box of colliders){
-        const {x,z}=l.target;
-        const y=box.bridgeDeck?box.surfaceY(x,z):
-          x>=box.min.x&&x<=box.max.x&&z>=box.min.z&&z<=box.max.z?box.max.y:null;
-        if(y!==null && Math.abs(y-pos.y)<.32)floor=Math.max(floor,y);
-      }
-      l.target.y=(Number.isFinite(floor)?floor:pos.y)+l.rest.y+lift*(.21+.33*sprint);
-      const contact=t<stance || speed<.12;
-      if(!contact || Math.abs(l.anchor.y-l.target.y)>.32 ||
-         l.anchor.distanceToSquared(l.target)>.24 || Math.cos(yaw-l.yaw)<.85)l.locked=false;
-      if(contact && !l.locked){
-        l.anchor.copy(l.target);l.locked=true;l.yaw=yaw;
-      }
-      if(l.locked){
-        // Release a trailing foot at a stop instead of freezing in a split.
-        if(speed<.12 && l.anchor.distanceToSquared(l.target)>.012)
-          l.anchor.lerp(l.target,1-Math.exp(-14*dt));
-        l.target.copy(l.anchor);
-      }
-      solve(l,lift*(.35+.42*sprint)*(1-swing),plant);
+      groundContact(l,dt,pos,yaw,speed,sprint,stride,colliders);
     }
-    if(ground&&!joker){
+    if(ground){
       let drop=0;
       for(const l of legs){
         if(!l.locked)continue;

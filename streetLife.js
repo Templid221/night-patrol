@@ -1,6 +1,6 @@
 import {stationBays,reservesBay} from './stationParking.js';
 import {merge} from './mergeGeometry.js';
-import {gaitState,stepGait,impactPose} from './npcMotion.js?v=107';
+import {gaitState,stepGait,impactPose} from './npcMotion.js?v=112';
 import {createCrimeFootage} from './crimeFootage.js';
 import {createWitnessCalls} from './witnessCalls.js?v=100';
 import {createCrowdPanic} from './crowdPanic.js?v=107';
@@ -15,7 +15,7 @@ import {roadClosures,directedLane} from './trafficControl.js?v=109';
 import {fleetViews} from './fleetModels.js?v=107';
 import {createCurbParking} from './curbParking.js?v=110';
 import {createTransitStops} from './transitStops.js';
-import {createParkingPeople} from './parkingPeople.js?v=107';
+import {createParkingPeople} from './parkingPeople.js?v=112';
 import {trafficPaints,paintForTrafficId} from './trafficPaint.js?v=106';
 import {updateBrakeLights,resetVehicleLights} from './vehicleLights.js';
 import {createPedestrianTraffic,createRoadPedestrians} from './pedestrianTraffic.js?v=109';
@@ -1886,8 +1886,10 @@ export function buildStreetLife(scene, { stations,parkSports,puddleAt, fleet, ba
       const ky=f?.kneeY??(.466+.5*lift);
       segment(x,y,z,yaw,c,s,(hip+kx)*.5,.826+bob,f?.hipZ??0,ky,knee,pants);
       segment(x,y,z,yaw,c,s,(kx+fx)*.5,ky,knee,ankle,foot,pants);
-      const shoeYaw=f?.lock?f.yaw:yaw;
-      stamp(shoes,x+c*fx+s*foot+.047*Math.sin(shoeYaw),y+ankle-.026,z-s*fx+c*foot+.047*Math.cos(shoeYaw),shoeYaw,undefined,f?.pitch??lift);
+      const shoeYaw=f?.poseYaw??yaw,pitch=f?.pitch??lift;
+      const shoeFront=.047*Math.cos(pitch)-.026*Math.sin(pitch)*look.height/look.width;
+      const shoeY=-.026*Math.cos(pitch)-.047*Math.sin(pitch)*look.width/look.height;
+      stamp(shoes,x+c*fx+s*foot+shoeFront*Math.sin(shoeYaw),y+ankle+shoeY,z-s*fx+c*foot+shoeFront*Math.cos(shoeYaw),shoeYaw,undefined,pitch);
       if(side===umbrellaSide&&sheltered)continue;
       if(filming){
         const lift=.025*Math.sin(time*1.2+id),height=hy-.26+lift;

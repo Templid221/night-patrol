@@ -2,13 +2,13 @@
 // position. The same solver feeds instance matrices and articulated meshes.
 const {clamp,smoothstep}=THREE.MathUtils, tau=2*Math.PI;
 const styles={
-  adult:[1.44,.11,.10],child:[1.35,.17,.15],elder:[1.09,.065,.068],
-  police:[1.54,.105,.082],medic:[1.32,.085,.072],fire:[1.24,.09,.06],
-  criminal:[1.62,.135,.14]
+  adult:[1.44,.11,.10,.55],child:[1.35,.17,.15,.51],elder:[1.09,.065,.068,.60],
+  police:[1.54,.105,.082,.53],medic:[1.32,.085,.072,.56],fire:[1.24,.09,.06,.58],
+  criminal:[1.62,.135,.14,.52]
 };
 export function gaitState(seed=0){
   return {phase:((seed*.618)%1+1)%1,weight:0,lean:0,bank:0,turn:0,drop:0,
-    feet:[{side:-1},{side:1}],speed:0};
+    feet:[{side:-1},{side:1}],speed:0,supportDrop:0,grade:0,stepOffset:0};
 }
 
 // Exact critically damped pose tracking, retaining velocity across changes
@@ -26,12 +26,19 @@ function spring(g,key,velocity,target,rate,dt){
 export function stepGait(g,dt,x,y,z,yaw,role,height=1,width=1,bend=0,air=0,spacing=.108,pose=true){
   dt=clamp(dt,.001,.1);
   const dx=x-(g.x??x),dz=z-(g.z??z),distance=Math.hypot(dx,dz);
-  const reset=g.x===undefined || distance>Math.max(.75,dt*13) || Math.abs(y-g.y)>.45;
+  const rise=y-(g.y??y);
+  const reset=g.x===undefined || distance>Math.max(.75,dt*13) || Math.abs(rise)>.54;
   const speed=reset?0:distance/dt/height;
   const delta=reset?0:Math.atan2(Math.sin(yaw-g.yaw),Math.cos(yaw-g.yaw));
   const c=Math.cos(yaw),s=Math.sin(yaw);
-  const [length,clearance,twist]=styles[role]||styles.adult;
-  const run=smoothstep(speed,1.9,5.6),stride=length+run*1.04;
+  const [length,clearance,twist,walkStance]=styles[role]||styles.adult;
+  const run=smoothstep(speed,1.9,5.6),stride=length*.91+run*1.04;
+  const stance=walkStance+(Math.max(.27,walkStance-.23)-walkStance)*run;
+  const grade=!reset&&distance>.003&&Math.abs(rise)<.10?clamp(rise/distance,-.24,.24):0;
+  spring(g,'grade','gradeVelocity',grade,22,dt);
+  if(reset){g.supportDrop=0;g.stepOffset=g.stepVelocity=0;}
+  else if(Math.abs(rise)>.12)g.stepOffset=clamp(g.stepOffset-rise/height,-.23,.23);
+  if(g.stepOffset)spring(g,'stepOffset','stepVelocity',0,18,dt);
   if(!reset && !air)g.phase=(g.phase+distance/(height*stride))%1;
   spring(g,'weight','drive',smoothstep(speed,.04,.84),31,dt);
   spring(g,'turn','spin',clamp(delta/dt,-4,4),15,dt);
@@ -41,52 +48,84 @@ export function stepGait(g,dt,x,y,z,yaw,role,height=1,width=1,bend=0,air=0,spaci
   g.speed=speed;g.x=x;g.y=y;g.z=z;g.yaw=yaw;
   const phase=g.phase*tau;
   g.twist=-Math.sin(phase-.18)*g.weight*twist;
-  g.bob=-.034*g.weight+(.022+.018*run)*Math.cos(phase*2)*g.weight-g.drop;
+  g.bob=-.023*g.weight+(.020+.013*run)*Math.cos(phase*2)*g.weight-g.drop+g.stepOffset;
   const forward=distance? (dx*s+dz*c)/distance:1;
   const lateral=distance? (dx*c-dz*s)/distance:0;
+  let requiredDrop=0;
   for(const f of g.feet){
-    const side=f.side,stance=Math.min(.54,.59/stride);
-    const t=(g.phase+(side<0?.5:0)+stance*.5)%1;
+    const side=f.side,t=(g.phase+(side<0?.5:0)+stance*.5)%1;
+    const progress=clamp(t/stance,0,1);
     const swing=clamp((t-stance)/(1-stance),0,1);
     const lift=Math.sin(Math.PI*swing)*g.weight;
     const reach=stride*stance*.5;
-    const track=(t<stance?stride*(stance*.5-t):reach*(2*smoothstep(swing,0,1)-1))*g.weight*height;
-    const lateralStep=clamp(lateral*track,-.105*width,.105*width);
+    const track=(t<stance?(1-2*progress)*reach:reach*(2*smoothstep(swing,0,1)-1))*g.weight*height;
     const hip=side*spacing*width;
-    let right=hip+lateralStep,front=forward*track;
+    let right=hip+clamp(lateral*track,-.105*width,.105*width),front=forward*track;
     const px=x+c*right+s*front,pz=z-s*right+c*front;
-    const contact=!air && (t<stance||speed<.06);
-    if(!contact||reset||Math.abs(y-f.y)>.15||Math.cos(yaw-f.yaw)<.86||
-       (f.x-px)**2+(f.z-pz)**2>.105*height*height)f.lock=false;
-    if(contact&&!f.lock){f.x=px;f.y=y;f.z=pz;f.yaw=yaw;f.lock=true;}
+    const baseY=y+track*g.grade;
+    const standing=speed<.06;
+    const contact=!air&&(t<stance||standing);
+    const turnError=f.yaw===undefined?0:Math.abs(Math.atan2(Math.sin(yaw-f.yaw),Math.cos(yaw-f.yaw)));
+    if(!contact||reset||Math.abs(y-f.y)>.30*height+.14||turnError>.68||
+       (f.x-px)**2+(f.z-pz)**2>.16*height*height)f.lock=false;
+    if(contact&&!f.lock){f.x=px;f.y=baseY;f.z=pz;f.yaw=yaw;f.lock=true;}
+    let load=0,footY=baseY;
     if(f.lock){
-      right=(f.x-x)*c-(f.z-z)*s;
-      front=(f.x-x)*s+(f.z-z)*c;
+      // Ease into the neutral stance on stops and distribute the turn
+      // between the two feet instead of snapping a planted shoe.
+      if(standing){
+        const blend=1-Math.exp(-11*dt);
+        f.x+=(x+c*hip-f.x)*blend;f.z+=(z-s*hip-f.z)*blend;
+        f.y+=(y-f.y)*blend;
+        f.yaw+=Math.atan2(Math.sin(yaw-f.yaw),Math.cos(yaw-f.yaw))*blend;
+      }
+      load=(standing?1:.80+.20*smoothstep(progress,0,.18)-.29*smoothstep(progress,.78,1))*
+        (1-.35*smoothstep(turnError,.16,.68));
+      const anchorRight=(f.x-x)*c-(f.z-z)*s,anchorFront=(f.x-x)*s+(f.z-z)*c;
+      right+=(anchorRight-right)*load;front+=(anchorFront-front)*load;
+      footY+=(f.y-footY)*load;
     }
-    // Ease out of a planted stride instead of snapping to a neutral stance.
-    if(speed<.06 && !air && f.lock && front*front+(right-hip)**2>.006){
-      const blend=1-Math.exp(-13*dt);
-      f.x+=(x+c*hip-f.x)*blend;f.z+=(z-s*hip-f.z)*blend;
-    }
-    // Contacts and springs above carry state. The knee solve below only
-    // produces this frame's visible pose and can be skipped off camera.
-    if(!pose)continue;
+    // Preserve the support and sole pose off screen so a person returns
+    // to view without a change in pelvis height or an unplanted foot.
+    f.contactWeight=load;
+    f.poseYaw=yaw+(f.lock?Math.atan2(Math.sin(f.yaw-yaw),Math.cos(f.yaw-yaw))*load:0);
+    const heel=-.13*(1-smoothstep(progress,0,.24));
+    const toe=(.22+.13*run)*smoothstep(progress,.60,1);
+    f.pitch=(contact?(standing?0:heel+toe):(.22+.13*run)+(-.13-.22-.13*run)*smoothstep(swing,0,1))*g.weight;
+    if(f.lock)f.pitch-=Math.atan(g.grade)*load;
+    // Rotate the shoe around its planted heel or toe; keep the ankle
+    // travelling with the sole rather than letting it slide over the road.
+    const pivot=(f.pitch<0?-.095:.19)*width,sole=-.094*height;
+    const cp=Math.cos(f.pitch),sp=Math.sin(f.pitch);
+    const shift=pivot*(1-cp)-sole*sp;
+    const angle=f.poseYaw-yaw;
+    right+=Math.sin(angle)*shift;front+=Math.cos(angle)*shift;
     f.xLocal=right/width;f.zLocal=front/width;
-    f.lift=lift*(clearance+.16*run)+air*.12+(f.lock?(f.y-y)/height:0);
-    f.pitch=lift*(1-swing)*.65;
-    f.arm=side*Math.sin(phase-.34)*g.weight*(forward<0?-1:1);
-    f.wrist=side*Math.sin(phase-.76)*g.weight*(forward<0?-1:1);
-    // Equal-length two-link solve with the knee bending forward.
-    // Pelvis leads the chest in the opposite direction.
+    f.lift=lift*(clearance+.16*run)+air*.12+(footY-y+sole*(1-cp)+pivot*sp)/height;
     f.hipZ=g.twist*hip/width;
-    const down=.731+g.bob-f.lift,along=(front-f.hipZ*width)/height;
-    const span=Math.max(.01,Math.hypot(down,along,(right-hip)/height));
-    const flex=Math.sqrt(Math.max(0,.38**2-span*span*.25));
-    f.kneeZ=f.hipZ+(along*.5+flex*down/span)*height/width;
-    f.kneeY=.826+g.bob-down*.5+flex*along/span;
-    f.thigh=-Math.atan2((f.kneeZ-f.hipZ)*width/height,.826+g.bob-f.kneeY);
-    f.knee=-f.thigh-Math.atan2((front-f.kneeZ*width)/height,f.kneeY-.095-f.lift);
-    f.roll=Math.atan2(right-hip,Math.max(.2,down*height));
+    if(f.lock){
+      const along=(front-f.hipZ*width)/height,lateralOffset=(right-hip)/height;
+      const reachY=Math.sqrt(Math.max(.05,.751**2-along**2-lateralOffset**2));
+      requiredDrop=Math.max(requiredDrop,(.731+g.bob-f.lift-reachY)*load);
+    }
+  }
+  spring(g,'supportDrop','supportDropVelocity',clamp(requiredDrop,0,.105),26,dt);
+  g.bob-=g.supportDrop;
+  if(pose){
+    const arm=Math.sin(phase-.34)*g.weight*(forward<0?-1:1);
+    const wrist=Math.sin(phase-.76)*g.weight*(forward<0?-1:1);
+    for(const f of g.feet){
+      f.arm=f.side*arm;f.wrist=f.side*wrist;
+      const hip=f.side*spacing*width,right=f.xLocal*width,front=f.zLocal*width;
+      const down=.731+g.bob-f.lift,along=(front-f.hipZ*width)/height;
+      const span=Math.max(.01,Math.hypot(down,along,(right-hip)/height));
+      const flex=Math.sqrt(Math.max(0,.38**2-span*span*.25));
+      f.kneeZ=f.hipZ+(along*.5+flex*down/span)*height/width;
+      f.kneeY=.826+g.bob-down*.5+flex*along/span;
+      f.thigh=-Math.atan2((f.kneeZ-f.hipZ)*width/height,.826+g.bob-f.kneeY);
+      f.knee=-f.thigh-Math.atan2((front-f.kneeZ*width)/height,f.kneeY-.095-f.lift);
+      f.roll=Math.atan2(right-hip,Math.max(.2,down*height));
+    }
   }
   return g;
 }
@@ -238,7 +277,7 @@ export function animateActors(scene,dt){
       leg.position.y=torso.position.y;leg.position.z=f.hipZ;
       leg.rotation.set(f.thigh+g.lag*.26,0,f.roll,'ZXY');
       knee.rotation.x=f.knee-g.lag*.55;
-      foot.rotation.set(f.pitch-leg.rotation.x-knee.rotation.x,f.lock?f.yaw-g.yaw:0,-f.roll);
+      foot.rotation.set(f.pitch-leg.rotation.x-knee.rotation.x,f.poseYaw-g.yaw,-f.roll);
       const rest=shoulders[i],dy=rest.y-.826;
       arm.position.set(rest.x-g.bank*dy,rest.y+g.bob+rest.x*g.bank,rest.z+tilt*dy-g.twist*rest.x);
       if(a.swing && !down && !kneel && i!==a.busyArm){

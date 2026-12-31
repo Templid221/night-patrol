@@ -1,4 +1,4 @@
-import {makeLeg,registerActor} from './npcMotion.js?v=107';
+import {makeLeg,registerActor} from './npcMotion.js?v=112';
 import {roadServiceModel,spin} from './fleetModels.js?v=107';
 import {clearDamage,recordDamage} from './vehicleDamage.js?v=107';
 

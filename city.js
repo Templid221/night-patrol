@@ -8,7 +8,7 @@ import {addStreetTiles,addStreetRepairs,addTreeSoil} from './streetSurface.js?v=
 export { landmarks };
 import {buildCivic, landmarks, districtSites} from './civic.js?v=105';
 import { createDistricts } from './spatial.js?v=108';
-import { buildStreetLife } from './streetLife.js?v=110';
+import { buildStreetLife } from './streetLife.js?v=112';
 import { buildHarborTraffic, BRIDGE_LAYOUT, BRIDGE_DECK_WIDTH, shoreSegments } from './harborTraffic.js?v=108';
 
 function createSeededRandom(seed) {

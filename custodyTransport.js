@@ -1,4 +1,4 @@
-import {registerActor} from './npcMotion.js?v=107';
+import {registerActor} from './npcMotion.js?v=112';
 // A bounded fleet of reusable prisoner-transport cruisers; prisoners are
 // detached from the mission actor pool so a new crime cannot erase them.
 export function createCustodyTransport(world,{reserveUnit,patrol,nearest,drive,roadY,jail,returnToStation}){
