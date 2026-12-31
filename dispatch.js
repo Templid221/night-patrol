@@ -1,12 +1,13 @@
+import {stationBays} from './stationParking.js';
 import {createCrimeScenes} from './crimeScene.js?v=109';
 import {createAccidentDuty} from './accidentDuty.js?v=85';
-import {createCustodyTransport} from './custodyTransport.js?v=109';
+import {createCustodyTransport} from './custodyTransport.js?v=110';
 import {createTowRoad} from './towRoad.js';
-import {createVehicleRescue} from './vehicleRescue.js?v=109';
+import {createVehicleRescue} from './vehicleRescue.js?v=110';
 import {createAccidentScene} from './accidentScene.js?v=109';
 import {ambulanceModel,spin} from './fleetModels.js?v=107';
 import {overlapsAt} from './junctions.js?v=109';
-import {createResponderRoutes} from './responderRoute.js';
+import {createResponderRoutes,chooseNextRoadLink} from './responderRoute.js';
 import {unlockAudio} from './gameAudio.js';
 // The graph follows avenue centres. The suspension bridges link
 // the two road grids. Routes are recomputed when a unit reaches a junction.
@@ -68,13 +69,7 @@ export function createDispatch(world) {
       paths.set(routeKey,distances);
       if(paths.size>8)paths.delete(paths.keys().next().value);
     }
-    let best=start,bestDistance=Infinity;
-    for(const link of start.links){
-      if(link===previous||start===avoid?.from&&link===avoid.to)continue;
-      const distance=distances.get(link)??Infinity;
-      if(distance<bestDistance){best=link;bestDistance=distance;}
-    }
-    return best;
+    return chooseNextRoadLink(start,distances,avoid,previous);
   }
   const routing=createResponderRoutes({nearest,nextHop,step});
   function roadY(x,z) {
@@ -87,6 +82,7 @@ export function createDispatch(world) {
   const patrol=fleet.find(v=>v.emergency==='police'&&!v.volunteer);
   let engine=fleet.find(v=>v.emergency==='fire'&&!v.volunteer);
   const cops=[patrol,...fleet.filter(unit=>unit.emergency==='police'&&unit.volunteer)];
+  const bays=stationBays(world.stations,step);
   // Keep the second bay available to the player. Reinforcements roll out
   // through the first bay once it clears.
   function reserveUnit(source) {
@@ -100,7 +96,7 @@ export function createDispatch(world) {
     mesh.rotation.set(0,-Math.PI/2,0,'YXZ');
     mesh.visible=false;
     world.scene.add(mesh);
-    return {...source,mesh,lights,claimed:false,siren:false,goal:null,roadLeg:null,returnTarget:null,resumeDriving:false,curb:null,avoid:null};
+    return {...source,mesh,lights,home:source.home.clone(),claimed:false,siren:false,goal:null,roadLeg:null,returnTarget:null,resumeDriving:false,returningToStation:false,stationParked:false,stationBay:null,curb:null,avoid:null};
   }
   for(let i=0;i<3;i++) cops.push(reserveUnit(patrol));
   // Permanently stationed patrols in each mainland district shorten response
@@ -144,9 +140,9 @@ export function createDispatch(world) {
   ambulance.home.copy(hospitalRoad).add(new THREE.Vector3(9,0,3.2));
   ambulance.mesh.position.copy(ambulance.home);
   let nextMedicalCall=0;
-  const custody=createCustodyTransport(world,{reserveUnit,patrol,nearest,drive,roadY,jail:world.stations.find(s=>s.name==='GOTHAM CITY JAIL')});
+  const custody=createCustodyTransport(world,{reserveUnit,patrol,nearest,drive,roadY,returnToStation,jail:world.stations.find(s=>s.name==='GOTHAM CITY JAIL')});
   const towRoad=createTowRoad(world);
-  const rescue=createVehicleRescue(world,{drive,nearest,reserveUnit,engine,towRoad,parkResponder,hitchClear,
+  const rescue=createVehicleRescue(world,{drive,nearest,reserveUnit,engine,towRoad,parkResponder,hitchClear,returnToStation,leaveStation,
     canTow:car=>!car.towedBy&&!([accident,...calls].filter(Boolean).some(call=>
       call.vehicles?.includes(car)&&!call.sceneSafe&&call.phase!=='transport'&&call.phase!=='unload'))});
   const duty=createAccidentDuty(world,incidentCalls,reportAccident,team.control,roadY);
@@ -342,13 +338,14 @@ export function createDispatch(world) {
     const p=accident.pos;
     const staging=[{x:-203,z:-203},{x:1450,z:145},{x:-1450,z:-145},{x:145,z:1450},{x:-145,z:-1450}];
     staging.sort((a,b)=>(a.x-p.x)**2+(a.z-p.z)**2-(b.x-p.x)**2-(b.z-p.z)**2);
-    if(driven!==ambulance&&!ambulance.resumeDriving){
+    if(driven!==ambulance&&!ambulance.mesh.visible){
       const nodes=staging.flatMap(site=>{const origin=nearest(site);return [origin,...origin.links];});
       const free=nodes.find(n=>!fleet.some(v=>v!==ambulance&&v.mesh.visible&&Math.hypot(v.mesh.position.x-n.x,v.mesh.position.z-n.z)<9)&&
         !cars.some(v=>v!==ambulance&&Math.hypot(v.mesh.position.x-n.x,v.mesh.position.z-n.z)<8));
       if(free){ambulance.home.set(free.x,0,free.z);ambulance.mesh.position.copy(ambulance.home);ambulance.goal=free;}
       else ambulance.goal=nearest(ambulance.mesh.position);
     }
+    leaveStation(ambulance);ambulance.headlights=true;
     ambulance.recoveryPass=ambulance.avoid=ambulance.curb=null;ambulance.trafficWait=0;
     ambulance.parkedForResponse=false;ambulance.mesh.visible=true;ambulance.siren=true;ambulance.incidentResponse=true;
   }
@@ -364,7 +361,7 @@ export function createDispatch(world) {
     accident=null;team.hide();ambulance.siren=false;ambulance.incidentResponse=false;ambulance.mesh.visible=ambulance.ready;
     ambulance.serviceBusy=false;ambulance.parkedForResponse=false;
     ambulance.goal=ambulance.roadLeg=ambulance.curb=null;
-    if(delivered)ambulance.resumeDriving=true;
+    if(delivered)returnToStation(ambulance);
   }
   function deploy(unit,alternate=false) {
     if(unit.mesh.visible)return true;
@@ -435,6 +432,68 @@ export function createDispatch(world) {
     if(world.pedestrianBlocked?.(car,spot,yaw)||movementBlocker(unit,p,yaw))return false;
     return !cars.some(other=>other!==car&&other!==unit&&other.mesh.visible!==false&&
       overlapsAt(car,spot,yaw,other,other.mesh.position,other.mesh.rotation.y,.35));
+  }
+  function leaveStation(unit){
+    unit.returningToStation=false;unit.stationParked=false;unit.stationBay=null;unit.stationLastBay=null;unit.stationDestination=null;unit.stationParkingSignal=0;
+  }
+  function returnToStation(unit){
+    unit.siren=false;unit.incidentResponse=false;unit.parkedForResponse=false;unit.resumeDriving=false;
+    if(unit.stationParked||unit.returningToStation)return;
+    unit.returningToStation=true;unit.headlights=true;unit.stationBay=null;unit.stationLastBay=null;unit.stationParkingSignal=0;
+    const p=unit.mesh.position;
+    const destinations=bays.filter(b=>b.kind===unit.emergency);
+    unit.stationDestination=destinations.reduce((best,b)=>!best||Math.hypot(b.stationX-p.x,b.stationZ-p.z)<Math.hypot(best.stationX-p.x,best.stationZ-p.z)?b:best,null);
+    unit.goal=unit.roadLeg=unit.routeDestination=unit.recoveryPass=unit.avoid=null;
+  }
+  function driveToStation(unit,dt){
+    const p=unit.mesh.position;
+    if(!unit.stationBay){
+      const candidates=bays.filter(b=>b.kind===unit.emergency&&b!==unit.stationLastBay&&(!unit.stationDestination||Math.hypot(b.stationX-unit.stationDestination.stationX,b.stationZ-unit.stationDestination.stationZ)<(unit.emergency==='police'?step+.1:1))&&
+        !fleet.some(other=>other!==unit&&other.stationBay&&Math.hypot(other.stationBay.bay.x-b.x,other.stationBay.bay.z-b.z)<7.5));
+      const score=b=>{
+        const cross=b.axis==='x'?'z':'x',axis=b.axis;
+        const heading=axis==='x'?Math.cos(unit.mesh.rotation.y):-Math.sin(unit.mesh.rotation.y);
+        const nearby=Math.abs(p[cross]-b.center)<8&&(b.along-p[axis])*b.sign>=-1&&heading*b.sign>.8;
+        return (p.x-b.stationX)**2+(p.z-b.stationZ)**2+(p.x-b.x)**2*.01+(p.z-b.z)**2*.01-(nearby?1800:0);
+      };
+      candidates.sort((a,b)=>score(a)-score(b));
+      const bay=candidates.find(b=>!blockerAt(unit,new THREE.Vector3(b.x,0,b.z),b.yaw));
+      if(!bay){unit.stationLastBay=null;return;}
+      const target={x:bay.x,z:bay.z,arrival:{axis:bay.axis,sign:bay.sign,
+        entry:{x:bay.axis==='x'?bay.stationX-bay.sign*half:bay.center,
+          z:bay.axis==='z'?bay.stationZ-bay.sign*half:bay.center}}};
+      unit.stationBay={bay,target,parking:false,wait:0};
+    }
+    const state=unit.stationBay,{bay,target}=state,cross=bay.axis==='x'?'z':'x';
+    const yaw=unit.mesh.rotation.y,heading=bay.axis==='x'?Math.cos(yaw):-Math.sin(yaw);
+    const remaining=(bay.along-p[bay.axis])*bay.sign;
+    if(!state.parking&&remaining>=-.3&&remaining<13&&heading*bay.sign>.91&&Math.abs(p[cross]-bay.center)<7){
+      state.parking=true;unit.goal=unit.roadLeg=unit.routeDestination=unit.recoveryPass=null;
+    }
+    if(!state.parking){
+      const before=p.clone();
+      drive(unit,target,dt,11);
+      if(before.distanceToSquared(p)<.0001)state.wait+=dt;else state.wait=0;
+      if(state.wait>32){unit.stationLastBay=bay;unit.stationBay=null;unit.goal=unit.roadLeg=unit.routeDestination=null;}
+      return;
+    }
+    unit.stationParkingSignal=1;
+    const dx=bay.x-p.x,dz=bay.z-p.z,distance=Math.hypot(dx,dz);
+    if(distance<.12&&!movementBlocker(unit,new THREE.Vector3(bay.x,0,bay.z),bay.yaw)){
+      p.set(bay.x,0,bay.z);unit.mesh.rotation.set(0,bay.yaw,0,'YXZ');
+      unit.returningToStation=false;unit.stationParked=true;unit.stationParkingSignal=0;
+      unit.goal=unit.roadLeg=null;unit.headlights=false;unit.actualSpeed=unit.pedestrianSpeed=0;
+      return;
+    }
+    point.copy(p);
+    point[bay.axis]+=Math.sign(bay.along-p[bay.axis])*Math.min(Math.abs(bay.along-p[bay.axis]),dt*2.6);
+    point[cross]+=THREE.MathUtils.clamp(bay[cross]-p[cross],-dt*1.1,dt*1.1);
+    setRoadPosition(unit,point,point.x,point.z);
+    const angle=Math.atan2(p.z-point.z,point.x-p.x);
+    const delta=Math.atan2(Math.sin(angle-bay.yaw),Math.cos(angle-bay.yaw));
+    const parkingYaw=bay.yaw+THREE.MathUtils.clamp(delta,-.35,.35);
+    if(!movementBlocker(unit,point,parkingYaw)){p.copy(point);unit.mesh.rotation.y=parkingYaw;state.wait=0;}
+    else if((state.wait+=dt)>8){unit.stationLastBay=bay;unit.stationBay=null;unit.goal=unit.roadLeg=unit.routeDestination=null;unit.stationParkingSignal=0;}
   }
   function parkResponder(unit,dt){
     unit.parkedForResponse=true;unit.recoveryPass=unit.roadLeg=unit.goal=null;
@@ -510,7 +569,13 @@ export function createDispatch(world) {
     }
     unit.signalWait=0;
     speed=Math.min(speed,world.pedestrianSpeedLimit?.(unit,goal,dt)??Infinity,plan.align?2.5:plan.turn?7.5:Infinity);
-    if(speed<.01)return;
+    if(speed<.01){
+      unit.stationPedestrianWait=(unit.stationPedestrianWait||0)+dt;
+      if(!unit.returningToStation||unit.stationPedestrianWait<2)return;
+      // A stopped driver may inch forward into free space after giving way.
+      // The swept pedestrian footprint still rejects any actual contact.
+      speed=.55;
+    }else unit.stationPedestrianWait=0;
     if(plan.turn)unit.recoveryPass=null;
     if(unit.recoveryPass){
       if(passResponder(unit,dt,speed))return;
@@ -563,7 +628,7 @@ export function createDispatch(world) {
       const stationary=Math.abs(other.pedestrianSpeed||other.actualSpeed||0)<1.25;
       // Make room on the correct half of the street. Never reverse into
       // oncoming traffic or begin an opposing-lane pass at an intersection.
-      if(unit.siren&&!plan.align&&!plan.turn&&(incidentBlocker||stationary)){
+      if((unit.siren||unit.returningToStation&&unit.trafficWait>2.5)&&!plan.align&&!plan.turn&&(incidentBlocker||stationary)){
         const lane=plan.leg.to[cross],side=alongX?direction:-direction;
         const oncoming=Math.cos(unit.mesh.rotation.y-other.mesh.rotation.y)<-.65;
         for(const displacement of [.2,1.15,5.6,-2.2,-4.5]){
@@ -735,7 +800,7 @@ export function createDispatch(world) {
       const wasParked=unit.parkedForResponse;
       unit.accident=Boolean(incident);unit.parkedForResponse=false;
       if(incident){
-        unit.siren=true;release(unit);
+        leaveStation(unit);unit.wasDispatched=true;unit.siren=true;unit.headlights=true;release(unit);
         if(incident.kind==='witness'){
           const p=unit.mesh.position;
           if(incident.sceneStage==='respond'){
@@ -790,8 +855,13 @@ export function createDispatch(world) {
       }
       const responding=response.has(unit);
       unit.siren=responding;
-      if(responding)release(unit);
-      else if(enforceTraffic&&trafficStop(unit,dt))continue;
+      if(responding){leaveStation(unit);unit.wasDispatched=true;unit.headlights=true;release(unit);}
+      else {
+        if((unit.wasDispatched||unit.resumeDriving)&&!unit.stop){unit.wasDispatched=false;returnToStation(unit);}
+        if(unit.returningToStation){driveToStation(unit,dt);continue;}
+        if(unit.stationParked)continue;
+        if(enforceTraffic&&trafficStop(unit,dt)){unit.wasDispatched=true;continue;}
+      }
       if(pursuit&&blind&&responding)continue;
       let target=responding?objective:unit.district?unit.route[unit.routeIndex]:circuit[(index+i)%circuit.length];
       if(unit.volunteer&&!responding&&!unit.resumeDriving)continue;
@@ -805,13 +875,14 @@ export function createDispatch(world) {
     if(engine.mesh.visible&&engine!==driven&&!engine.claimed&&!engine.recoveryPending) {
       const wasResponding=engine.siren;
       engine.siren=Boolean(fire);engine.parkedForResponse=Boolean(fire&&engine.mesh.position.distanceTo(fire)<=(engine.parkedForResponse?19:16));
-      if(wasResponding&&!fire){
-        engine.resumeDriving=true;engine.goal=engine.roadLeg=engine.returnTarget=null;
+      if((wasResponding||engine.resumeDriving)&&!fire){
+        returnToStation(engine);
       }
       if(fire) {
+        leaveStation(engine);engine.headlights=true;
         if(!engine.parkedForResponse)drive(engine,fire,dt,25);
         else parkResponder(engine,dt);
-      } else if(engine.goal&&!engine.resumeDriving) drive(engine,engine.home,dt,12);
+      } else if(engine.returningToStation)driveToStation(engine,dt);
     }
     if(accident){
       accident.age+=dt;
@@ -853,9 +924,19 @@ export function createDispatch(world) {
       }
     }
     custody.update(dt);rescue.update(dt,driven);
+    for(const unit of fleet){
+      if(unit.claimed||unit===driven||unit===duty.cruiser||unit.recoveryPending||unit.towedBy||unit.serviceBusy||unit.onFire||unit.incidentResponse||unit.towing||cops.includes(unit)||unit===engine)continue;
+      if(unit.resumeDriving&&unit.emergency)returnToStation(unit);
+      if(unit.returningToStation){
+        const p=unit.mesh.position,x=p.x,z=p.z;
+        driveToStation(unit,dt);
+        const distance=Math.hypot(p.x-x,p.z-z);
+        unit.travel=(unit.travel||0)+distance;unit.pedestrianSpeed=unit.actualSpeed=distance/Math.max(dt,.001);
+      }
+    }
     // Restore autonomous driving after the player exits a vehicle.
     for(const unit of cars){
-      if(!unit.resumeDriving||unit===driven||unit.claimed||unit===duty.cruiser||unit.recoveryPending||unit.towedBy||unit.serviceBusy||unit.onFire)continue;
+      if(!unit.resumeDriving||unit.emergency||unit===driven||unit.claimed||unit===duty.cruiser||unit.recoveryPending||unit.towedBy||unit.serviceBusy||unit.onFire)continue;
       if(cops.includes(unit)||unit===engine&&fire||unit===ambulance&&accident||unit.incidentResponse||unit.towing)continue;
       const p=unit.mesh.position;
       if(!unit.returnTarget||Math.hypot(p.x-unit.returnTarget.x,p.z-unit.returnTarget.z)<11){
@@ -880,7 +961,7 @@ export function createDispatch(world) {
     for(const call of incidentCalls)team.control.clear(call);
     index=0;nextMedicalCall=0;for(const call of calls)if(call.patient)world.scene.remove(call.patient.root);calls.length=incidentCalls.length=0;finishAccident();custody.reset();rescue.reset();
     for(const unit of [...cops,engine]){
-      release(unit);unit.siren=false;unit.accident=false;unit.parkedForResponse=false;unit.recoveryPass=null;unit.disabled=0;unit.goal=unit.roadLeg=unit.curb=unit.avoid=null;
+      release(unit);leaveStation(unit);unit.wasDispatched=false;unit.siren=false;unit.accident=false;unit.parkedForResponse=false;unit.recoveryPass=null;unit.disabled=0;unit.goal=unit.roadLeg=unit.curb=unit.avoid=null;
       if(unit.claimed)continue;
       unit.mesh.position.copy(unit.home);
       unit.mesh.rotation.set(0,-Math.PI/2,0,'YXZ');

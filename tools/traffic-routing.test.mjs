@@ -1,9 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createResponderRoutes} from '../responderRoute.js';
+import {createResponderRoutes,chooseNextRoadLink} from '../responderRoute.js';
 import {createTowRoad} from '../towRoad.js';
 import {directedLane} from '../trafficControl.js';
 import {createRoadPedestrians} from '../pedestrianTraffic.js';
+import {stationBays,reservesBay} from '../stationParking.js';
 
 const nodes=[];
 for(let x=-145;x<=145;x+=58)for(let z=-145;z<=145;z+=58)nodes.push({x,z,links:[]});
@@ -21,8 +22,7 @@ function nextHop(start,target,avoid,previous){
       distances.set(link,distances.get(node)+1);queue.push(link);
     }
   }
-  return start.links.filter(n=>n!==previous&&!(start===avoid?.from&&n===avoid.to))
-    .sort((a,b)=>distances.get(a)-distances.get(b))[0]||start;
+  return chooseNextRoadLink(start,distances,avoid,previous);
 }
 
 test('responders reach junctions and mid-block incidents from every heading',()=>{
@@ -96,4 +96,44 @@ test('turning cars yield to people in their actual travel corridor',()=>{
   assert.equal(pedestrians.clearance(car),Infinity);
   pedestrians.add({position:{x:4,y:0,z:0},radius:.34,crossingAxis:'z',crossingCenter:0});
   assert.ok(pedestrians.clearance(car)<2);
+});
+
+test('station route approaches the requested curb in the right-hand direction',()=>{
+  const routes=createResponderRoutes({nearest,nextHop});
+  const target={x:10,z:35.25,arrival:{axis:'x',sign:1,entry:{x:-29,z:29}}};
+  const unit={mesh:{position:{x:20,z:25.8},rotation:{y:Math.PI}},siren:false};
+  for(let step=0;step<5000;step++){
+    const plan=routes.next(unit,target);
+    const p=unit.mesh.position;
+    if(!plan){
+      assert.equal(unit.roadLeg.axis,'x');
+      assert.equal(unit.roadLeg.sign,1);
+      assert.ok(Math.abs(p.x-target.x)<.5&&p.z>29);
+      return;
+    }
+    const dx=plan.point.x-p.x,dz=plan.point.z-p.z,d=Math.hypot(dx,dz);
+    const amount=Math.min(1,.3/Math.max(.001,d));
+    p.x+=dx*amount;p.z+=dz*amount;
+    unit.mesh.rotation.y=Math.atan2(-dz,dx);
+    routes.accepted(unit,plan);
+  }
+  assert.fail('the directed station approach did not arrive');
+});
+
+test('station bays reserve the outer curb and point with right-hand traffic',()=>{
+  const bays=stationBays([{name:'POLICE HQ',x:-116,z:58},{name:'FIRE STATION',x:116,z:-116},{name:'MERCY HOSPITAL',x:-232,z:-232}],58);
+  for(const kind of ['police','fire','medical','tow'])assert.ok(bays.some(b=>b.kind===kind));
+  for(const bay of bays){
+    const cross=bay.axis==='x'?bay.z:bay.x;
+    assert.equal(Math.sign(cross-bay.center),bay.axis==='x'?bay.sign:-bay.sign);
+    assert.ok(reservesBay(bays,bay.x,bay.z));
+    assert.ok(Math.abs(cross-bay.center)>6&&Math.abs(cross-bay.center)<7);
+  }
+});
+
+test('a return route turns around the block when its destination is behind',()=>{
+  const start=nearest({x:-29,z:29}),previous=nearest({x:29,z:29}),target=nearest({x:87,z:29});
+  const exit=nextHop(start,target,null,previous);
+  assert.equal(exit.x,start.x);
+  assert.notEqual(exit.z,start.z);
 });

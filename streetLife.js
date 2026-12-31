@@ -1,3 +1,4 @@
+import {stationBays,reservesBay} from './stationParking.js';
 import {merge} from './mergeGeometry.js';
 import {gaitState,stepGait,impactPose} from './npcMotion.js?v=107';
 import {createCrimeFootage} from './crimeFootage.js';
@@ -12,14 +13,14 @@ import {createTireSpray} from './tireSpray.js?v=87';
 import {fixtures,lampMist} from './streetDetail.js?v=108';
 import {roadClosures,directedLane} from './trafficControl.js?v=109';
 import {fleetViews} from './fleetModels.js?v=107';
-import {createCurbParking} from './curbParking.js?v=109';
+import {createCurbParking} from './curbParking.js?v=110';
 import {createTransitStops} from './transitStops.js';
 import {createParkingPeople} from './parkingPeople.js?v=107';
 import {trafficPaints,paintForTrafficId} from './trafficPaint.js?v=106';
 import {updateBrakeLights,resetVehicleLights} from './vehicleLights.js';
 import {createPedestrianTraffic,createRoadPedestrians} from './pedestrianTraffic.js?v=109';
 import {createTrafficPass} from './trafficPass.js?v=90';
-import {createTrafficTurns} from './trafficTurns.js?v=109';
+import {createTrafficTurns} from './trafficTurns.js?v=110';
 import { junctions, signalMounts, trafficGrid } from './junctions.js?v=109';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
@@ -108,7 +109,7 @@ function displayGlass(){
   return new THREE.MeshBasicMaterial({map});
 }
 
-export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, jokermobile, districts, blocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes = [], parkLamps=[], outerGridRadius, inland, coast,waterfront=[],benchSeats=[] }) {
+export function buildStreetLife(scene, { stations,parkSports,puddleAt, fleet, batmobile, jokermobile, districts, blocks, billboards, blockSpacing, envMap, colliders, bridgeRoutes = [], parkLamps=[], outerGridRadius, inland, coast,waterfront=[],benchSeats=[] }) {
   const rand = seeded(2024);
   const pick = (arr) => arr[Math.floor(rand() * arr.length)];
   const box = new THREE.BoxGeometry(1, 1, 1), plane = new THREE.PlaneGeometry(1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
@@ -480,8 +481,17 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     const bx=Math.round(x/blockSpacing),bz=Math.round(z/blockSpacing),r=Math.max(Math.abs(bx),Math.abs(bz));
     return (r<=outerGridRadius||r>=inland&&r<=coast)&&!inPark(bx,bz);
   };
-  const busStops=createTransitStops(routes,blockSpacing,isParkingLand);
+  const emergencyBays=stationBays(stations,blockSpacing);
+  const reserved=(x,z)=>reservesBay(emergencyBays,x,z);
+  const busStops=createTransitStops(routes,blockSpacing,(x,z)=>isParkingLand(x,z)&&!emergencyBays.some(b=>Math.round(b.x/blockSpacing)*blockSpacing===x&&Math.round(b.z/blockSpacing)*blockSpacing===z));
   const stopPosts=new Batch(box,std(0x303743,.52,.6));
+  const stationMarkings=new Batch(box,new THREE.MeshStandardMaterial({color:0x9a7735,roughness:.9,polygonOffset:true,polygonOffsetFactor:-2}));
+  for(const bay of new Map(emergencyBays.map(b=>[b.x+':'+b.z,b])).values()){
+    const horizontal=bay.axis==='x';
+    for(const end of [-4.5,4.5])stationMarkings.add(bay.x+(horizontal?end:0),.028,bay.z+(horizontal?0:end),horizontal?.11:2.9,.02,horizontal?2.9:.11);
+    stationMarkings.add(bay.x+(horizontal?0:-Math.sign(bay.x-bay.center)*1.45),.028,bay.z+(horizontal?-Math.sign(bay.z-bay.center)*1.45:0),horizontal?9:.11,.02,horizontal?.11:9);
+  }
+  stationMarkings.build(scene,districts);
   const stopSigns=new Batch(plane,new THREE.MeshBasicMaterial({map:signTexture('BUS STOP','#7fdcff')}));
   const stopBays=new Batch(box,new THREE.MeshStandardMaterial({color:0xc7a047,roughness:.8,polygonOffset:true,polygonOffsetFactor:-2}));
   for(const stop of busStops.stops.values()){
@@ -521,7 +531,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
         car.mesh.position.set(x, 0, z);
         car.mesh.rotation.y = rot;
         car.paint = pick(PAINTS);
-        if(!busStops.reserved(x,z,rot))parked.push(car);
+        if(!reserved(x,z)&&!busStops.reserved(x,z,rot))parked.push(car);
 
       }
     }
@@ -537,7 +547,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     parkingRandom();
     car.mesh.rotation.y = Math.PI;
     car.paint = PAINTS[Math.floor(parkingRandom() * PAINTS.length)];
-    if(!busStops.reserved(car.mesh.position.x,car.mesh.position.z,car.mesh.rotation.y))parked.push(car);
+    if(!reserved(car.mesh.position.x,car.mesh.position.z)&&!busStops.reserved(car.mesh.position.x,car.mesh.position.z,car.mesh.rotation.y))parked.push(car);
   }
 
   [frontage,stairs,rails,recess, glass, door, awning, blade, ...fascia, metal, backing, pole, lampArm, lampHead, lampLens, hydrant, bin].forEach((b) => b.build(scene,districts));
@@ -690,12 +700,12 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
   const turns=createTrafficTurns(routes,blockSpacing,signals,laneRadius,solids.vehicle);
   const pathBlocked=(car,p,yaw,margin)=>movementBlocked(car,car.mesh.position,car.mesh.rotation.y,p,yaw,margin);
   const trafficPass=createTrafficPass({traffic,roadPedestrians,signals,spacing:blockSpacing,laneRadius,pathBlocked});
-  const curbParking=createCurbParking({traffic,roadPedestrians,spacing:blockSpacing,laneRadius,land:isParkingLand,busStops,pathBlocked});
+  const curbParking=createCurbParking({traffic,roadPedestrians,spacing:blockSpacing,laneRadius,land:isParkingLand,busStops,pathBlocked,reserved});
   const parkingPeople=createParkingPeople(scene);
   let nextParkingAttempt=0,nextTransitAttempt=0;
   function takeCar(source) {
     if(source.parking)curbParking.release(source);
-    source.resumeDriving=false;source.roadLeg=null;source.goal=null;source.returnTarget=null;source.routeDestination=null;
+    source.resumeDriving=false;source.returningToStation=false;source.stationParked=false;source.stationBay=null;source.stationParkingSignal=0;source.roadLeg=null;source.goal=null;source.returnTarget=null;source.routeDestination=null;
     if (source.emergency) { controlled=source; source.claimed=true; source.siren=false;source.parkedForResponse=false;source.recoveryPass=null; return source; }
     if(source.owner){controlled=source;return source;}
     const existing = freeCars.includes(source);
@@ -742,7 +752,7 @@ export function buildStreetLife(scene, { parkSports,puddleAt, fleet, batmobile, 
     batch.setMatrixAt(batch.count++,lampMatrix);
   }
   function vehicleSignal(car){
-    return car===controlled?car.turnSignal:car.parking?curbParking.signal(car):car.trafficPass?trafficPass.signal(car.trafficPass):car.turnPlan&&(!car.pulledOver||car.turnPlan.progress!=null)?car.turnPlan.side:car.roadLeg?.turn?.side||0;
+    return car===controlled?car.turnSignal:car.parking?curbParking.signal(car):car.trafficPass?trafficPass.signal(car.trafficPass):car.turnPlan&&(!car.pulledOver||car.turnPlan.progress!=null)?car.turnPlan.side:car.stationParkingSignal||car.roadLeg?.turn?.side||0;
   }
   function drawVehicleLights(car,native=false){
     if(car.aircraftProxy||car.isAircraftWreck)return;

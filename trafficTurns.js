@@ -138,9 +138,9 @@ export function createTrafficTurns(routes,spacing,signals,laneWidth=3.2,staticBl
     // With preemption active, civilian vehicles already in the crossing
     // continue to clear it. Exact swept collision checks protect the
     // responder's path; a car on the opposite side is not a road closure.
-    if(civilian&&!unit.siren)return false;
+    if(civilian&&!unit.siren&&!unit.returningToStation)return false;
     if(civilian?.turnPlan?.progress===null&&unit.siren)clear(civilian,true);
-    if(!unit.siren&&traffic.occupied(node.x,node.z,p.y,10.5,unit))return false;
+    if(!unit.siren&&!unit.returningToStation&&traffic.occupied(node.x,node.z,p.y,10.5,unit))return false;
     responders.set(id,{unit,node,x:p.x,z:p.z,movedAt:time});return true;
   }
   function routeTime(route,along,sign,speed){

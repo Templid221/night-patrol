@@ -2,7 +2,7 @@ import {makeLeg,registerActor} from './npcMotion.js?v=107';
 import {roadServiceModel,spin} from './fleetModels.js?v=107';
 import {clearDamage,recordDamage} from './vehicleDamage.js?v=107';
 
-export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canTow,towRoad,parkResponder,hitchClear}){
+export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canTow,towRoad,parkResponder,hitchClear,returnToStation,leaveStation}){
   const {scene,fleet}=world;
   let tender=reserveUnit(engine);tender.serviceOnly=true;tender.district=true;tender.home=engine.home.clone();
   tender.mesh.visible=false;fleet.push(tender);
@@ -107,15 +107,16 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
       if(!node)return false;
       unit.home.set(node.x,0,node.z);unit.mesh.position.copy(unit.home);unit.goal=node;
     }
+    leaveStation(unit);unit.headlights=true;
     unit.goal=unit.roadLeg=unit.curb=unit.avoid=unit.recoveryPass=unit.blockingRecovery=null;
     unit.mesh.visible=true;unit.siren=true;unit.incidentResponse=true;unit.parkedForResponse=false;
     return true;
   }
-  function deactivate(unit){
+  function deactivate(unit,reset=false){
     hideCrane(unit);unit.siren=false;unit.serviceBusy=false;unit.incidentResponse=false;unit.parkedForResponse=false;
     unit.goal=unit.roadLeg=unit.curb=unit.recoveryPass=null;unit.returnTarget=null;
-    unit.mesh.visible=Boolean(unit.recoveryPending||unit.claimed||(unit.emergency==='tow'&&(!unit.standby||unit.resumeDriving)));
-    if(unit.mesh.visible&&!unit.recoveryPending&&!unit.claimed&&unit.emergency==='tow')unit.resumeDriving=true;
+    if(reset){leaveStation(unit);unit.resumeDriving=false;unit.mesh.visible=Boolean(unit.claimed||unit.emergency==='tow'&&!unit.standby);return;}
+    if(unit.mesh.visible)returnToStation(unit);
   }
   function requeue(job,unit){
     const car=job.car;
@@ -417,8 +418,8 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
       car.onFire=false;car.fireIntensity=0;car.accidentHold=0;car.recoveryRetryAt=0;car.recoveryBlockedOrigin=null;
       if(car.isAircraftWreck)car.clearWreck?.();
     }
-    for(const unit of towUnits){unit.towing=null;unit.retryAfter=0;deactivate(unit);}
-    for(const unit of tenders)deactivate(unit);
+    for(const unit of towUnits){unit.towing=null;unit.retryAfter=0;deactivate(unit,true);}
+    for(const unit of tenders)deactivate(unit,true);
     queue.length=0;jobs.clear();priority.clear();playerRecoveries.clear();fireJob=null;nextBreakdown=0;
     firefighter.visible=spray.visible=mist.visible=false;
   }

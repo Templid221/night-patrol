@@ -1,3 +1,4 @@
+import {depotGrid} from './stationParking.js';
 import {normalized} from './fleetModels.js?v=107';
 
 export function equipment(world){
@@ -28,7 +29,7 @@ export function equipment(world){
   ctx.fillText('REPAIRS   /   AMMO',256,108);
   const sign=new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(canvas),side:THREE.DoubleSide});
   const wall=new THREE.BoxGeometry(4,2.4,0.6),face=new THREE.PlaneGeometry(4,1);
-  for(const [gx,gz] of [[1,0],[-5,-4],[6,7],[24,1],[-24,-1],[1,24],[-1,-24]]){
+  for(const [gx,gz] of depotGrid){
     const pos=new THREE.Vector3(gx*step,0.42,gz*step+19);
     const kiosk=new THREE.Mesh(wall,metal),panel=new THREE.Mesh(face,sign);
     kiosk.position.copy(pos);kiosk.position.y+=1.2;

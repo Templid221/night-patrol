@@ -1,7 +1,7 @@
 import {registerActor} from './npcMotion.js?v=107';
 // A bounded fleet of reusable prisoner-transport cruisers; prisoners are
 // detached from the mission actor pool so a new crime cannot erase them.
-export function createCustodyTransport(world,{reserveUnit,patrol,nearest,drive,roadY,jail}){
+export function createCustodyTransport(world,{reserveUnit,patrol,nearest,drive,roadY,jail,returnToStation}){
   const {scene,fleet}=world,queue=[],units=[];
   const offset=new THREE.Vector3(),door=new THREE.Vector3();
   const jailRoad=new THREE.Vector3(jail.x+29,0,jail.z+29),entrance=new THREE.Vector3(jail.x,.42,jail.z+14);
@@ -29,7 +29,7 @@ export function createCustodyTransport(world,{reserveUnit,patrol,nearest,drive,r
     queue.push({prisoner,escort,position,stage,phase:'respond',age:0});return true;
   }
   function cleanup(call){scene.remove(call.prisoner.root,call.escort.root);}
-  function finish(unit){if(unit.custody)cleanup(unit.custody);unit.custody=null;unit.mesh.visible=false;unit.siren=false;unit.incidentResponse=false;unit.goal=unit.roadLeg=unit.curb=null;unit.parkedForResponse=false;}
+  function finish(unit,reset=false){if(unit.custody)cleanup(unit.custody);unit.custody=null;unit.siren=false;unit.incidentResponse=false;unit.goal=unit.roadLeg=unit.curb=null;unit.parkedForResponse=false;if(reset){unit.mesh.visible=false;unit.returningToStation=unit.stationParked=false;unit.stationBay=null;}else returnToStation(unit);}
   function assign(unit){
     if(unit.custody||!queue.length)return;
     const call=queue[0];
@@ -37,8 +37,9 @@ export function createCustodyTransport(world,{reserveUnit,patrol,nearest,drive,r
     const home=[patrol,...fleet.filter(v=>v!==unit&&v.emergency==='police'&&v.district&&!v.serviceOnly)].sort((a,b)=>a.home.distanceToSquared(call.stage)-b.home.distanceToSquared(call.stage))[0].home;
     const origin=nearest(home);
     const node=[origin,...origin.links].find(n=>!fleet.some(v=>v!==unit&&v.mesh.visible&&Math.hypot(v.mesh.position.x-n.x,v.mesh.position.z-n.z)<10));
-    if(!node)return;queue.shift();unit.custody=call;unit.disabled=0;unit.onFire=false;
-    unit.home.set(node.x,0,node.z);unit.mesh.position.copy(unit.home);unit.goal=node;unit.roadLeg=unit.curb=null;unit.parkedForResponse=false;
+    if(!unit.mesh.visible&&!node)return;queue.shift();unit.custody=call;unit.disabled=0;unit.onFire=false;
+    if(!unit.mesh.visible){unit.home.set(node.x,0,node.z);unit.mesh.position.copy(unit.home);}
+    unit.returningToStation=unit.stationParked=false;unit.stationBay=null;unit.headlights=true;unit.goal=unit.roadLeg=unit.curb=null;unit.parkedForResponse=false;
     unit.mesh.visible=true;unit.siren=true;unit.incidentResponse=true;
   }
   function update(dt){
@@ -67,9 +68,9 @@ export function createCustodyTransport(world,{reserveUnit,patrol,nearest,drive,r
         if(t>=1){finish(unit);continue;}
       }
       // A disabled or blocked transport returns its prisoner to the queue.
-      if(c.age>240){c.phase='respond';c.age=0;c.prisoner.root.visible=true;c.prisoner.root.position.copy(c.position);c.escort.root.visible=false;queue.push(c);unit.custody=null;unit.mesh.visible=false;unit.siren=false;}
+      if(c.age>240){c.phase='respond';c.age=0;c.prisoner.root.visible=true;c.prisoner.root.position.copy(c.position);c.escort.root.visible=false;queue.push(c);unit.custody=null;returnToStation(unit);}
     }
   }
-  function reset(){for(const c of queue)cleanup(c);queue.length=0;for(const unit of units)finish(unit);}
+  function reset(){for(const c of queue)cleanup(c);queue.length=0;for(const unit of units)finish(unit,true);}
   return {units,queue,report,update,reset,jailRoad,entrance,get positions(){return [...queue,...units.map(u=>u.custody).filter(Boolean)].flatMap(c=>[c.prisoner.root,c.escort.root]).filter(r=>r.visible).map(r=>r.position);}};
 }

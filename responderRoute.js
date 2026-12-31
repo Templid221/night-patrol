@@ -1,3 +1,17 @@
+// Prefer a turn around the block to continuing indefinitely away from a
+// destination when the immediately shorter edge would be a U-turn.
+export function chooseNextRoadLink(start,distances,avoid,previous){
+  let best=start,bestScore=Infinity;
+  for(const link of start.links){
+    if(link===previous||start===avoid?.from&&link===avoid.to)continue;
+    const distance=distances.get(link)??Infinity;
+    const straightAway=previous&&((previous.x===start.x&&link.x===start.x)||(previous.z===start.z&&link.z===start.z))&&distance>=(distances.get(start)??Infinity);
+    const score=distance+(straightAway ? .25 : 0);
+    if(score<bestScore){best=link;bestScore=score;}
+  }
+  return best;
+}
+
 // Directed road legs keep responders on the same right-hand lane convention
 // as civilian traffic. Turning paths remain within the intersection.
 export function createResponderRoutes({nearest,nextHop}){
@@ -32,9 +46,10 @@ export function createResponderRoutes({nearest,nextHop}){
   }
   function next(unit,target){
     const p=unit.mesh.position,offset=unit.siren?1.8:3.2;
+    const arrival=target.arrival;
     let destination=unit.routeDestination;
     if(!destination||Math.hypot(target.x-destination.x,target.z-destination.z)>15){
-      destination=unit.routeDestination={x:target.x,z:target.z,node:nearest(target)};
+      destination=unit.routeDestination={x:target.x,z:target.z,node:nearest(arrival?.entry||target)};
     }
     destination=destination.node;
     let leg=unit.roadLeg;
@@ -53,7 +68,7 @@ export function createResponderRoutes({nearest,nextHop}){
     // lane, including on the middle of a bridge.
     const targetAlong=(target[axis]-from[axis])*sign;
     const span=(to[axis]-from[axis])*sign;
-    const onLeg=Math.abs(target[cross]-to[cross])<12&&targetAlong>=0&&targetAlong<=span&&
+    const onLeg=(!arrival||arrival.axis===axis&&arrival.sign===sign)&&Math.abs(target[cross]-to[cross])<12&&targetAlong>=0&&targetAlong<=span&&
       (target[axis]-p[axis])*sign>=-.05;
     if(onLeg&&!leg.turn){
       const stop=lanePoint(to,axis,sign,offset,targetAlong-span);
@@ -65,6 +80,9 @@ export function createResponderRoutes({nearest,nextHop}){
       const approach=lanePoint(to,axis,sign,offset,-radius);
       if((approach[axis]-p[axis])*sign>.35)return {point:approach,axis,sign,offset,leg};
       let exit=nextHop(to,destination,unit.avoid,from);
+      if(arrival&&to===destination){
+        exit=to.links.find(link=>axisOf(to,link)===arrival.axis&&Math.sign(link[arrival.axis]-to[arrival.axis])===arrival.sign)||exit;
+      }
       if(exit===to){
         // The destination can be halfway along the next road (an accident,
         // bus-sized wreck, or building entrance), not at a graph node.
@@ -85,7 +103,8 @@ export function createResponderRoutes({nearest,nextHop}){
         }
       }
       if(exit===from&&to.links.length>1){
-        exit=to.links.find(link=>link!==from&&!(unit.avoid?.from===to&&unit.avoid.to===link))||exit;
+        const alternatives=to.links.filter(link=>link!==from&&!(unit.avoid?.from===to&&unit.avoid.to===link));
+        exit=alternatives.find(link=>axisOf(to,link)!==axis)||alternatives[0]||exit;
       }
       const nextAxis=axisOf(to,exit),nextSign=Math.sign(exit[nextAxis]-to[nextAxis]);
       const end=lanePoint(to,nextAxis,nextSign,offset,radius);
