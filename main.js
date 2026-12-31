@@ -20,7 +20,7 @@ import { indexBounds } from './spatial.js?v=108';
 import { buildZipline, createRush } from './transit.js?v=89';
 import { buildGothamCity, landmarks } from './city.js?v=110';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
-import { createLocomotion } from './locomotion.js';
+import { createLocomotion } from './locomotion.js?v=111';
 import { buildRiggedBatman } from './batmanRig.js?v=101';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=53';
 

@@ -24,8 +24,28 @@ export function createLocomotion(b,model,hipHeight){
     rest.y+=hipHeight;
     return {side,thigh,shin,foot,rest,arm:b[prefix+'Arm']||b['ua'+suffix],
       elbow:b[prefix+'Elbow']||b['fa'+suffix],a:shin.position.length(),c:foot.position.length(),
-      anchor:vec(),target:vec(),locked:false,yaw:0};
+      anchor:vec(),target:vec(),locked:false,yaw:0,poseYaw:0,roll:0,contactWeight:0};
   });
+  if(!joker){
+    const vertices=model.geometry?.attributes.position,indices=model.geometry?.attributes.skinIndex;
+    for(const l of legs){
+      let heel=Infinity,toe=-Infinity;
+      if(vertices&&indices){
+        const footIndex=l.side>0?11:12;
+        const ankleZ=hips.position.z+l.thigh.position.z+l.shin.position.z+l.foot.position.z;
+        // Select the rigid sole vertices assigned to this foot bone.
+        const bottom=-model.position.y/scale-hipHeight/scale;
+        for(let i=0;i<vertices.count;i++){
+          if(indices.getX(i)!==footIndex||vertices.getY(i)>bottom+.075)continue;
+          const z=vertices.getZ(i)-ankleZ;
+          heel=Math.min(heel,z);toe=Math.max(toe,z);
+        }
+      }
+      const length=toe-heel;
+      l.heel=Number.isFinite(length)&&length>.05?heel+length*.12:-.12;
+      l.toe=Number.isFinite(length)&&length>.05?toe-length*.13:.18;
+    }
+  }
   const joints=[];
   function joint(bone,mass,kick,tip){
     joints.push({bone,mass,kick,tip,base:quat(),last:quat(),velocity:vec(),offset:vec(),
@@ -43,8 +63,9 @@ export function createLocomotion(b,model,hipHeight){
   }
   const prev=vec(),velocity=vec(),dir=vec(),basePos=vec(),axis=vec(),tmp=vec(),goal=vec(),pole=vec();
   const q=quat(),inv=quat(),heading=quat(),parent=quat();
+  const footHeading=quat(),footRotation=quat(),solePoint=vec(),soleShift=vec(),supportPoint=vec();
   let mode='',saved=false,phase=0,weight=0,bank=0,pitch=0,lastYaw=0,lastWounds=0;
-  let recovery=0,impact=0,plant=0,turn=0;
+  let recovery=0,impact=0,plant=0,turn=0,reachDrop=0;
   // Remove our additive layer before the existing gadget/flight animation runs.
   function restore(){
     if(!saved)return;
@@ -59,9 +80,9 @@ export function createLocomotion(b,model,hipHeight){
   }
   function reset(){
     restore();
-    mode='';phase=weight=bank=pitch=recovery=impact=plant=turn=0;
+    mode='';phase=weight=bank=pitch=recovery=impact=plant=turn=reachDrop=0;
     velocity.setScalar(0);
-    for(const l of legs)l.locked=false;
+    for(const l of legs){l.locked=false;l.contactWeight=0;l.roll=0;}
     for(const j of joints){
       j.velocity.setScalar(0);j.offset.setScalar(0);j.decay.setScalar(0);
       j.angle.setScalar(0);j.spin.setScalar(0);
@@ -86,7 +107,7 @@ export function createLocomotion(b,model,hipHeight){
     goal.multiplyScalar(d).sub(pole).normalize().applyQuaternion(inv.copy(thigh.quaternion).invert());
     shin.quaternion.slerp(q.setFromUnitVectors(tmp.copy(foot.position).normalize(),goal),blend);
     parent.multiply(thigh.quaternion).multiply(shin.quaternion).invert();
-    q.setFromAxisAngle(up,l.locked?l.yaw:lastYaw).multiply(inv.setFromAxisAngle(across,lift));
+    q.setFromAxisAngle(up,joker?(l.locked?l.yaw:lastYaw):l.poseYaw).multiply(inv.setFromAxisAngle(across,lift));
     foot.quaternion.slerp(parent.multiply(q),blend);
   }
 
@@ -131,6 +152,85 @@ export function createLocomotion(b,model,hipHeight){
     bone.quaternion.multiply(q.setFromAxisAngle(axis.copy(angle).normalize(),angle.length()));
   }
 
+  function supportHeight(point,pos,colliders,range){
+    let floor=-Infinity;
+    for(const box of colliders){
+      const {x,z}=point;
+      const y=box.bridgeDeck?box.surfaceY(x,z):
+        x>=box.min.x&&x<=box.max.x&&z>=box.min.z&&z<=box.max.z?box.max.y:null;
+      if(y!==null&&Math.abs(y-pos.y)<range)floor=Math.max(floor,y);
+    }
+    return Number.isFinite(floor)?floor:pos.y;
+  }
+
+  function batContact(l,dt,pos,yaw,speed,sprint,stride,colliders){
+    // A deliberate walk has overlapping support; a sprint releases earlier
+    // so the legs can cycle without holding the character back.
+    const stance=THREE.MathUtils.lerp(.53,.29,sprint);
+    const t=(phase+(l.side<0?.5:0)+stance*.5)%1;
+    const progress=clamp(t/stance,0,1);
+    const swing=clamp((t-stance)/(1-stance),0,1);
+    const reach=stride*stance*.5*weight;
+    const offset=t<stance?(1-2*progress)*reach:reach*(2*smoothstep(swing,0,1)-1);
+    const lift=Math.sin(Math.PI*swing)*weight;
+    l.target.copy(l.rest).applyQuaternion(heading).add(pos).addScaledVector(dir,offset);
+    const floor=supportHeight(l.target,pos,colliders,.54);
+    l.target.y=floor+l.rest.y+lift*(.17+.32*sprint);
+    const planted=t<stance||speed<.13;
+    const standing=speed<.13;
+    const turnError=Math.abs(Math.atan2(Math.sin(yaw-l.yaw),Math.cos(yaw-l.yaw)));
+    if(!planted||l.anchor.distanceToSquared(l.target)>.42||turnError>.68)l.locked=false;
+    if(planted&&!l.locked){
+      l.anchor.copy(l.target);l.anchor.y=floor+l.rest.y;
+      l.yaw=yaw;l.locked=true;
+    }
+    // Transfer weight gradually at heel strike and toe-off. Retain a little
+    // compliance during sharper turns, instead of pinning both boots rigidly.
+    l.contactWeight=0;
+    if(l.locked){
+      if(standing){
+        l.anchor.lerp(l.target,1-Math.exp(-11*dt));
+        l.yaw+=Math.atan2(Math.sin(yaw-l.yaw),Math.cos(yaw-l.yaw))*(1-Math.exp(-10*dt));
+      }
+      const load=standing?1:.80+.20*smoothstep(progress,0,.18)-.29*smoothstep(progress,.78,1);
+      l.contactWeight=load*(1-.35*smoothstep(turnError,.16,.68));
+      l.target.lerp(l.anchor,l.contactWeight);
+    }
+    const yawDelta=Math.atan2(Math.sin(l.yaw-yaw),Math.cos(l.yaw-yaw));
+    l.poseYaw=yaw+yawDelta*l.contactWeight;
+    // Heel strike, flat support, then a toe pivot. The swing returns from
+    // toe-off to dorsiflexion smoothly without curling the boot.
+    const heel=-.15*(1-smoothstep(progress,0,.24));
+    const toe=(.25+.12*sprint)*smoothstep(progress,.60,1);
+    const pitch=planted?(standing?0:heel+toe):THREE.MathUtils.lerp(.25+.12*sprint,-.15,smoothstep(swing,0,1));
+    l.roll=pitch*weight;
+    // Sample both ends of the planted boot as it transfers weight. A
+    // sloped bridge can tilt the sole slightly; a curb is a step, not a
+    // slope, so the higher surface supports the foot until it lifts.
+    if(l.locked){
+      const fx=Math.sin(l.poseYaw),fz=Math.cos(l.poseYaw);
+      supportPoint.set(l.anchor.x+fx*l.heel*scale,0,l.anchor.z+fz*l.heel*scale);
+      const heelFloor=supportHeight(supportPoint,pos,colliders,.56);
+      supportPoint.set(l.anchor.x+fx*l.toe*scale,0,l.anchor.z+fz*l.toe*scale);
+      const toeFloor=supportHeight(supportPoint,pos,colliders,.56);
+      const rise=toeFloor-heelFloor,length=(l.toe-l.heel)*scale;
+      const continuous=Math.abs(rise)<.18;
+      const soleFloor=continuous?THREE.MathUtils.lerp(heelFloor,toeFloor,l.roll<-.04 ? .2 : l.roll>.04 ? .8 : .5):Math.max(heelFloor,toeFloor);
+      if(continuous)l.roll+=clamp(-Math.atan2(rise,length),-.20,.20)*l.contactWeight;
+      const oldY=l.anchor.y;
+      const supportY=soleFloor+l.rest.y;
+      l.anchor.y=supportY>oldY+.12?supportY:damp(oldY,supportY,24,dt);
+      l.target.y+=(l.anchor.y-oldY)*l.contactWeight;
+    }
+    // Rotate around the actual sole contact, not the ankle. Correct the
+    // ankle position so the heel or toe stays on the sidewalk as it rolls.
+    footHeading.setFromAxisAngle(up,l.poseYaw);
+    footRotation.copy(footHeading).multiply(q.setFromAxisAngle(across,l.roll));
+    solePoint.set(0,-l.rest.y,l.roll<0?l.heel*scale:l.toe*scale);
+    soleShift.copy(solePoint).applyQuaternion(footHeading).sub(solePoint.applyQuaternion(footRotation));
+    l.target.add(soleShift);
+  }
+
   function update(dt,{pos,yaw,ground,anticipation,land,wounds,down,state,colliders}){
     if(dt<=0)return;
     if(mode && prev.distanceToSquared(pos)>25)reset();
@@ -160,12 +260,14 @@ export function createLocomotion(b,model,hipHeight){
     pitch=damp(pitch,ground?clamp(accel.z*.0025,-.12,.15):0,12,dt);
     turn=damp(turn,clamp(delta/dt,-4,4),10,dt);
     // Distance drives cadence. Fast strides spend less of each cycle planted.
-    const stride=(joker?2.92:3.25)+sprint*2.55;
+    const stride=joker?2.92+sprint*2.55:2.62+sprint*2.8;
     if(ground)phase=(phase+distance/stride)%1;
     const cycle=tau*phase,twist=-Math.sin(cycle-.15)*weight*(joker?.122:.09);
     if(ground){
       hips.rotation.set(0,-twist,Math.cos(cycle)*weight*.026);
-      hips.position.y=basePos.y-(.04+.112*weight+.29*bend-.038*weight*Math.cos(cycle*2))/scale;
+      const hipDrop=joker ? .04+.112*weight-.038*weight*Math.cos(cycle*2) :
+        .024+(.055+.025*sprint)*weight-.035*weight*Math.cos(cycle*2);
+      hips.position.y=basePos.y-(hipDrop+.29*bend)/scale;
       b.chest.rotation.y=twist*1.95-turn*.038;
       b.chest.rotation.x+=pitch+.34*anticipation+.14*bend+sprint*.12;
       b.chest.rotation.z+=bank;
@@ -182,7 +284,8 @@ export function createLocomotion(b,model,hipHeight){
       drive(j,dt,hit,down,pos.y);
     }
     for(const l of legs){
-      if(!ground){l.locked=false;continue;}
+      if(!ground){l.locked=false;l.contactWeight=0;continue;}
+      if(!joker){batContact(l,dt,pos,yaw,speed,sprint,stride,colliders);continue;}
       const stance=1.04/stride,half=stance*.5;
       const t=(phase+(l.side<0?.5:0)+half)%1;
       const swing=clamp((t-stance)/(1-stance),0,1);
@@ -214,6 +317,20 @@ export function createLocomotion(b,model,hipHeight){
       }
       solve(l,lift*(.35+.42*sprint)*(1-swing),plant);
     }
+    if(ground&&!joker){
+      let drop=0;
+      for(const l of legs){
+        if(!l.locked)continue;
+        const hip=l.thigh.getWorldPosition(tmp);
+        const horizontal=(hip.x-l.target.x)**2+(hip.z-l.target.z)**2;
+        const reach=(l.a+l.c)*scale*.988;
+        const vertical=Math.sqrt(Math.max(.05,reach*reach-horizontal));
+        drop=Math.max(drop,(hip.y-l.target.y-vertical)*l.contactWeight);
+      }
+      reachDrop=damp(reachDrop,clamp(drop,0,.13),20,dt);
+      hips.position.y-=reachDrop/scale;
+      for(const l of legs)solve(l,l.roll,plant);
+    }else reachDrop=0;
     for(const j of joints){
       if(mode)rotationVector(q.copy(j.last).invert().multiply(j.bone.quaternion),j.velocity).divideScalar(dt);
       j.last.copy(j.bone.quaternion);
