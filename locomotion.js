@@ -89,16 +89,34 @@ export function createLocomotion(b,model,hipHeight){
   // Shared airflow in local space. Keep the wave moving across state
   // changes, even when the stride clock is paused in midair.
   const air=b.capeAir?.value ?? new THREE.Vector4(0,0,0,0);
-  function airMotion(dt,state,horizontal,vertical){
+  let windTime=0;
+  function airMotion(dt,state,horizontal,vertical,height,yaw,rain){
+    windTime+=dt;
     const cable=state==='cable', flying=state==='flight';
     const airborne=cable || flying || state==='air';
     const speed=Math.hypot(horizontal,vertical);
-    const pressure=airborne?Math.min(1,speed/(cable?48:27)+(flying?.35:.12)):0;
+    let pressure=airborne?Math.min(1,speed/(cable?48:27)+(flying?.35:.12)):0;
     // Rising fabric trails down. A dive catches air under the hem.
-    const lift=airborne?clamp(-vertical/(cable?75:18),-.65,1):0;
+    let lift=airborne?clamp(-vertical/(cable?75:18),-.65,1):0;
+    let drift=-turn*.11*pressure;
+    if(state==='ground' && horizontal<4.5){
+      // Follow the rain field's world-space drift (+2.7 X, +0.85 Z).
+      // Wind is more exposed above street level and fades into the gait.
+      const exposure=smoothstep(height,5,110);
+      const strength=(.13+.30*exposure+rain*(.38+.17*exposure))*(1-smoothstep(horizontal,.25,4.5));
+      const gust=.72+.21*Math.sin(windTime*1.71)+.12*Math.sin(windTime*3.83+.6)
+        +.09*rain*Math.sin(windTime*6.4);
+      const angle=Math.atan2(2.7,.85)-yaw+.27*Math.sin(windTime*.83);
+      const breeze=strength*gust;
+      // A headwind lifts the cloth away from the back. A tailwind
+      // presses it closer without pushing it through the legs.
+      pressure=breeze*(.69-.29*Math.cos(angle));
+      lift=pressure*(.46+.19*Math.sin(windTime*2.31));
+      drift=.52*breeze*Math.sin(angle);
+    }
     air.x=damp(air.x,pressure,cable?12:7,dt);
     air.y=damp(air.y,lift,8,dt);
-    air.z=damp(air.z,-turn*.11*pressure,6,dt);
+    air.z=damp(air.z,drift,6,dt);
     air.w=(air.w+dt*(6+air.x*10))%tau;
   }
 
@@ -293,7 +311,7 @@ export function createLocomotion(b,model,hipHeight){
     l.target.add(soleShift);
   }
 
-  function update(dt,{pos,yaw,ground,verticalSpeed=0,anticipation,land,wounds,down,state,colliders}){
+  function update(dt,{pos,yaw,ground,verticalSpeed=0,rain=0,anticipation,land,wounds,down,state,colliders}){
     if(dt<=0)return;
     if(mode && prev.distanceToSquared(pos)>25)reset();
     saved=true;
@@ -326,7 +344,7 @@ export function createLocomotion(b,model,hipHeight){
     if(ground)phase=(phase+distance/stride)%1;
     const cycle=tau*phase,twist=-Math.sin(cycle-.15)*weight*(joker?.122:.09);
     const armDrive=ground?smoothstep(speed,4.5,13)*weight*(1-bend):0;
-    airMotion(dt,state,distance/dt,verticalSpeed);
+    airMotion(dt,state,distance/dt,verticalSpeed,pos.y,yaw,rain);
     if(joker)coatMotion(dt,armDrive,cycle,turn);
     if(b.capeRun){
       const cape=b.capeRun.value;

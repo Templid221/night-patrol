@@ -21,7 +21,7 @@ import { indexBounds } from './spatial.js?v=108';
 import { buildZipline, createRush } from './transit.js?v=89';
 import { buildGothamCity, landmarks } from './city.js?v=117';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=118';
-import { createLocomotion } from './locomotion.js?v=121';
+import { createLocomotion } from './locomotion.js?v=122';
 import { buildRiggedBatman } from './batmanRig.js?v=121';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=119';
 
@@ -1486,6 +1486,7 @@ function updateSimulation(dt) {
     const state=lost?'down':walkingPose?'ground':grappleActive||zipline.riding?'cable':
       gliding||diving()?'flight':grounded?'gadget':'air';
     motion.update(dt,{pos:playerPos,yaw:facing,ground:walkingPose,verticalSpeed:playerVel.y,
+      rain:scene.userData.rainIntensity,
       anticipation:jumpTimer?THREE.MathUtils.smoothstep(1-jumpTimer/jumpPrep,0,.86):0,
       land:landKick,wounds:crime.wounds,down:lost,state,colliders:activeColliders});
   }
