@@ -1,3 +1,4 @@
+import {createFabricDrops} from './fabricDrops.js';
 import {wetnessAfter} from './wetFabric.js';
 import {animateActors} from './npcMotion.js?v=112';
 import {createWeather} from './weatherCycle.js?v=108';
@@ -121,6 +122,7 @@ const drivingControls = 'B Favorite · WASD Drive · ←/→ Signals · L Lights
 const minimap = createMinimap({islandHalf,mainlandEdge,mainlandOuter,blockSpacing,outerGridRadius,inland,coast,bridgeRoutes,ziplineRoutes:zipline.routes,batmobile,jokermobile,depots:gear.depots,helipads});
 
 // ---- Batman GLB model: one static mesh (no skeleton), so the whole body is animated as a single piece ----
+const updateFabricDrops=createFabricDrops(scene);
 const visual = new THREE.Group();               // pivots at the hips so leaning looks natural
 visual.rotation.order = 'YXZ';
 scene.add(visual);
@@ -1446,7 +1448,8 @@ function updateSimulation(dt) {
   rig.root.position.copy(playerPos);
   rig.root.rotation.y = deployed ? facing : yaw;
   updateLandingPose(dt);
-  const fabric=selectedCharacter==='joker'?jokerRig?.bones.soak:batRig?.soak;
+  const garmentRig=selectedCharacter==='joker'?jokerRig?.bones:batRig;
+  const fabric=garmentRig?.soak;
   if(fabric && deployed){
     let rain=scene.userData.rainIntensity;
     if(driving.car || playerHeli.riding)rain=0;
@@ -1516,6 +1519,8 @@ function updateSimulation(dt) {
   const missionPosed=Boolean(missionAction&&!phonePosed&&!playerHeli.riding&&!hackingDevice.pose&&!crime.action&&!gadgetBusy&&!grappleActive&&!zipline.riding&&!driving.car&&
     poseMissionAction(missionAction,{blend:missionPoseBlend,joker:selectedCharacter==='joker',batRig:useGLB?batRig:null,jokerRig,fallback:rig,visual,grounded,speed:horizSpeed}));
   if (!grappleActive && !zipline.riding) combatPose(arm,crime.action);
+  updateFabricDrops(dt,deployed && useGLB && !driving.car && !playerHeli.riding && !zipline.riding ? garmentRig : null,
+    playerVel,grounded,flipAge>=0 && playerVel.y>0,grappleActive && grappleAge>=latchTime,playerPos.y);
   updateCableVisual(dt);
   rush(dt,grappleActive ? Math.min(1,playerVel.length()/66) : zipline.riding ? 0.32 : diving()?Math.min(1,-playerVel.y/44):0);
   const armed=deployed && !phonePosed && !playerHeli.riding && !driving.car && !zipline.riding && !grappleActive && !gliding && !(selectedCharacter==='joker' && diving()) && !shockSlamPending && !crime.action && !hackingDevice.pose && !missionPosed;
