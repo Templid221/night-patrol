@@ -21,9 +21,9 @@ import { indexBounds } from './spatial.js?v=108';
 import { buildZipline, createRush } from './transit.js?v=89';
 import { buildGothamCity, landmarks } from './city.js?v=117';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=118';
-import { createLocomotion } from './locomotion.js?v=118';
+import { createLocomotion } from './locomotion.js?v=119';
 import { buildRiggedBatman } from './batmanRig.js?v=101';
-import { buildJokerRig, poseJoker } from './jokerRig.js?v=117';
+import { buildJokerRig, poseJoker } from './jokerRig.js?v=119';
 
 import {flightPose} from './flightPose.js';
 

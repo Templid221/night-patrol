@@ -17,7 +17,10 @@ const JOINTS = [
   ['rightFoot', 10, 0.172, -0.85, -0.065],
   ['leftThigh', 0, -0.135, -0.14, -0.015],
   ['leftShin', 12, -0.16, -0.52, -0.025],
-  ['leftFoot', 13, -0.172, -0.85, -0.065]
+  ['leftFoot', 13, -0.172, -0.85, -0.065],
+  // Anchor the two sides of the jacket just above the waist.
+  ['rightHem', 0, .115, .16, -.065],
+  ['leftHem', 0, -.115, .16, -.065]
 ];
 
 function skinData(position) {
@@ -46,8 +49,13 @@ function skinData(position) {
     const sleeveEdge = y > 0.4 ? THREE.MathUtils.lerp(0.245, 0.17, smooth(y, 0.4, 0.61)) : 0.247;
     const arm = smooth(ax, sleeveEdge - 0.022, sleeveEdge + 0.03)
       * smooth(y, -0.27, -0.18) * (1 - smooth(y, 0.63, 0.72));
-    const leg = (1 - smooth(y, -0.24, -0.095)) * (1 - arm);
-    const body = Math.max(0, 1 - arm - leg);
+    // The jacket, trousers and gloves share a mesh. Fade across the rear
+    // seam, exclude the hands, and leave the knees and waist pinned.
+    const z=position.getZ(v);
+    const panel=Math.max(1-smooth(z,-.13,-.035),smooth(ax,.16,.23)*(1-smooth(z,.02,.11)));
+    const hem=panel*smooth(y,-.215,-.145)*(1-smooth(y,-.12,.16))*(1-arm);
+    const leg = (1 - smooth(y, -0.24, -0.095)) * (1 - arm - hem);
+    const body = Math.max(0, 1 - arm - hem - leg);
     const head = smooth(y, 0.635, 0.735);
     const chest = smooth(y, -0.02, 0.35);
     const elbow = 1 - smooth(y, 0.18, 0.31);
@@ -67,6 +75,11 @@ function skinData(position) {
     add(legIndex,leg*(1-knee));
     add(legIndex+1,leg*knee*(1-ankle));
     add(legIndex+2,leg*knee*ankle);
+    if(hem>0){
+      const right=smooth(x,-.075,.075);
+      add(15,hem*right);
+      add(16,hem*(1-right));
+    }
     const total=best[0]+best[1]+best[2]+best[3];
     for(let i=0;i<4;i++)weights[offset+i]=best[i]/total;
   }

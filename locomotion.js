@@ -76,9 +76,24 @@ export function createLocomotion(b,model,hipHeight){
     // recovery, keeping it on its own side of the body.
     goal.set(-side*(.36+.32*lift),-Math.cos(elbow),Math.sin(elbow)).normalize();
     goal.applyQuaternion(inv.copy(upperPose).invert());
-    forearm.set(side*.27,-.23,.07).normalize();
+    if(joker)forearm.copy(side>0?b.rightHand.position:b.leftHand.position);
+    else forearm.set(side*.27,-.23,.07);
+    forearm.normalize();
     l.arm.quaternion.slerp(upperPose,blend);
     l.elbow.quaternion.slerp(q.setFromUnitVectors(forearm,goal),blend);
+  }
+
+  // The hem trails acceleration and swings to the outside of turns. Dampen
+  // the airflow separately so a sudden stop lets the fabric settle.
+  let airflow=0,sway=0;
+  function coatMotion(dt,drive,cycle,turnRate){
+    airflow=damp(airflow,drive,drive>airflow?10:6,dt);
+    sway=damp(sway,clamp(turnRate*.085,-.27,.27)*airflow,9,dt);
+    for(const l of legs){
+      const panel=l.side>0?b.rightHem:b.leftHem;
+      const ripple=.09*l.side*Math.sin(cycle-.9)+.035*Math.sin(2*cycle-1.2);
+      panel.rotation.set(airflow*(.43+ripple),0,sway+airflow*l.side*(.13+ripple*.47));
+    }
   }
 
   const prev=vec(),velocity=vec(),dir=vec(),basePos=vec(),axis=vec(),tmp=vec(),goal=vec(),pole=vec();
@@ -100,6 +115,11 @@ export function createLocomotion(b,model,hipHeight){
   }
   function reset(){
     restore();
+    if(joker){
+      airflow=sway=0;
+      b.rightHem.rotation.set(0,0,0);
+      b.leftHem.rotation.set(0,0,0);
+    }
     mode='';phase=weight=bank=pitch=recovery=impact=plant=turn=reachDrop=0;
     velocity.setScalar(0);
     for(const l of legs){l.locked=false;l.contactWeight=0;l.roll=0;}
@@ -283,6 +303,8 @@ export function createLocomotion(b,model,hipHeight){
     const stride=joker?2.48+sprint*2.68:2.62+sprint*2.8;
     if(ground)phase=(phase+distance/stride)%1;
     const cycle=tau*phase,twist=-Math.sin(cycle-.15)*weight*(joker?.122:.09);
+    const armDrive=ground?smoothstep(speed,4.5,13)*weight*(1-bend):0;
+    if(joker)coatMotion(dt,armDrive,cycle,turn);
     if(ground){
       hips.rotation.set(0,-twist,Math.cos(cycle)*weight*.026);
       const hipDrop=.024+(.055+.025*sprint)*weight-.035*weight*Math.cos(cycle*2);
@@ -293,7 +315,6 @@ export function createLocomotion(b,model,hipHeight){
       b.head.rotation.y=-twist*.8+turn*.064;
       b.head.rotation.x-=pitch*.55+.2*bend;
       b.head.rotation.z-=bank*.65;
-      const armDrive=joker?0:smoothstep(speed,4.5,13)*weight*(1-bend);
       b.chest.rotation.x+=.07*armDrive;
       b.head.rotation.x-=.09*armDrive;
       for(const l of legs){
