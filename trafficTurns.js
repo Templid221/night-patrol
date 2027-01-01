@@ -1,3 +1,7 @@
+// Keep the turn sampler and traffic approach at the same target speed.
+export const turnaroundSpeed=5.5;
+export const intersectionSpeed=car=>Math.min(car.variant===6?8.5:11,car.speed);
+
 // Intersection routing for cars on the existing right-hand avenue network.
 export function createTrafficTurns(routes,spacing,signals,laneWidth=3.2,staticBlocked){
   const half=spacing/2,entryDistance=11.5;
@@ -145,7 +149,7 @@ export function createTrafficTurns(routes,spacing,signals,laneWidth=3.2,staticBl
   }
   function routeTime(route,along,sign,speed){
     const straight=(route.maxAlong-route.minAlong)/speed;
-    return sign>0?(along-route.minAlong)/speed:straight+Math.PI*laneWidth/4+(route.maxAlong-along)/speed;
+    return sign>0?(along-route.minAlong)/speed:straight+Math.PI*laneWidth/turnaroundSpeed+(route.maxAlong-along)/speed;
   }
   function enter(car){
     const turn=car.turnPlan;
@@ -163,7 +167,7 @@ export function createTrafficTurns(routes,spacing,signals,laneWidth=3.2,staticBl
   function advance(car,dt){
     const turn=car.turnPlan;
     const last=turn.progress;
-    const t=Math.min(1,last+dt*Math.min(7.5,car.speed)/turn.length),u=1-t;
+    const t=Math.min(1,last+dt*intersectionSpeed(car)/turn.length),u=1-t;
     const {start,control,end}=turn;
     const x=u*u*start.x+2*u*t*control.x+t*t*end.x;
     const z=u*u*start.z+2*u*t*control.z+t*t*end.z;

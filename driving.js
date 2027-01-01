@@ -183,11 +183,11 @@ export function createDriving({ cars, takeCar, leaveCar, nearby, bridgeRoutes, b
       onSkid?.(current,Math.min(1,Math.abs(oldSpeed)/30));
     }
     const steer = locked ? 0 : Number(keys.has('KeyA')) - Number(keys.has('KeyD'));
-    steering=THREE.MathUtils.damp(steering,steer,steer?19:27,dt);
+    steering=THREE.MathUtils.damp(steering,steer,steer?32:38,dt);
     const pace=Math.abs(speed);
-    const steeringRate=Math.min(1,pace/3)*(handbrake?2.15:1.9)/(1+pace*.05);
+    const steeringRate=Math.min(1,pace/2.5)*(handbrake?3.6:3.25)/(1+pace*.065);
     const turn=steering*Math.sign(speed)*steeringRate;
-    const steps = Math.max(1, Math.ceil(Math.abs(speed)*dt/0.45));
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(speed)*dt/0.45,Math.abs(turn)*dt/.045)));
     const step = dt / steps;
     const reach=Math.abs(speed)*dt+(current.towing?19:10);
     const obstacles=nearby(mesh.position,reach);

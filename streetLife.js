@@ -20,7 +20,7 @@ import {trafficPaints,paintForTrafficId} from './trafficPaint.js?v=106';
 import {updateBrakeLights,resetVehicleLights} from './vehicleLights.js';
 import {createPedestrianTraffic,createRoadPedestrians} from './pedestrianTraffic.js?v=109';
 import {createTrafficPass} from './trafficPass.js?v=90';
-import {createTrafficTurns} from './trafficTurns.js?v=110';
+import {createTrafficTurns,intersectionSpeed,turnaroundSpeed} from './trafficTurns.js?v=127';
 import { junctions, signalMounts, trafficGrid } from './junctions.js?v=109';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.
@@ -378,7 +378,7 @@ export function buildStreetLife(scene, { stations,parkSports,puddleAt, fleet, ba
       // Turn in the last block before the perpendicular waterfront avenue.
       // This leaves the corner clear for cars travelling across it.
       const turnaround=18;
-      const cycle = 2 * ((max - min - turnaround*2) / speed + Math.PI * 3.2 / 4);
+      const cycle = 2 * ((max - min - turnaround*2) / speed + Math.PI * 3.2 / turnaroundSpeed);
       routes.push({ axis, offset, minAlong: min + turnaround, maxAlong: max - turnaround,
         roadHeight, islandHalf: 0, sign: 1, speed, cycle, phase: rand(),
         count: Math.ceil(2 * (max - min) / 90) });
@@ -401,7 +401,7 @@ export function buildStreetLife(scene, { stations,parkSports,puddleAt, fleet, ba
         route.offset>=other.minAlong-18&&route.offset<=other.maxAlong+18);
       if(crossing)route[field]+=sign*14;
     }
-    route.cycle=2*((route.maxAlong-route.minAlong)/route.speed+Math.PI*3.2/4);
+    route.cycle=2*((route.maxAlong-route.minAlong)/route.speed+Math.PI*3.2/turnaroundSpeed);
   }
 
   // ---------------- Cars ----------------
@@ -432,16 +432,16 @@ export function buildStreetLife(scene, { stations,parkSports,puddleAt, fleet, ba
   function updateBridgeCar(car, dt) {
     const route = car.bridgeRoute, straight = route.maxAlong - route.minAlong;
     const straightTime = straight / car.speed;
-    const turnTime = arcLength / 4.0;
+    const turnTime = arcLength / turnaroundSpeed;
     const cycleTime = 2 * (straightTime + turnTime);
     car.routeTime = (car.routeTime + dt) % cycleTime;
     // Every vehicle has the same time profile, so they slow down for the
     // turnarounds and retain their spacing even as they change speed.
     let t = car.routeTime, d;
     if (t < straightTime) d = t * car.speed;
-    else if ((t -= straightTime) < turnTime) d = straight + t * 4.0;
+    else if ((t -= straightTime) < turnTime) d = straight + t * turnaroundSpeed;
     else if ((t -= turnTime) < straightTime) d = straight + arcLength + t * car.speed;
-    else d = straight * 2 + arcLength + (t - straightTime) * 4.0;
+    else d = straight * 2 + arcLength + (t - straightTime) * turnaroundSpeed;
     const outbound = route.axis === 'x' ? route.sign : -route.sign;
     let along, across, dAlong, dAcross;
     if (d < straight) {
@@ -1084,8 +1084,8 @@ export function buildStreetLife(scene, { stations,parkSports,puddleAt, fleet, ba
         // Hold the current route and turn reservation until the obstruction clears.
       }else if(turning){
         const progress=car.turnPlan.progress;
-        const cruise=Math.min(7.5,car.speed);
-        const turnSpeed=Math.min(cruise,travelSpeed,previousSpeed+5.5*dt);
+        const cruise=intersectionSpeed(car);
+        const turnSpeed=Math.min(cruise,travelSpeed,previousSpeed+8*dt);
         const complete=turns.advance(car,dt*turnSpeed/cruise);
         if(blocked()){
           car.turnPlan.progress=progress;
@@ -1140,7 +1140,7 @@ export function buildStreetLife(scene, { stations,parkSports,puddleAt, fleet, ba
           const ahead=car.mesh.position[axis]+Math.sign(direction)*Math.max(9,(car.actualSpeed||0)*.8);
           const queued=leadingSpeed<=1.25&&Math.abs(direction)>.9&&traffic.laneBlocked(axis,ahead,car.mesh.position[across],car);
           const turnDistance=car.turnPlan?Math.abs(car.turnPlan.along-car.mesh.position[axis]):Infinity;
-          const turnPace=turnDistance<24?Math.min(1,7.5/car.speed):1;
+          const turnPace=turnDistance<24?intersectionSpeed(car)/car.speed:1;
           const pace=queued?.22:fleeing?Math.min(1.65,turnPace===1?1.65:turnPace):yielding==='pullAside'?.65:hazard?.48:turnPace;
           car.motionFactor=THREE.MathUtils.damp(car.motionFactor,pace,pace<car.motionFactor?5.5:2.4,dt);
           car.motionFactor=Math.min(car.motionFactor,travelSpeed/car.speed);
@@ -1228,7 +1228,7 @@ export function buildStreetLife(scene, { stations,parkSports,puddleAt, fleet, ba
           probe.bridgeRoute=route;
           const variant=(index*31+i)%11;
           probe.speed=route.speed*cruiseFactors[variant];
-          const cycle=2*((route.maxAlong-route.minAlong)/probe.speed+Math.PI*laneRadius/4);
+          const cycle=2*((route.maxAlong-route.minAlong)/probe.speed+Math.PI*laneRadius/turnaroundSpeed);
           probe.routeTime=time+(i+route.phase)*cycle/route.count;
           updateBridgeCar(probe,0);
           views.setVariant(probe,variant);
