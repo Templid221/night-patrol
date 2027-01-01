@@ -1,3 +1,4 @@
+import {wetnessAfter} from './wetFabric.js';
 import {animateActors} from './npcMotion.js?v=112';
 import {createWeather} from './weatherCycle.js?v=108';
 import {nightWeather} from './nightWeather.js?v=117';
@@ -21,9 +22,9 @@ import { indexBounds } from './spatial.js?v=108';
 import { buildZipline, createRush } from './transit.js?v=89';
 import { buildGothamCity, landmarks } from './city.js?v=117';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=118';
-import { createLocomotion } from './locomotion.js?v=122';
-import { buildRiggedBatman } from './batmanRig.js?v=121';
-import { buildJokerRig, poseJoker } from './jokerRig.js?v=119';
+import { createLocomotion } from './locomotion.js?v=123';
+import { buildRiggedBatman } from './batmanRig.js?v=123';
+import { buildJokerRig, poseJoker } from './jokerRig.js?v=123';
 
 import {flightPose} from './flightPose.js';
 
@@ -339,7 +340,7 @@ function animateBones(dt, speed, run, sprint, t, cinematic=false) {
   const flying=!cinematic&&(gliding||diving());
   const airSpeed=Math.hypot(speed,playerVel.y);
   wind.y += ((grappleActive || zipline.riding ? 1 : Math.min(1,(flying?airSpeed:speed)/19)) - wind.y) * (1-Math.exp(-5*dt));
-  wind.x += dt * (3.6 + 5*wind.y);
+  wind.x += dt * (3.6 + 5*wind.y)*(1-.32*R.soak.value);
   wind.z=THREE.MathUtils.damp(wind.z,flying?(gliding?1:.74):0,7,dt);
   const s = Math.sin(stridePhase), c = Math.cos(stridePhase);
   let thP = 0, thN = 0, knP = 0, knN = 0, swP = 0, swN = 0, elP = -0.15, elN = -0.15, adduct = 0.66 + Math.sin(t * 1.6) * 0.02;
@@ -1445,6 +1446,21 @@ function updateSimulation(dt) {
   rig.root.position.copy(playerPos);
   rig.root.rotation.y = deployed ? facing : yaw;
   updateLandingPose(dt);
+  const fabric=selectedCharacter==='joker'?jokerRig?.bones.soak:batRig?.soak;
+  if(fabric && deployed){
+    let rain=scene.userData.rainIntensity;
+    if(driving.car || playerHeli.riding)rain=0;
+    else if(rain>0){
+      const {x,y,z}=playerPos;
+      for(const box of activeColliders){
+        if(box.min.y>y+PLAYER_HEIGHT && x>=box.min.x && x<=box.max.x && z>=box.min.z && z<=box.max.z){
+          rain=0;
+          break;
+        }
+      }
+    }
+    fabric.value=wetnessAfter(fabric.value,rain,dt);
+  }
   const motion=selectedCharacter==='joker'?jokerMotion:batMotion;
   const lost=!gameOver.hidden && crime.failed?.kind!=='win';
   const walkingPose=!!motion && useGLB && onFoot && grounded && !shockSlamPending &&

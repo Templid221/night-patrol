@@ -89,7 +89,7 @@ export function createLocomotion(b,model,hipHeight){
   // Shared airflow in local space. Keep the wave moving across state
   // changes, even when the stride clock is paused in midair.
   const air=b.capeAir?.value ?? new THREE.Vector4(0,0,0,0);
-  let windTime=0;
+  let windTime=0,response=1;
   function airMotion(dt,state,horizontal,vertical,height,yaw,rain){
     windTime+=dt;
     const cable=state==='cable', flying=state==='flight';
@@ -114,14 +114,16 @@ export function createLocomotion(b,model,hipHeight){
       lift=pressure*(.46+.19*Math.sin(windTime*2.31));
       drift=.52*breeze*Math.sin(angle);
     }
-    air.x=damp(air.x,pressure,cable?12:7,dt);
-    air.y=damp(air.y,lift,8,dt);
-    air.z=damp(air.z,drift,6,dt);
+    // Saturated cloth lags changes of direction and catches less air.
+    response=1-.44*b.soak.value;
+    air.x=damp(air.x,pressure*response,cable?12:7,dt*response);
+    air.y=damp(air.y,lift*response,8,dt*response);
+    air.z=damp(air.z,drift*response,6,dt*response);
     air.w=(air.w+dt*(6+air.x*10))%tau;
   }
 
   function coatMotion(dt,drive,cycle,turnRate){
-    airflow=damp(airflow,drive,drive>airflow?10:6,dt);
+    airflow=damp(airflow,drive*response,drive*response>airflow?10:6,dt*response);
     sway=damp(sway,clamp(turnRate*.085,-.27,.27)*airflow,9,dt);
     for(const l of legs){
       const panel=l.side>0?b.rightHem:b.leftHem;
@@ -350,7 +352,7 @@ export function createLocomotion(b,model,hipHeight){
       const cape=b.capeRun.value;
       // The longer cape builds pressure quickly but trails the torso on turns.
       cape.x=damp(cape.x,armDrive,armDrive>cape.x?10:5,dt);
-      cape.y=damp(cape.y,clamp(-turn*.15,-.55,.55)*cape.x,6,dt);
+      cape.y=damp(cape.y,clamp(-turn*.15,-.55,.55)*cape.x*response,6,dt*response);
       cape.z=cycle;
     }
     if(ground){

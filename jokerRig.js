@@ -1,3 +1,4 @@
+import {shadeFabric} from './wetFabric.js';
 import {flightPose} from './flightPose.js';
 import {aimThroughThrow,releaseTime} from './grapplePose.js';
 // The downloaded Joker is a single textured mesh in an A-pose, facing +Z.
@@ -94,7 +95,7 @@ export function buildJokerRig(source) {
   geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(indices, 4));
   geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
 
-  const bones = {};
+  const bones = {soak:{value:0}};
   const list = JOINTS.map(([name]) => {
     const bone = new THREE.Bone();
     bone.name = name;
@@ -113,6 +114,7 @@ export function buildJokerRig(source) {
   const cloneMaterial = material => {
     const copy = material.clone();
     copy.skinning = true;
+    copy.onBeforeCompile = shader => shadeFabric(shader, bones.soak, true);
     return copy;
   };
   const material = Array.isArray(source.material)

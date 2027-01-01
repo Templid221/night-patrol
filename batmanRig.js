@@ -1,3 +1,4 @@
+import {shadeFabric} from './wetFabric.js';
 // batmanRig.js
 // batman.glb is a single static mesh. This gives it a skeleton at load time, with smooth "skin weights"
 // worked out from each vertex's distance to the arm, leg, torso and head bones, so the limbs can move
@@ -77,7 +78,9 @@ export function buildRiggedBatman(geometry, material) {
   const wind = { value: new THREE.Vector3() };
   const capeRun = { value: new THREE.Vector3() };
   const capeAir = { value: new THREE.Vector4(0,0,0,0) };
+  const soak = {value:0};
   mat.onBeforeCompile = shader => {
+    shadeFabric(shader, soak, false);
     shader.uniforms.capeWind = wind;
     shader.uniforms.capeRun = capeRun;
     shader.uniforms.capeAir = capeAir;
@@ -87,7 +90,7 @@ export function buildRiggedBatman(geometry, material) {
       float wing = capeWind.z * smoothstep(0.28,0.53,-position.z);
       float span = smoothstep(0.0,0.78,abs(position.x));
       float phase = capeWind.x - 5.0 * hem + 2.4 * position.x;
-      float gust = sin(phase) + 0.38*sin(phase*2.3+position.x*4.0);
+      float gust = (sin(phase) + 0.38*sin(phase*2.3+position.x*4.0))*(1.0-0.42*soak);
       float lift = capeWind.y;
       transformed.y += hem * (0.115 + 0.38*lift + (0.085+0.095*lift)*gust);
       transformed.z -= hem * (0.10 + 0.42*lift + 0.11*gust);
@@ -118,6 +121,9 @@ export function buildRiggedBatman(geometry, material) {
       transformed.z -= hem*(0.19*capeAir.x+0.06*flutter);
       glide.z -= trail*(0.42+span)*billow;
       glide.y += trail*0.08*flutter;
+      // Weight pulls the loose folds down, but keep the glide span intact.
+      transformed=mix(transformed,position,0.38*soak);
+      glide.z += trail*soak*(0.13+0.09*span);
       transformed=mix(transformed,glide,wing);
       transformed.x += mix(hem*hem,trail,wing)*(capeAir.z+0.055*flutter);
     `);
@@ -127,5 +133,5 @@ export function buildRiggedBatman(geometry, material) {
   mesh.updateMatrixWorld(true);
   mesh.bind(new THREE.Skeleton(list));
   mesh.frustumCulled = false;
-  return { mesh, bones: { wind, capeRun, capeAir, hips, chest, head, uaP, uaN, faP, faN, thP, thN, shP, shN, ftP, ftN } };
+  return { mesh, bones: { soak, wind, capeRun, capeAir, hips, chest, head, uaP, uaN, faP, faN, thP, thN, shP, shN, ftP, ftN } };
 }
