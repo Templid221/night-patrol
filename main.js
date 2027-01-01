@@ -1,4 +1,5 @@
-import {createFabricDrops} from './fabricDrops.js?v=125';
+import {createWetFootsteps} from './wetFootsteps.js';
+import {createFabricDrops} from './fabricDrops.js?v=126';
 import {wetnessAfter} from './wetFabric.js';
 import {animateActors} from './npcMotion.js?v=112';
 import {createWeather} from './weatherCycle.js?v=108';
@@ -23,7 +24,7 @@ import { indexBounds } from './spatial.js?v=108';
 import { buildZipline, createRush } from './transit.js?v=89';
 import { buildGothamCity, landmarks } from './city.js?v=125';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=118';
-import { createLocomotion } from './locomotion.js?v=123';
+import { createLocomotion } from './locomotion.js?v=126';
 import { buildRiggedBatman } from './batmanRig.js?v=123';
 import { buildJokerRig, poseJoker } from './jokerRig.js?v=123';
 
@@ -122,7 +123,8 @@ const drivingControls = 'B Favorite · WASD Drive · ←/→ Signals · L Lights
 const minimap = createMinimap({islandHalf,mainlandEdge,mainlandOuter,blockSpacing,outerGridRadius,inland,coast,bridgeRoutes,ziplineRoutes:zipline.routes,batmobile,jokermobile,depots:gear.depots,helipads});
 
 // ---- Batman GLB model: one static mesh (no skeleton), so the whole body is animated as a single piece ----
-const updateFabricDrops=createFabricDrops(scene,puddleAt);
+const fabricDrops=createFabricDrops(scene,puddleAt);
+const footsteps=createWetFootsteps(scene,puddleAt,fabricDrops.impact);
 const visual = new THREE.Group();               // pivots at the hips so leaning looks natural
 visual.rotation.order = 'YXZ';
 scene.add(visual);
@@ -296,7 +298,7 @@ function updateLandingPose(dt) {
     if(maxFall < -8){
       landKick=Math.max(landKick,THREE.MathUtils.smoothstep(-maxFall,6,23));
       impactShake=Math.max(impactShake,Math.min(0.7,-maxFall*0.025));
-      spawnLandingDust();
+      if(playerPos.y>.01 || puddleAt(playerPos.x,playerPos.z)<.43)spawnLandingDust();
     }
     maxFall=0;
   }
@@ -1507,7 +1509,7 @@ function updateSimulation(dt) {
     motion.update(dt,{pos:playerPos,yaw:facing,ground:walkingPose,verticalSpeed:playerVel.y,
       rain:scene.userData.rainIntensity,
       anticipation:jumpTimer?THREE.MathUtils.smoothstep(1-jumpTimer/jumpPrep,0,.86):0,
-      land:landKick,wounds:crime.wounds,down:lost,state,colliders:activeColliders});
+      land:landKick,wounds:crime.wounds,down:lost,state,colliders:activeColliders,onStep:footsteps.step});
   }
   const arm=selectedCharacter==='joker'?jokerRig?.bones.rightArm:useGLB?batRig?.uaP:rig.rightArm.shoulder;
   const gadgetBusy=gadgetPose&&clock.elapsedTime-gadgetPoseStart<(gadgetPose==='shock'?.6:.45);
@@ -1519,7 +1521,8 @@ function updateSimulation(dt) {
   const missionPosed=Boolean(missionAction&&!phonePosed&&!playerHeli.riding&&!hackingDevice.pose&&!crime.action&&!gadgetBusy&&!grappleActive&&!zipline.riding&&!driving.car&&
     poseMissionAction(missionAction,{blend:missionPoseBlend,joker:selectedCharacter==='joker',batRig:useGLB?batRig:null,jokerRig,fallback:rig,visual,grounded,speed:horizSpeed}));
   if (!grappleActive && !zipline.riding) combatPose(arm,crime.action);
-  updateFabricDrops(dt,deployed && useGLB && !driving.car && !playerHeli.riding && !zipline.riding ? garmentRig : null,
+  footsteps.update(dt,deployed);
+  fabricDrops.update(dt,deployed && useGLB && !driving.car && !playerHeli.riding && !zipline.riding ? garmentRig : null,
     playerVel,grounded,flipAge>=0 && playerVel.y>0,grappleActive && grappleAge>=latchTime,activeColliders);
   updateCableVisual(dt);
   rush(dt,grappleActive ? Math.min(1,playerVel.length()/66) : zipline.riding ? 0.32 : diving()?Math.min(1,-playerVel.y/44):0);

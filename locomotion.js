@@ -140,7 +140,7 @@ export function createLocomotion(b,model,hipHeight){
   const q=quat(),inv=quat(),heading=quat(),parent=quat();
   const footHeading=quat(),footRotation=quat(),solePoint=vec(),soleShift=vec(),supportPoint=vec();
   let mode='',saved=false,phase=0,weight=0,bank=0,pitch=0,lastYaw=0,lastWounds=0;
-  let recovery=0,impact=0,plant=0,turn=0,reachDrop=0;
+  let landingStep=0,recovery=0,impact=0,plant=0,turn=0,reachDrop=0;
   // Remove our additive layer before the existing gadget/flight animation runs.
   function restore(){
     if(!saved)return;
@@ -162,7 +162,7 @@ export function createLocomotion(b,model,hipHeight){
     }
     air.setScalar(0);
     if(b.capeRun)b.capeRun.value.setScalar(0);
-    mode='';phase=weight=bank=pitch=recovery=impact=plant=turn=reachDrop=0;
+    mode='';phase=weight=bank=pitch=landingStep=recovery=impact=plant=turn=reachDrop=0;
     velocity.setScalar(0);
     for(const l of legs){l.locked=false;l.contactWeight=0;l.roll=0;}
     for(const j of joints){
@@ -299,6 +299,8 @@ export function createLocomotion(b,model,hipHeight){
       const continuous=Math.abs(rise)<.18;
       const soleFloor=continuous?THREE.MathUtils.lerp(heelFloor,toeFloor,l.roll<-.04 ? .2 : l.roll>.04 ? .8 : .5):Math.max(heelFloor,toeFloor);
       if(continuous)l.roll+=clamp(-Math.atan2(rise,length),-.20,.20)*l.contactWeight;
+      l.floor=soleFloor;
+      l.slope=continuous?-Math.atan2(rise,length):0;
       const oldY=l.anchor.y;
       const supportY=soleFloor+l.rest.y;
       l.anchor.y=supportY>oldY+.12?supportY:damp(oldY,supportY,24,dt);
@@ -313,7 +315,7 @@ export function createLocomotion(b,model,hipHeight){
     l.target.add(soleShift);
   }
 
-  function update(dt,{pos,yaw,ground,verticalSpeed=0,rain=0,anticipation,land,wounds,down,state,colliders}){
+  function update(dt,{pos,yaw,ground,verticalSpeed=0,rain=0,anticipation,land,wounds,down,state,colliders,onStep}){
     if(dt<=0)return;
     if(mode && prev.distanceToSquared(pos)>25)reset();
     saved=true;
@@ -329,7 +331,11 @@ export function createLocomotion(b,model,hipHeight){
     const distance=dir.length(),speed=Math.min(distance/dt,17);
     dir.normalize();
     prev.copy(pos);
-    if(ground && ['air','flight','cable'].includes(mode)){impact=Math.max(.28,land);recovery=.38;}
+    const landed=ground && ['air','flight','cable'].includes(mode);
+    // Sprint cycles have a short unsupported phase. Hold the landing
+    // impulse until a boot actually plants, including two-foot landings.
+    if(!ground)landingStep=0;
+    if(landed){landingStep=impact=Math.max(.28,land);recovery=.38;}
     recovery=Math.max(0,recovery-dt);
     const bend=Math.max(anticipation,impact*Math.sin(Math.PI*Math.pow(1-recovery/.38,.56)));
     const sprint=smoothstep(speed,4,14);
@@ -379,8 +385,15 @@ export function createLocomotion(b,model,hipHeight){
     }
     for(const l of legs){
       if(!ground){l.locked=false;l.contactWeight=0;continue;}
+      const supported=l.locked;
       groundContact(l,dt,pos,yaw,speed,sprint,stride,colliders);
+      if(onStep && l.locked && !supported && (landingStep || speed>.13)){
+        const center=(l.heel+l.toe)*.5*scale;
+        onStep(l.side,l.anchor.x+Math.sin(l.poseYaw)*center,l.floor,
+          l.anchor.z+Math.cos(l.poseYaw)*center,l.poseYaw,l.slope,speed,landingStep);
+      }
     }
+    if(legs[0].locked || legs[1].locked)landingStep=0;
     if(ground){
       let drop=0;
       for(const l of legs){

@@ -22,7 +22,7 @@ export function surfaceHit(from,to,boxes,hit){
 }
 
 export const maxImpacts=64;
-export const splashCapacity=4*maxImpacts;
+export const splashCapacity=20*maxImpacts;
 
 export function createFabricImpacts(scene,puddleAt){
   // One batch for all rings. The short-lived splash beads share the
@@ -66,15 +66,16 @@ export function createFabricImpacts(scene,puddleAt){
     remaining=0;rings.visible=false;
     for(const h of pool)h.age=1;
   }
-  function add(point,speed){
+  function add(point,speed,step=0){
     const h=pool[cursor];
     cursor=(cursor+1)%maxImpacts;
     h.point.copy(point);
     h.age=0;
     h.seed=Math.random()*Math.PI*2;
+    h.step=step;
     h.force=Math.min(1,speed/6);
     h.water=point.y===0?puddleAt(point.x,point.z):0;
-    h.duration=h.water>=.43?.65:.22;
+    h.duration=h.water>=.43 ? .65+.12*step : .22;
     remaining=Math.max(remaining,h.duration);
   }
   function draw(dt,positions,motion,count){
@@ -88,20 +89,22 @@ export function createFabricImpacts(scene,puddleAt){
       remaining=Math.max(remaining,h.duration-t);
       const {x,y,z}=h.point;
       if(h.water>=.43){
-        const size=.52+.38*h.water;
+        const size=.52+.38*h.water+.7*h.step;
         // The plane has no local height, so Y scale carries normalized age.
         matrix.makeScale(size,t/h.duration,size).setPosition(x,y+.017,z);
         rings.setMatrixAt(n++,matrix);
       }
-      if(t>=.22)continue;
-      for(let i=0;i<4;i++){
+      const duration=.22+.15*h.step;
+      if(t>=duration)continue;
+      const beads=4+Math.round(8*h.step);
+      for(let i=0;i<beads;i++){
         const a=h.seed+i*2.4;
-        const radius=t*(.35+.38*h.force+.09*i);
-        const height=t*(.86+.48*h.force+.14*(i%3)-7.5*t);
+        const radius=t*(.35+.38*h.force+.09*(i%4)+.75*h.step);
+        const height=t*(.86+.48*h.force+.14*(i%3)+.93*h.step-7.5*t);
         if(height<=0)continue;
         const dx=Math.cos(a),dz=Math.sin(a);
         positions.setXYZ(count,x+radius*dx,y+height+.012,z+radius*dz);
-        motion.setXYZW(count++,dx,height/t-7.5*t,dz,.88*(1-t/.22));
+        motion.setXYZW(count++,dx,height/t-7.5*t,dz,.88*(1-t/duration));
       }
     }
     rings.count=n;rings.visible=n>0;

@@ -1,4 +1,4 @@
-import {createFabricImpacts,surfaceHit,splashCapacity} from './fabricImpacts.js';
+import {createFabricImpacts,surfaceHit,splashCapacity} from './fabricImpacts.js?v=126';
 // Bind-space tips of the scalloped cape, from the center out.
 const tips=[[0,.637,-1.353],[.262,.610,-1.339],[.521,.607,-1.340],[.768,.613,-1.346]];
 const {smoothstep,lerp}=THREE.MathUtils;
@@ -77,7 +77,7 @@ export function createFabricDrops(scene,puddleAt){
   scene.add(drops);
   const pool=Array.from({length:capacity},()=>({p:new THREE.Vector3(),v:new THREE.Vector3()}));
   let count=0,credit=0,previous=null,action='';
-  return function update(dt,b,velocity,grounded,jumping,pulling,boxes){
+  function update(dt,b,velocity,grounded,jumping,pulling,boxes){
     if(b!==previous){
       impacts.reset();count=credit=0;action='';previous=b;drops.visible=false;
     }
@@ -130,7 +130,12 @@ export function createFabricDrops(scene,puddleAt){
     }
     const total=impacts.draw(dt,positions,motion,count);
     geo.setDrawRange(0,total);
-    positions.needsUpdate=motion.needsUpdate=true;
+    if(total){
+      positions.updateRange.count=total*3;
+      motion.updateRange.count=total*4;
+      positions.needsUpdate=motion.needsUpdate=true;
+    }
     drops.visible=total>0;
-  };
+  }
+  return {update,impact:impacts.add};
 }
