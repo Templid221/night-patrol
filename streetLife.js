@@ -20,7 +20,7 @@ import {trafficPaints,paintForTrafficId} from './trafficPaint.js?v=106';
 import {updateBrakeLights,resetVehicleLights} from './vehicleLights.js';
 import {createPedestrianTraffic,createRoadPedestrians} from './pedestrianTraffic.js?v=109';
 import {createTrafficPass} from './trafficPass.js?v=90';
-import {createTrafficTurns,intersectionSpeed,turnaroundSpeed} from './trafficTurns.js?v=127';
+import {createTrafficTurns,intersectionSpeed,turnaroundSpeed} from './trafficTurns.js?v=129';
 import { junctions, signalMounts, trafficGrid } from './junctions.js?v=109';
 // streetLife.js
 // Shops, signs, street furniture, road markings, fire escapes, billboards and cars for the Gotham grid.

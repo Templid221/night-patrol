@@ -78,7 +78,7 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
   mistGeometry.setAttribute('position',new THREE.BufferAttribute(mistPositions,3).setUsage(THREE.DynamicDrawUsage));
   const mist=new THREE.Points(mistGeometry,new THREE.PointsMaterial({color:0xd0ecff,size:.22,transparent:true,opacity:.56,depthWrite:false}));
   mist.frustumCulled=false;mist.visible=false;scene.add(mist);
-  const queue=[],priority=new Set(),playerRecoveries=new Map(),jobs=new Map();
+  const queue=[],priority=new Set(),playerRecoveries=new Map(),jobs=new Map(),repairBays=new Map();
   let fireJob=null,clock=0,nextBreakdown=0;
   const target=new THREE.Vector3(),hoseStart=new THREE.Vector3(),carried=new THREE.Vector3();
   function report(car,playerCrash=false,urgent=false){
@@ -116,7 +116,8 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
       unit.home.set(node.x,0,node.z);unit.mesh.position.copy(unit.home);unit.goal=node;
     }
     leaveStation(unit);unit.headlights=true;
-    unit.goal=unit.roadLeg=unit.curb=unit.avoid=unit.recoveryPass=unit.blockingRecovery=null;
+    unit.goal=unit.roadLeg=unit.routeDestination=unit.curb=unit.avoid=unit.recoveryPass=unit.blockingRecovery=null;
+    unit.recoveryBackoff=unit.recoveryYieldUntil=0;
     unit.trafficWait=unit.signalWait=0;
     unit.mesh.visible=true;unit.siren=true;unit.incidentResponse=true;unit.parkedForResponse=false;
     return true;
@@ -136,13 +137,18 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
   }
   function finish(job,unit,repaired=false){
     const car=job.car;
-    car.recoveryPending=false;car.playerRecovery=false;car.towWaiting=false;car.towedBy=null;car.accidentHold=0;car.recoveryBlockedOrigin=null;
+    car.recoveryPending=false;car.playerRecovery=false;car.towWaiting=false;car.towedBy=null;car.accidentHold=0;car.recoveryBlockedOrigin=null;car.failedRecoveryApproaches=null;
     priority.delete(car);
     if(car.isAircraftWreck)car.clearWreck?.();
     else if(repaired){
       clearDamage(car);car.disabled=0;car.crashSite=false;car.roadPitch=0;car.mesh.rotation.x=car.mesh.rotation.z=0;
       const pickup=playerRecoveries.get(car);
       if(pickup){pickup.point=car.mesh.position;pickup.ready=true;world.onVehicleRepaired?.(car);}
+      else if(!car.owner&&!car.claimed){
+        // NPC customers drive away from the service bay once repaired.
+        // Player recoveries stay parked with their pickup marker.
+        car.resumeDriving=true;car.goal=car.roadLeg=car.routeDestination=car.returnTarget=null;
+      }
     }else playerRecoveries.delete(car);
     nextBreakdown=clock+10;
     unit.towing=null;jobs.delete(unit);deactivate(unit);
@@ -183,17 +189,26 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
         fireJob=newJob(queue.splice(index,1)[0],'fire');
       }
     }
-    const nextCar=queue.find(car=>!car.onFire&&!car.needsFireResponse);
-    const cost=unit=>!nextCar?0:unit.mesh.visible?unit.mesh.position.distanceToSquared(nextCar.mesh.position):180**2;
-    const ordered=[...towUnits].sort((a,b)=>Number(b===driven)-Number(a===driven)||cost(a)-cost(b));
-    for(const unit of ordered){
-      if(!unit.ready||unit.recoveryPending||jobs.has(unit)||unit.claimed&&unit!==driven||unit!==driven&&(unit.retryAfter||0)>clock)continue;
-      const index=queue.findIndex(car=>car!==unit&&!car.onFire&&!car.needsFireResponse&&
-        (car!==driven||car.playerRecovery)&&(unit===driven||canTow(car))&&!pickupBusy(car)&&(car.recoveryRetryAt||0)<=clock);
-      if(index<0)continue;
+    // Assign each queued wreck the closest available crew, preferring a
+    // different approach after an unsuccessful route.
+    for(let index=0;index<queue.length;index++){
       const car=queue[index];
-      if(!activate(unit,car.mesh.position,unit===driven,car.recoveryBlockedOrigin))continue;
-      queue.splice(index,1);
+      if(car.onFire||car.needsFireResponse||pickupBusy(car)||(car.recoveryRetryAt||0)>clock)continue;
+      if(car===driven&&!car.playerRecovery)continue;
+      const p=car.mesh.position,blocked=car.recoveryBlockedOrigin;
+      const cost=unit=>{
+        if(unit===driven)return -1;
+        if(!unit.mesh.visible)return 180**2;
+        const q=unit.mesh.position;
+        const sameSide=blocked&&(q.x-p.x)*(blocked.x-p.x)+(q.z-p.z)*(blocked.z-p.z)>0;
+        return q.distanceToSquared(p)+(sameSide?250000:0);
+      };
+      const available=towUnits.filter(unit=>unit!==car&&unit.ready&&!unit.recoveryPending&&!jobs.has(unit)&&
+        (!unit.claimed||unit===driven)&&(unit===driven||((unit.retryAfter||0)<=clock&&canTow(car))));
+      available.sort((a,b)=>cost(a)-cost(b));
+      const unit=available.find(candidate=>activate(candidate,p,candidate===driven,blocked));
+      if(!unit)continue;
+      queue.splice(index--,1);
       if(car!==driven&&!car.isAircraftWreck)world.preserveCar(car);
       jobs.set(unit,newJob(car,'tow'));
     }
@@ -230,11 +245,16 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
     }
     sprayGeometry.attributes.position.needsUpdate=true;mistGeometry.attributes.position.needsUpdate=true;
   }
-  function nearestShop(p){
-    const list=world.gear.depots;
+  function nearestShop(p,avoid=null){
+    const list=world.gear.depots.filter(shop=>shop!==avoid);
     const radius=Math.max(Math.abs(p.x),Math.abs(p.z)),outer=radius>world.islandHalf;
     return list.reduce((best,d)=>{
-      const score=v=>v.distanceToSquared(p)+((Math.max(Math.abs(v.x),Math.abs(v.z))>world.islandHalf)!==outer?4000000:0);
+      const score=v=>{
+        const assigned=[...jobs.values()].filter(job=>job.shop===v).length;
+        const parked=world.cars.filter(car=>!car.recoveryPending&&car.mesh.position.distanceToSquared(v)<22**2).length;
+        return v.distanceToSquared(p)+assigned*180000+parked*22000+
+          ((Math.max(Math.abs(v.x),Math.abs(v.z))>world.islandHalf)!==outer?4000000:0);
+      };
       return score(d)<score(best)?d:best;
     },list[0]);
   }
@@ -267,31 +287,56 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
     if(crane)crane.arm.visible=crane.cable.visible=false;
   }
   function beginHook(unit,job,extended=false){
-    const car=job.car,p=car.mesh.position,yaw=towRoad.hitchYaw(unit,car,extended?16:4.5);
+    const car=job.car,p=car.mesh.position,yaw=towRoad.hitchYaw(unit,car,extended?30:4.5,hitchClear);
     if(yaw===null||!hitchClear(unit,car,yaw))return false;
     job.lifted=extended;
     unit.mesh.rotation.y=yaw;unit.siren=false;unit.roadLeg=unit.goal=unit.recoveryPass=null;unit.serviceBusy=true;unit.parkedForResponse=true;
     job.phase='hook';job.work=0;job.origin.copy(p);car.towedBy=unit;unit.towing=car;return true;
   }
-  function deliver(unit,job){
-    const car=job.car,p=car.mesh.position,drop=new THREE.Vector3();
-    for(const offset of [0,-6,6,-12,12,-18,18]){
-      drop.copy(job.shop);drop.x+=offset;drop.z+=4;drop.y=0;
-      if(!world.cars.some(other=>other!==car&&other!==unit&&
-        other.mesh.position.distanceToSquared(drop)<(car.halfW+other.halfW+.4)**2))break;
+  function dropOccupied(drop,car,unit){
+    const tooClose=other=>other!==car&&other!==unit&&other.mesh.visible!==false&&
+      other.mesh.position.distanceToSquared(drop)<(car.halfW+other.halfW+.4)**2;
+    if(world.cars.some(tooClose))return true;
+    for(const [other,point] of repairBays){
+      if(other.mesh.position.distanceToSquared(point)>9){repairBays.delete(other);continue;}
+      if(tooClose(other))return true;
     }
-    if(!car.isAircraftWreck){p.copy(drop);car.mesh.rotation.set(0,Math.PI,0);}
-    if(unit.claimed)world.onServiceComplete?.('Vehicle delivered and repaired · '+car.model);
-    finish(job,unit,true);
+    for(const [worker,otherJob] of jobs){
+      if(worker!==unit&&otherJob.phase==='unload'&&otherJob.drop.distanceToSquared(drop)<(car.halfW+otherJob.car.halfW+.4)**2)return true;
+    }
+    return false;
+  }
+  function freeDrop(unit,job){
+    const car=job.car,drop=new THREE.Vector3();
+    for(const offset of [0,-6,6,-12,12,-18,18]){
+      if(Math.abs(offset)+car.halfW>20)continue;
+      drop.copy(job.shop);drop.x+=offset;drop.z+=4;drop.y=0;
+      if(unit.mesh.position.distanceTo(drop)>26)continue;
+      if(!dropOccupied(drop,car,unit))return drop;
+    }
+    return null;
+  }
+  function deliver(unit,job){
+    const car=job.car,drop=freeDrop(unit,job);
+    if(!drop&&!car.isAircraftWreck)return false;
+    if(!car.isAircraftWreck){
+      // Unload with the recovery crane when the service entrance is busy.
+      // The truck stays on the road and the car is lowered into a free bay.
+      job.phase='unload';job.age=job.work=0;job.origin.copy(car.mesh.position);
+      job.drop=drop;unit.serviceBusy=true;unit.parkedForResponse=true;unit.siren=false;
+      unit.goal=unit.roadLeg=unit.recoveryPass=null;
+      return true;
+    }
+    finish(job,unit,true);return true;
   }
   function serviceTask(driven){
     if(driven?.emergency!=='tow')return null;
     const job=jobs.get(driven);
     if(!job)return {text:'Awaiting recovery dispatch'};
-    const phase=job.phase,point=phase==='deliver'?job.destination:job.car.mesh.position;
+    const phase=job.phase,point=phase==='deliver'||phase==='unload'?job.destination:job.car.mesh.position;
     const label=phase==='deliver'?'GOTHAM AUTO':phase==='hook'?'ATTACHING VEHICLE':'DAMAGED VEHICLE';
     const near=driven.mesh.position.distanceTo(point)<(phase==='tow'?13:14);
-    const text=phase==='hook'?'ATTACHING VEHICLE · '+Math.ceil(Math.max(0,3-job.work))+'s':
+    const text=phase==='unload'?'UNLOADING AT REPAIR SHOP':phase==='hook'?'ATTACHING VEHICLE · '+Math.ceil(Math.max(0,3-job.work))+'s':
       phase==='tow'&&near?(!canTow(job.car)?'WAIT FOR SCENE CLEARANCE':towRoad.hitchYaw(driven,job.car)===null?'ALIGN ON ROAD':'STOP · X ATTACH CAR'):
       phase==='deliver'&&near?'STOP · X DELIVER CAR':label;
     return {point,label,text};
@@ -300,7 +345,7 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
     const job=jobs.get(driven);
     if(!job||Math.abs(speed)>1)return false;
     if(job.phase==='tow'&&driven.mesh.position.distanceTo(job.car.mesh.position)<13&&canTow(job.car)&&!job.car.onFire)return beginHook(driven,job);
-    if(job.phase==='deliver'&&driven.mesh.position.distanceTo(job.destination)<14){deliver(driven,job);return true;}
+    if(job.phase==='deliver'&&driven.mesh.position.distanceTo(job.destination)<14)return deliver(driven,job);
     return false;
   }
   function updateFire(dt){
@@ -342,16 +387,19 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
     if(job.phase==='tow'){
       if((car===driven&&!car.playerRecovery)||car.onFire){requeue(job,unit);return;}
       car.towWaiting=false;
-      const before=mesh.position.clone(),inRange=mesh.position.distanceTo(p)<(!canTow(car)&&unit.parkedForResponse?15:13);
-      const normalYaw=towRoad.hitchYaw(unit,car);
-      const extended=!manual&&normalYaw===null&&unit.trafficWait>2;
-      const yaw=extended?towRoad.hitchYaw(unit,car,16):normalYaw;
-      const canHook=inRange&&(car.isAircraftWreck&&!car.wreckAccessible||yaw!==null&&hitchClear(unit,car,yaw));
+      const before=mesh.position.clone(),distanceToWreck=mesh.position.distanceTo(p);
+      const normalYaw=towRoad.hitchYaw(unit,car,4.5,hitchClear);
+      // A crane can reach across a blocked lane or lift a wreck behind the
+      // truck. Keep the truck in a valid road pose and check the hitch bay.
+      const extended=!manual&&normalYaw===null&&distanceToWreck<22;
+      const yaw=extended?towRoad.hitchYaw(unit,car,30,hitchClear):normalYaw;
+      const inRange=distanceToWreck<(extended?22:13);
+      const canHook=inRange&&(car.isAircraftWreck&&!car.wreckAccessible||yaw!==null);
       if(!canHook){
         if(!manual){
           unit.parkedForResponse=false;unit.siren=true;
           if(!job.approach||job.origin.distanceToSquared(p)>4){
-            job.origin.copy(p);job.approach=towRoad.pickupPoint(unit,car);job.failedApproaches=[];
+            job.origin.copy(p);job.failedApproaches=(car.failedRecoveryApproaches||[]).slice(-2);job.approach=towRoad.pickupPoint(unit,car,job.failedApproaches)||towRoad.pickupPoint(unit,car);
           }
           const distance=job.approach?mesh.position.distanceTo(job.approach):Infinity;
           if(job.bestDistance===undefined||distance<job.bestDistance-2){
@@ -360,8 +408,9 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
           if((unit.trafficWait>6||unit.signalWait>18||!job.approach||job.age-(job.lastProgress||0)>30)){
             job.failedApproaches??=[];
             if(job.approach)job.failedApproaches.push(job.approach);
+            car.failedRecoveryApproaches=job.failedApproaches.slice(-6);
             const alternative=towRoad.pickupPoint(unit,car,job.failedApproaches);
-            if(alternative&&job.failedApproaches.length<3){
+            if(alternative&&job.failedApproaches.length<4){
               job.approach=alternative;job.bestDistance=undefined;job.lastProgress=job.age;unit.goal=unit.roadLeg=unit.routeDestination=unit.recoveryPass=null;
             }else{
               // Send the next available crew from another approach instead
@@ -408,15 +457,47 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
         // Start the return route on this street, never across town at the depot.
         unit.goal=unit.roadLeg=unit.routeDestination=unit.curb=unit.avoid=unit.recoveryPass=null;unit.trafficWait=0;
       }
+    }else if(job.phase==='unload'){
+      job.work+=dt;
+      const alpha=Math.min(1,job.work/4);
+      if(alpha>.7){
+        const occupied=dropOccupied(job.drop,car,unit);
+        if(occupied){
+          const alternative=freeDrop(unit,job);
+          if(alternative)job.drop=alternative;
+          job.work=2.8;return;
+        }
+      }
+      p.copy(job.origin).lerp(job.drop,THREE.MathUtils.smoothstep(alpha,.2,.8));
+      p.y+=4.5*Math.min(1,alpha*5,(1-alpha)*5);
+      car.mesh.rotation.y=THREE.MathUtils.lerp(mesh.rotation.y,Math.PI,alpha);
+      poseCrane(unit,car);
+      if(alpha===1){
+        hideCrane(unit);p.copy(job.drop);car.mesh.rotation.set(0,Math.PI,0);
+        repairBays.set(car,job.drop.clone());
+        if(unit.claimed)world.onServiceComplete?.('Vehicle delivered and repaired · '+car.model);
+        finish(job,unit,true);
+      }
     }else{
       const before=mesh.position.clone();
       if(!manual){
         unit.siren=true;
-        if(mesh.position.distanceTo(job.destination)>14)drive(unit,job.destination,dt,17);
-        else{deliver(unit,job);return;}
+        const depotDistance=mesh.position.distanceTo(job.destination);
+        if((depotDistance<14||depotDistance<27&&unit.trafficWait>3)&&deliver(unit,job))return;
+        drive(unit,job.destination,dt,17);
         const distance=mesh.position.distanceTo(job.destination);
         if(job.bestDelivery===undefined||distance<job.bestDelivery-3){
           job.bestDelivery=distance;job.deliveryProgress=job.age;
+        }
+        if(depotDistance<35&&unit.trafficWait>8){
+          const alternate=nearestShop(mesh.position,job.shop);
+          if(alternate){
+            job.shop=alternate;job.destination=alternate.clone();job.destination.z+=10;
+            job.bestDelivery=undefined;job.deliveryProgress=job.age;
+            const pickup=playerRecoveries.get(car);if(pickup)pickup.point=alternate;
+            unit.goal=unit.roadLeg=unit.routeDestination=unit.recoveryPass=null;
+            unit.trafficWait=0;
+          }
         }
         if(unit.trafficWait>12||unit.signalWait>30||job.age-(job.deliveryProgress||0)>45){
           // The existing trailer is safely on the road. Hand the recovery
@@ -431,8 +512,8 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
       car.travel=(car.travel||0)+p.distanceTo(next);p.copy(next);car.mesh.rotation.y=pose.yaw;car.mesh.rotation.z=.08;
       if(unit.modelRoot)spin(unit.modelRoot,before.distanceTo(mesh.position));
     }
-    if(jobs.has(unit)&&job.age>240&&!manual){
-      car.recoveryRetryAt=clock+5;requeue(job,unit);
+    if(jobs.has(unit)&&!manual&&((job.phase==='tow'&&job.age>90)||(job.phase==='deliver'&&job.age>240))){
+      car.recoveryBlockedOrigin=mesh.position.clone();unit.retryAfter=clock+12;car.recoveryRetryAt=clock+1;requeue(job,unit);
     }
   }
   function update(dt,driven){
@@ -451,7 +532,7 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
     }
     for(const unit of towUnits){unit.towing=null;unit.retryAfter=0;deactivate(unit,true);}
     for(const unit of tenders)deactivate(unit,true);
-    queue.length=0;jobs.clear();priority.clear();playerRecoveries.clear();fireJob=null;nextBreakdown=0;
+    queue.length=0;jobs.clear();priority.clear();playerRecoveries.clear();repairBays.clear();fireJob=null;nextBreakdown=0;
     firefighter.visible=spray.visible=mist.visible=false;
   }
   return {report,prioritize,update,serviceTask,serviceInteract,reset,playerRecoveries,

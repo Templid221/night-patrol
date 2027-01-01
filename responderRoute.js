@@ -76,7 +76,7 @@ export function createResponderRoutes({nearest,nextHop}){
       return {point:stop,axis,sign,offset,leg,final:true};
     }
     if(!leg.turn){
-      const radius=unit.towing?12:9;
+      const radius=unit.towing?Math.min(15,10+unit.towing.halfW):9;
       const approach=lanePoint(to,axis,sign,offset,-radius);
       if((approach[axis]-p[axis])*sign>.35)return {point:approach,axis,sign,offset,leg};
       let exit=nextHop(to,destination,unit.avoid,from);

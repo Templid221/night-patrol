@@ -28,7 +28,7 @@ export function createTrafficTurns(routes,spacing,signals,laneWidth=3.2,staticBl
       if(Math.hypot(p.x-entry.x,p.z-entry.z)>.5){entry.x=p.x;entry.z=p.z;entry.movedAt=time;}
       if(unit.claimed||!unit.mesh.visible||unit.parkedForResponse||unit.recoveryPending||unit.disabled>0||
         (unit.roadLeg?.to!==node&&Math.hypot(p.x-node.x,p.z-node.z)>17)||
-        (Math.hypot(p.x-node.x,p.z-node.z)>11&&time-entry.movedAt>5))responders.delete(id);
+        (time-entry.movedAt>4))responders.delete(id);
     }
     for(const [id,car] of reservations){
       if(car.turnPlan?.progress===null&&time-(car.turnReservedAt||0)>6){

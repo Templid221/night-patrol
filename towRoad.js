@@ -56,11 +56,11 @@ export function createTowRoad({bridgeRoutes,blockSpacing:step,islandHalf,mainlan
     const sign=axis==='x'?Math.sign(Math.cos(yaw)):Math.sign(-Math.sin(yaw));
     return (p[cross]-center(cross))*(axis==='x'?sign:-sign)>=.1;
   }
-  function hitchYaw(unit,car,maxReach=4.5){
+  function hitchYaw(unit,car,maxReach=4.5,clear=null){
     const p=unit.mesh.position,q=car.mesh.position;
     let best=null,distance=Infinity;
     for(const yaw of [0,Math.PI/2,Math.PI,-Math.PI/2]){
-      if(!rightLane(p.x,p.z,yaw)||!fits(unit,p.x,p.z,yaw,car))continue;
+      if(!rightLane(p.x,p.z,yaw)||!fits(unit,p.x,p.z,yaw,car)||clear&&!clear(unit,car,yaw))continue;
       const back=unit.halfW+car.halfW+.15;
       const d=(p.x-Math.cos(yaw)*back-q.x)**2+(p.z+Math.sin(yaw)*back-q.z)**2;
       if(d<distance){distance=d;best=yaw;}
@@ -84,7 +84,9 @@ export function createTowRoad({bridgeRoutes,blockSpacing:step,islandHalf,mainlan
           const back=unit.halfW+car.halfW+.15;
           const alignment=(x-Math.cos(yaw)*back-q.x)**2+(z+Math.sin(yaw)*back-q.z)**2;
           const penalty=avoid.some(point=>Math.cos(yaw-(point.heading??yaw))>.9)?100:0;
-          const score=distance*.12+alignment+penalty;
+          const heading=Math.atan2(Math.sin(yaw-car.mesh.rotation.y),Math.cos(yaw-car.mesh.rotation.y));
+          const opposite=Math.abs(heading)>2.5;
+          const score=distance*.12+alignment+penalty+(opposite?4:0);
           if(score<bestScore){
             bestScore=score;best=new THREE.Vector3(x,surface(x,z),z);best.heading=yaw;
             const sign=axis==='x'?Math.sign(Math.cos(yaw)):Math.sign(-Math.sin(yaw));

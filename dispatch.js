@@ -2,12 +2,12 @@ import {stationBays} from './stationParking.js';
 import {createCrimeScenes} from './crimeScene.js?v=109';
 import {createAccidentDuty} from './accidentDuty.js?v=85';
 import {createCustodyTransport} from './custodyTransport.js?v=112';
-import {createTowRoad} from './towRoad.js?v=128';
-import {createVehicleRescue} from './vehicleRescue.js?v=128';
+import {createTowRoad} from './towRoad.js?v=129';
+import {createVehicleRescue} from './vehicleRescue.js?v=129';
 import {createAccidentScene} from './accidentScene.js?v=112';
 import {ambulanceModel,spin} from './fleetModels.js?v=107';
 import {overlapsAt} from './junctions.js?v=109';
-import {createResponderRoutes,chooseNextRoadLink} from './responderRoute.js?v=128';
+import {createResponderRoutes,chooseNextRoadLink} from './responderRoute.js?v=129';
 import {unlockAudio} from './gameAudio.js';
 // The graph follows avenue centres. The suspension bridges link
 // the two road grids. Routes are recomputed when a unit reaches a junction.
@@ -548,6 +548,18 @@ export function createDispatch(world) {
     const p=unit.mesh.position;
     if(unit.disabled>0||unit.onFire||unit.towedBy||unit.recoveryPending)return;
     if(unit.claimed)return;
+    // A blocked recovery truck may be nose-to-nose with a driver in a
+    // junction. Back out a few metres using swept collision checks before
+    // taking a different route. Never reverse a loaded tow combination.
+    if(unit.recoveryBackoff>0&&!unit.towing){
+      const yaw=unit.mesh.rotation.y,travel=Math.min(unit.recoveryBackoff,3*dt);
+      setRoadPosition(unit,point,p.x-Math.cos(yaw)*travel,p.z+Math.sin(yaw)*travel);
+      if((unit.emergency!=='tow'||towRoad.fits(unit,point.x,point.z,yaw))&&!movementBlocker(unit,point,yaw)){
+        p.copy(point);unit.recoveryBackoff-=travel;
+        if(unit.recoveryBackoff>.01)return;
+      }
+      unit.recoveryBackoff=0;unit.goal=unit.roadLeg=unit.routeDestination=unit.recoveryPass=null;
+    }
     if(unit.home?.y>.3&&Math.abs(p.x-unit.home.x)<1.5&&p.z>=unit.home.z-.2&&p.z<unit.home.z+18.8&&!unit.roadLeg){
       const exitZ=unit.home.z+16+(target.x>=p.x?3.2:-3.2);
       if(p.z<exitZ-.1){
@@ -571,7 +583,7 @@ export function createDispatch(world) {
     speed=Math.min(speed,world.pedestrianSpeedLimit?.(unit,goal,dt)??Infinity,plan.align?2.5:plan.turn?7.5:Infinity);
     if(speed<.01){
       unit.stationPedestrianWait=(unit.stationPedestrianWait||0)+dt;
-      if(!unit.returningToStation||unit.stationPedestrianWait<2)return;
+      if((!unit.returningToStation&&!unit.siren)||unit.stationPedestrianWait<2)return;
       // A stopped driver may inch forward into free space after giving way.
       // The swept pedestrian footprint still rejects any actual contact.
       speed=.55;
@@ -620,6 +632,10 @@ export function createDispatch(world) {
         return;
       }
       reportBlockage(unit,other);
+      if(unit.siren&&other.emergency&&!other.incidentResponse&&!other.claimed&&!other.towing&&!other.recoveryPending){
+        // Idle response vehicles give an occupied recovery convoy space.
+        other.recoveryYieldUntil=time+3;
+      }
       if(unit.siren&&!other.emergency)other.yieldFor=unit;
       const q=other.mesh.position;
       if(!plan.turn&&((q.x-p.x)*Math.cos(desiredYawForPass(axis,direction))-(q.z-p.z)*Math.sin(desiredYawForPass(axis,direction)))<0){
@@ -666,6 +682,11 @@ export function createDispatch(world) {
         }
       }
       unit.trafficWait=(unit.trafficWait||0)+dt;
+      if(unit.emergency==='tow'&&!unit.towing&&unit.trafficWait>3&&stationary){
+        unit.recoveryBackoff=5;unit.trafficWait=0;
+        if(plan.turn)unit.avoid={from:plan.leg.to,to:plan.turn.exit,until:time+32};
+        return;
+      }
       if(unit.trafficWait>4&&plan.turn&&plan.turn.t<.55&&stationary){
         // Choose another exit before committing to the outgoing lane.
         // Avoid the blocked edge across the entire detour.
@@ -934,7 +955,12 @@ export function createDispatch(world) {
     for(const unit of fleet){
       if(unit.claimed||unit===driven||unit===duty.cruiser||unit.recoveryPending||unit.towedBy||unit.serviceBusy||unit.onFire||unit.incidentResponse||unit.towing||cops.includes(unit)||unit===engine)continue;
       if(unit.resumeDriving&&unit.emergency)returnToStation(unit);
+      if(unit.recoveryYieldUntil>time){
+        parkResponder(unit,dt);
+        continue;
+      }
       if(unit.returningToStation){
+        if(unit.parkedForResponse)unit.parkedForResponse=false;
         const p=unit.mesh.position,x=p.x,z=p.z;
         driveToStation(unit,dt);
         const distance=Math.hypot(p.x-x,p.z-z);
