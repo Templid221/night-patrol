@@ -1,3 +1,4 @@
+import {createFabricImpacts,surfaceHit,splashCapacity} from './fabricImpacts.js';
 // Bind-space tips of the scalloped cape, from the center out.
 const tips=[[0,.637,-1.353],[.262,.610,-1.339],[.521,.607,-1.340],[.768,.613,-1.346]];
 const {smoothstep,lerp}=THREE.MathUtils;
@@ -35,10 +36,12 @@ function capeTip(b,p){
 }
 const scratch=new THREE.Vector3(),bHip=new THREE.Vector3(0,1,0),bChest=new THREE.Vector3(0,1.2,0);
 
-export function createFabricDrops(scene){
+export function createFabricDrops(scene,puddleAt){
+  const impacts=createFabricImpacts(scene,puddleAt);
+  const from=new THREE.Vector3(),hit=new THREE.Vector3();
   const capacity=128,geo=new THREE.BufferGeometry();
   function buffer(name,n){
-    const attr=new THREE.BufferAttribute(new Float32Array(capacity*n),n);
+    const attr=new THREE.BufferAttribute(new Float32Array((capacity+splashCapacity)*n),n);
     geo.setAttribute(name,attr.setUsage(THREE.DynamicDrawUsage));
     return attr;
   }
@@ -74,9 +77,9 @@ export function createFabricDrops(scene){
   scene.add(drops);
   const pool=Array.from({length:capacity},()=>({p:new THREE.Vector3(),v:new THREE.Vector3()}));
   let count=0,credit=0,previous=null,action='';
-  return function update(dt,b,velocity,grounded,jumping,pulling,floor){
+  return function update(dt,b,velocity,grounded,jumping,pulling,boxes){
     if(b!==previous){
-      count=credit=0;action='';previous=b;drops.visible=false;
+      impacts.reset();count=credit=0;action='';previous=b;drops.visible=false;
     }
     if(!b)return;
     const wet=smoothstep(b.soak.value,.35,.94);
@@ -85,14 +88,17 @@ export function createFabricDrops(scene){
     action=next;
     const rate=next==='pull'?172:next==='jump'?56:next==='run'?72:13;
     credit=wet?Math.min(capacity,credit+wet*(burst+rate*dt)):0;
-    if(!count && credit<1)return;
+    if(!count && !impacts.active && credit<1)return;
     for(let i=count-1;i>=0;i--){
       const d=pool[i];
       d.v.multiplyScalar(Math.exp(-dt*2.6));
       d.v.y-=13*dt;
+      from.copy(d.p);
       d.p.addScaledVector(d.v,dt);
       d.life-=dt;
-      if(d.life<=0 || d.p.y<d.floor){
+      const landed=surfaceHit(from,d.p,boxes,hit);
+      if(landed)impacts.add(hit,-d.v.y);
+      if(d.life<=0 || landed){
         pool[i]=pool[--count];pool[count]=d;
       }
     }
@@ -114,7 +120,6 @@ export function createFabricDrops(scene){
         d.v.x+=(random()-.5)*spread;
         d.v.z+=(random()-.5)*spread;
         d.v.y+=next?random()*3-1:-.35;
-        d.floor=grounded?floor+.015:-Infinity;
         d.life=next ? .24+random()*.25 : .65;
       }
     }
@@ -123,8 +128,9 @@ export function createFabricDrops(scene){
       positions.setXYZ(i,p.x,p.y,p.z);
       motion.setXYZW(i,v.x,v.y,v.z,Math.min(.92,life*6));
     }
-    geo.setDrawRange(0,count);
+    const total=impacts.draw(dt,positions,motion,count);
+    geo.setDrawRange(0,total);
     positions.needsUpdate=motion.needsUpdate=true;
-    drops.visible=count>0;
+    drops.visible=total>0;
   };
 }

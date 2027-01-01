@@ -1,4 +1,4 @@
-import {createFabricDrops} from './fabricDrops.js';
+import {createFabricDrops} from './fabricDrops.js?v=125';
 import {wetnessAfter} from './wetFabric.js';
 import {animateActors} from './npcMotion.js?v=112';
 import {createWeather} from './weatherCycle.js?v=108';
@@ -21,7 +21,7 @@ import { createDriving } from './driving.js?v=107';
 import { createMinimap } from './minimap.js?v=68';
 import { indexBounds } from './spatial.js?v=108';
 import { buildZipline, createRush } from './transit.js?v=89';
-import { buildGothamCity, landmarks } from './city.js?v=117';
+import { buildGothamCity, landmarks } from './city.js?v=125';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=118';
 import { createLocomotion } from './locomotion.js?v=123';
 import { buildRiggedBatman } from './batmanRig.js?v=123';
@@ -48,7 +48,7 @@ renderer.shadowMap.autoUpdate = false;
 document.body.appendChild(renderer.domElement);
 
 const {
-  trafficReady,sky, moonLight, reflection, fleet, batmobile, jokermobile, ranRed, pedestrianSpeedLimit, pedestrianBlocked, responderMayProceed, sabotageSignals, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
+  trafficReady,sky, moonLight, reflection, puddleAt, fleet, batmobile, jokermobile, ranRed, pedestrianSpeedLimit, pedestrianBlocked, responderMayProceed, sabotageSignals, updateDistricts, bridgeRoutes, blockSpacing, outerGridRadius, inland, coast, takeCar, leaveCar, preserveCar, terminalX, terminalY, colliders, roofPerches, helipads, cars,
   updateTraffic, updatePedestrians, civilians,dogs,sportsBounds,hitCivilian,reportPanic,queueWitnessCall,captureWitnessFootage,drainWitnessCalls,holdMedicalVictim,takeMedicalVictim,witnessPosition,interviewWitness,releaseWitness,resetCivilians,updateHarbor, updateLighting,boatBounds, islandHalf,
   mainlandEdge, mainlandOuter, waterLevel, spawnY
 } = buildGothamCity(scene);
@@ -122,7 +122,7 @@ const drivingControls = 'B Favorite · WASD Drive · ←/→ Signals · L Lights
 const minimap = createMinimap({islandHalf,mainlandEdge,mainlandOuter,blockSpacing,outerGridRadius,inland,coast,bridgeRoutes,ziplineRoutes:zipline.routes,batmobile,jokermobile,depots:gear.depots,helipads});
 
 // ---- Batman GLB model: one static mesh (no skeleton), so the whole body is animated as a single piece ----
-const updateFabricDrops=createFabricDrops(scene);
+const updateFabricDrops=createFabricDrops(scene,puddleAt);
 const visual = new THREE.Group();               // pivots at the hips so leaning looks natural
 visual.rotation.order = 'YXZ';
 scene.add(visual);
@@ -1520,7 +1520,7 @@ function updateSimulation(dt) {
     poseMissionAction(missionAction,{blend:missionPoseBlend,joker:selectedCharacter==='joker',batRig:useGLB?batRig:null,jokerRig,fallback:rig,visual,grounded,speed:horizSpeed}));
   if (!grappleActive && !zipline.riding) combatPose(arm,crime.action);
   updateFabricDrops(dt,deployed && useGLB && !driving.car && !playerHeli.riding && !zipline.riding ? garmentRig : null,
-    playerVel,grounded,flipAge>=0 && playerVel.y>0,grappleActive && grappleAge>=latchTime,playerPos.y);
+    playerVel,grounded,flipAge>=0 && playerVel.y>0,grappleActive && grappleAge>=latchTime,activeColliders);
   updateCableVisual(dt);
   rush(dt,grappleActive ? Math.min(1,playerVel.length()/66) : zipline.riding ? 0.32 : diving()?Math.min(1,-playerVel.y/44):0);
   const armed=deployed && !phonePosed && !playerHeli.riding && !driving.car && !zipline.riding && !grappleActive && !gliding && !(selectedCharacter==='joker' && diving()) && !shockSlamPending && !crime.action && !hackingDevice.pose && !missionPosed;
