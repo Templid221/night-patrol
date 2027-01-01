@@ -60,6 +60,27 @@ export function createLocomotion(b,model,hipHeight){
     joint(l.shin,.72,.55,l.foot.position);
     joint(l.foot,.35,.15,vec().set(0,0,.12));
   }
+  // The imported upper arm and gauntlet both point diagonally outwards
+  // in bind space. Aim each segment in chest space to keep the drive narrow.
+  const forearm=vec(),upperPose=quat();
+  function sprintArm(l,cycle,blend){
+    const side=l.side;
+    // The same-side foot is moving behind the hips at positive sine.
+    const swing=side*Math.sin(cycle-.015);
+    const lift=side*Math.sin(cycle-.25);
+    const shoulder=-.15+.86*swing;
+    const elbow=shoulder+1.53+.22*lift;
+    axis.set(side*(.09-.075*swing),-Math.cos(shoulder),Math.sin(shoulder)).normalize();
+    upperPose.setFromUnitVectors(tmp.copy(l.elbow.position).normalize(),axis);
+    // Open on the backswing. Bring the fist up towards the sternum on
+    // recovery, keeping it on its own side of the body.
+    goal.set(-side*(.36+.32*lift),-Math.cos(elbow),Math.sin(elbow)).normalize();
+    goal.applyQuaternion(inv.copy(upperPose).invert());
+    forearm.set(side*.27,-.23,.07).normalize();
+    l.arm.quaternion.slerp(upperPose,blend);
+    l.elbow.quaternion.slerp(q.setFromUnitVectors(forearm,goal),blend);
+  }
+
   const prev=vec(),velocity=vec(),dir=vec(),basePos=vec(),axis=vec(),tmp=vec(),goal=vec(),pole=vec();
   const q=quat(),inv=quat(),heading=quat(),parent=quat();
   const footHeading=quat(),footRotation=quat(),solePoint=vec(),soleShift=vec(),supportPoint=vec();
@@ -272,9 +293,13 @@ export function createLocomotion(b,model,hipHeight){
       b.head.rotation.y=-twist*.8+turn*.064;
       b.head.rotation.x-=pitch*.55+.2*bend;
       b.head.rotation.z-=bank*.65;
+      const armDrive=joker?0:smoothstep(speed,4.5,13)*weight*(1-bend);
+      b.chest.rotation.x+=.07*armDrive;
+      b.head.rotation.x-=.09*armDrive;
       for(const l of legs){
         l.arm.rotation.x=-l.side*Math.sin(cycle-.29)*weight*(.42+.35*sprint)+anticipation*.57;
         l.elbow.rotation.x=-.17-weight*(.24+sprint*.53+.17*-l.side*Math.sin(cycle-.78));
+        if(armDrive>0)sprintArm(l,cycle,armDrive);
       }
     }
     for(const j of joints){

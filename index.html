@@ -5,11 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link rel="preload" href="./joker.glb" as="fetch" crossorigin />
   <link rel="preload" href="assets/fonts/oswald.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="assets/fonts/bangers.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="assets/fonts/rajdhani.woff2" as="font" type="font/woff2" crossorigin />
   <title>Night Patrol — Gotham Traversal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800;900&family=Cinzel:wght@800;900&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=117" />
+  <link rel="stylesheet" href="styles.css?v=118" />
   <!-- Older scene modules must share the same fleet pools and damage worker. -->
   <script type="importmap">
     {"imports":{
@@ -131,7 +133,7 @@
         </section>
 
         <section class="gear-section" aria-labelledby="gearHeading">
-          <h2 class="section-heading" id="gearHeading">Primary gadget <span>Reduced cooldown</span></h2>
+          <h2 class="section-heading" id="gearHeading">Select your gadget <span>Cooldown bonus</span></h2>
           <div class="cards" role="group" aria-label="Patrol gadgets">
             <button type="button" class="card" aria-keyshortcuts="E" data-gear="grapple" aria-pressed="false">
               <span class="card-art">
@@ -306,6 +308,6 @@
     </div>
   </div>
 
-  <script type="module" src="main.js?v=117"></script>
+  <script type="module" src="main.js?v=118"></script>
 </body>
 </html>

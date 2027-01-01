@@ -136,6 +136,18 @@ canvas {
 }
 
 @font-face {
+  font-family:Bangers;
+  font-weight:400;
+  src:url('assets/fonts/bangers.woff2') format('woff2');
+  font-display:swap;
+}
+@font-face {
+  font-family:Rajdhani;
+  font-weight:700;
+  src:url('assets/fonts/rajdhani.woff2') format('woff2');
+  font-display:swap;
+}
+@font-face {
   font-family: Oswald;
   font-weight: 200 700;
   src: url('assets/fonts/oswald.woff2') format('woff2');
@@ -145,7 +157,8 @@ canvas {
 #loadoutOverlay, #modeOverlay {
   --brass:#eac483;
   --paper:#fff6e6;
-  --display:Oswald,Impact,sans-serif;
+  --display:Bangers,Impact,sans-serif;
+  --label:Rajdhani,Oswald,sans-serif;
   position:fixed; inset:0; z-index:20; overflow:auto;
   color:var(--paper); font-family:'Avenir Next',Inter,Arial,sans-serif;
   background:linear-gradient(90deg,#05090ffa 0%,#080d14ec 33%,#070e1890 55%,transparent 78%),
@@ -156,15 +169,23 @@ canvas {
 #modeOverlay {display:flex; padding:6vh 7vw}
 .mode-shell {width:min(620px,52vw);margin:auto 0}
 .folio,.section-heading,.preview-status,.card-meta {
-  font:500 13px/1.35 var(--display); letter-spacing:.18em; text-transform:uppercase; color:var(--brass);
+  font:700 15px/1.15 var(--label); letter-spacing:.12em; text-transform:uppercase; color:var(--brass);
 }
 .folio,.section-heading {display:flex;align-items:center;gap:16px}
 .folio::before,.section-heading::after {content:"";height:1px;background:currentColor;width:40px}
 .section-heading {margin:0 0 12px}
 .section-heading::after {flex:1;opacity:.35}
+#gearHeading {gap:12px;color:#f2f2ef;margin-bottom:10px}
+#gearHeading::after {
+  order:1;opacity:1;height:8px;
+  background:repeating-linear-gradient(115deg,#adb4ba 0 3px,transparent 3px 6px) left/36px 100% no-repeat,
+    linear-gradient(90deg,#9ca4aa,#4a5056) right center/calc(100% - 40px) 1px no-repeat;
+}
+#gearHeading span {order:2;color:#c6c9cc;font:700 13px/1 var(--label);letter-spacing:.07em}
+
 .mode-shell h1,.loadout-title h1,.character-preview strong {
-  font:600 clamp(48px,7.7vw,110px)/1.1 var(--display);letter-spacing:-.035em;
-  margin:10px 0 6vh;text-transform:uppercase;text-shadow:0 4px 26px #0008;
+  font:400 clamp(48px,7.7vw,110px)/1 var(--display);letter-spacing:.036em;
+  margin:10px 0 6vh;text-transform:uppercase;text-shadow:2px 3px #10141b,3px 4px #ffffff4a,0 5px 24px #000;
 }
 .mode-shell h1 em {font-style:normal;color:var(--brass)}
 .mode-options {display:grid;gap:14px}
@@ -179,7 +200,7 @@ canvas {
 .mode-options svg,.character-mark svg {fill:none;stroke:currentColor;stroke-width:1.6;width:100%;color:var(--brass)}
 .mode-options svg {grid-row:1/3}
 .mode-options strong,.character-copy strong,.card-info strong {
-  font:500 clamp(24px,2.3vw,34px)/1.14 var(--display); text-transform:uppercase;
+  font:400 clamp(24px,2.3vw,34px)/1.1 var(--display);letter-spacing:.045em; text-transform:uppercase;
 }
 .mode-options span {grid-column:2;font-size:14px;line-height:1.45;color:#c2cad2}
 .mode-options button::after {content:"→";grid-area:1/3/3/4;font-size:24px;color:var(--brass);transition:transform .22s}
@@ -192,15 +213,15 @@ canvas {
 .loadout-shell {position:relative;min-height:100%;display:flex;flex-direction:column;padding:3.6vh 5vw}
 .loadout-header,.footer-row,.loadout-header-actions {display:flex;align-items:center;gap:16px}
 .loadout-header {justify-content:space-between;padding-bottom:2vh;border-bottom:1px solid #ffffff29}
-.game-wordmark {font:600 24px/1 var(--display)}
+.game-wordmark {font:400 28px/1 var(--display);letter-spacing:.055em}
 .game-wordmark span {color:var(--brass)}
 #loadoutOverlay .loadout-header-actions button {
-  font:500 14px var(--display);color:var(--paper);letter-spacing:.055em;text-transform:uppercase;
+  font:700 15px var(--label);color:var(--paper);letter-spacing:.055em;text-transform:uppercase;
   border:none;background:none;padding:6px;cursor:pointer;
 }
 #loadoutOverlay .loadout-header-actions button:hover {color:var(--brass)}
 .loadout-content {margin:auto 0;width:min(800px,53vw);padding:2vh 0}
-.loadout-title h1 {font-size:clamp(32px,6vh,66px);margin:0 0 3vh}
+.loadout-title h1 {font-size:clamp(38px,7vh,76px);margin:0 0 3vh}
 .character-cards,.cards {display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .character-card {display:flex;align-items:center;gap:12px;padding:14px}
 .character-mark {width:44px;display:flex}
@@ -209,14 +230,28 @@ canvas {
 .character-copy small,.card-info small,#selectionStatus {font:500 clamp(13px,.86vw,16px)/1.3 'Avenir Next',Inter,Arial,sans-serif;color:#c8d0db}
 .character-notice {color:var(--brass)}
 .gear-section,.footer-row {margin-top:3vh}
-.cards {grid-template-columns:repeat(3,minmax(0,1fr))}
-.card {display:flex;flex-direction:column;padding:0}
-.card-art {width:100%;height:clamp(105px,17vh,180px);padding:24px 6px 0;background:radial-gradient(ellipse at 50% 70%,#a5b8c728,transparent 70%)}
+.cards {
+  grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;
+  padding:8px;border:1px solid #676e75;
+  background:linear-gradient(145deg,#44494f,#22262a 35%,#15191e 75%,#373c41);
+  box-shadow:inset 0 1px #ffffff40,0 6px 12px #0005;
+}
+.cards .card {
+  display:flex;flex-direction:column;padding:0;
+  background:linear-gradient(150deg,#41474c,#272c31 60%,#191c20);
+  border:1px solid #14171b;box-shadow:inset 0 1px #ffffff38;
+}
+.cards .card:is(:hover,:focus-visible,.selected) {
+  border-color:var(--brass);box-shadow:inset 0 2px var(--brass);
+  background:linear-gradient(145deg,#51575d,#32383e 55%,#22272c);
+}
+.card-art {width:100%;height:clamp(105px,17vh,180px);padding:24px 6px 0;background:radial-gradient(ellipse,#cbd4da25,transparent 75%),
+  repeating-linear-gradient(135deg,#ffffff05 0 1px,transparent 1px 5px)}
 .card-art img {width:100%;height:100%;object-fit:contain;transition:transform .25s}
 .card:hover img {transform:scale(1.06)}
-.card-meta {position:absolute;top:11px;left:12px;font-size:11px}
-.card-info {display:grid;gap:8px;padding:12px;width:100%;border-top:1px solid #ffffff1a}
-.card-info strong {font-size:clamp(16px,1.52vw,22px)}
+.card-meta {position:absolute;top:11px;left:12px;font-size:13px;color:#e1e4e6}
+.card-info {display:grid;gap:6px;padding:12px;width:100%;border-top:1px solid #ffffff25;background:#101317a8;flex:1}
+.card-info strong {font-size:clamp(17px,1.68vw,25px);color:#f3f2ee}
 .card-info kbd {position:absolute;right:10px;top:8px;color:#ddd;border:1px solid #fff5;padding:2px 5px}
 .selection-check {display:none;position:absolute;right:10px;top:9px;background:var(--brass);padding:2px 5px;color:#0a101a;font-weight:bold}
 .selected .selection-check {display:block}
@@ -224,7 +259,7 @@ canvas {
 .card-info small {font-variant-numeric:tabular-nums;color:#bbcad7}
 .card.selected .card-info small {color:var(--brass)}
 .card.selected kbd {border-color:var(--brass);color:var(--brass)}
-#gearHeading span {font:400 13px 'Avenir Next',Arial,sans-serif;letter-spacing:0;text-transform:none;color:#c9d3df}
+
 #loadoutOverlay[data-role="joker"] {--brass:#f4afcf}
 #loadoutOverlay .game-wordmark span {color:#eac483}
 #loadoutOverlay .character-preview {background:radial-gradient(ellipse at 75% 70%,#04081288,transparent 70%);padding:1em}
@@ -240,7 +275,7 @@ canvas {
 @media(max-width:1000px){
   .card .selection-check {bottom:6px;right:6px;padding:1px 3px}
 }
-#deployBtn {min-width:180px;background:var(--brass);color:#0a101a;border:none;font:600 22px var(--display);padding:10px 20px;text-transform:uppercase;cursor:pointer;text-align:left}
+#deployBtn {min-width:180px;background:var(--brass);color:#0a101a;border:none;font:400 25px var(--display);letter-spacing:.055em;padding:10px 20px;text-transform:uppercase;cursor:pointer;text-align:left}
 #deployBtn span {float:right}
 #deployBtn:disabled {background:#34404c;color:#bac3cf;cursor:not-allowed}
 #deployBtn:enabled:hover {background:var(--paper)}
@@ -259,6 +294,9 @@ canvas {
   .game-wordmark,.character-preview,.character-mark {display:none}
   .loadout-header-actions {gap:5px}
   .cards,.footer-row {gap:6px}
+  .cards {padding:4px;gap:4px}
+  #gearHeading {gap:4px;letter-spacing:.03em}
+  #gearHeading::after {background-size:100% 100%,0 0}
   .card-meta {font-size:9px;left:5px;letter-spacing:.05em}
   .card-info small {font-size:11px}
   .card .selection-check {display:none}
@@ -395,7 +433,7 @@ canvas {
 }
 #openingTitle {
   position:absolute; top:12vh; margin:0;
-  font:600 clamp(26px,4.3vw,64px)/1.05 Oswald,Impact,sans-serif;
+  font:400 clamp(30px,5vw,76px)/1.05 Bangers,Impact,sans-serif;
   text-align:center; letter-spacing:.14em; color:#ffe8b4;
   text-shadow:0 2px 18px #000,0 0 40px #000;
   transition:opacity .7s ease;

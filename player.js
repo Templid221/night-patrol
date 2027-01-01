@@ -385,6 +385,17 @@ export function animateVigilante(rig, { speed, grounded, gliding, land=0, vertic
   rig.leftArm.elbow.rotation.x = -0.35 - Math.max(0, swing * 0.4);
   rig.rightArm.elbow.rotation.x = -0.35 - Math.max(0, -swing * 0.4);
 
+  const sprint=THREE.MathUtils.smoothstep(speed,4.5,13)*(1-land);
+  if(sprint>0){
+    for(const side of [-1,1]){
+      const arm=side>0?rig.rightArm:rig.leftArm;
+      const drive=-side*Math.sin(phase-.76);
+      arm.shoulder.rotation.x=THREE.MathUtils.lerp(arm.shoulder.rotation.x,.15-.86*drive,sprint);
+      arm.shoulder.rotation.z=side*(.1-.08*sprint*drive);
+      arm.elbow.rotation.x=THREE.MathUtils.lerp(arm.elbow.rotation.x,-1.53-.22*drive,sprint);
+      arm.elbow.rotation.z=-side*(.24+.2*drive)*sprint;
+    }
+  }
   rig.capePivot.rotation.x=smooth(rig.capePivot.rotation.x,.18+stride*.42+Math.sin(time*9)*.04);
 }
 
