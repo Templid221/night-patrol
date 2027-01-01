@@ -2,12 +2,12 @@ import {stationBays} from './stationParking.js';
 import {createCrimeScenes} from './crimeScene.js?v=109';
 import {createAccidentDuty} from './accidentDuty.js?v=85';
 import {createCustodyTransport} from './custodyTransport.js?v=112';
-import {createTowRoad} from './towRoad.js';
-import {createVehicleRescue} from './vehicleRescue.js?v=112';
+import {createTowRoad} from './towRoad.js?v=128';
+import {createVehicleRescue} from './vehicleRescue.js?v=128';
 import {createAccidentScene} from './accidentScene.js?v=112';
 import {ambulanceModel,spin} from './fleetModels.js?v=107';
 import {overlapsAt} from './junctions.js?v=109';
-import {createResponderRoutes,chooseNextRoadLink} from './responderRoute.js';
+import {createResponderRoutes,chooseNextRoadLink} from './responderRoute.js?v=128';
 import {unlockAudio} from './gameAudio.js';
 // The graph follows avenue centres. The suspension bridges link
 // the two road grids. Routes are recomputed when a unit reaches a junction.
@@ -561,7 +561,7 @@ export function createDispatch(world) {
     }
     if(unit.avoid&&unit.avoid.until<=time)unit.avoid=null;
     const plan=routing.next(unit,target);
-    if(!plan)return;
+    if(!plan){unit.trafficWait=(unit.trafficWait||0)+dt;return;}
     const {axis,sign:direction}=plan,cross=axis==='x'?'z':'x';
     const alongX=axis==='x',goal=plan.point;
     if(!plan.align&&world.responderMayProceed&&!world.responderMayProceed(unit,unit.goal)){
@@ -600,7 +600,14 @@ export function createDispatch(world) {
     if(unit.emergency==='tow'&&!towRoad.fits(unit,point.x,point.z,yaw)){
       // Preserve the right-hand lane if the trailer cannot rotate yet.
       yaw=desiredYawForPass(axis,direction);
-      if(!towRoad.fits(unit,point.x,point.z,yaw))return;
+      if(!towRoad.fits(unit,point.x,point.z,yaw)){
+        unit.trafficWait=(unit.trafficWait||0)+dt;
+        if(unit.trafficWait>3 && plan.turn && plan.turn.t<.55){
+          unit.avoid={from:plan.leg.to,to:plan.turn.exit,until:time+32};
+          plan.leg.turn=null;
+        }
+        return;
+      }
     }
     const other=movementBlocker(unit,point,yaw);
     if(other){

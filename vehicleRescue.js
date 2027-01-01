@@ -23,10 +23,18 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
   part(lift,steel,-3.25,.32,0,1.3,.19,1.5);
   for(const side of [-1,1])part(lift,steel,-3.85,.35,side*.65,.5,.16,.23);
   roadServiceModel().then(model=>{
-    mesh.add(model);tow.modelRoot=model;tow.ready=true;mesh.visible=true;
+    // Measure the normalized asset before attaching it to the rotated,
+    // translated dispatch vehicle. Mount lamps directly on the cab roof.
     const bounds=new THREE.Box3().setFromObject(model);
+    // Use the cab roof rather than the highest point of the rear lift.
+    const cabX=bounds.max.x-(bounds.max.x-bounds.min.x)*.36;
+    const roof=[-1,1].map(side=>{
+      const ray=new THREE.Raycaster(new THREE.Vector3(cabX,bounds.max.y+1,side*.48),new THREE.Vector3(0,-1,0));
+      return ray.intersectObject(model,true)[0]?.point.y??bounds.max.y;
+    });
+    mesh.add(model);tow.modelRoot=model;tow.ready=true;mesh.visible=true;
     tow.halfW=Math.max(3.1,(bounds.max.x-bounds.min.x)/2);tow.height=Math.max(bounds.max.y,2.3);
-    lights.forEach(l=>l.position.y=tow.height+.12);
+    lights.forEach((l,i)=>l.position.set(cabX,roof[i]+.075,(i===0?-1:1)*.48));
     for(let i=0;i<2;i++){
       const copy=mesh.clone(true);
       copy.visible=false;
@@ -109,6 +117,7 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
     }
     leaveStation(unit);unit.headlights=true;
     unit.goal=unit.roadLeg=unit.curb=unit.avoid=unit.recoveryPass=unit.blockingRecovery=null;
+    unit.trafficWait=unit.signalWait=0;
     unit.mesh.visible=true;unit.siren=true;unit.incidentResponse=true;unit.parkedForResponse=false;
     return true;
   }
@@ -344,21 +353,32 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
           if(!job.approach||job.origin.distanceToSquared(p)>4){
             job.origin.copy(p);job.approach=towRoad.pickupPoint(unit,car);job.failedApproaches=[];
           }
-          if(job.approach&&(unit.trafficWait>9||unit.signalWait>22)){
+          const distance=job.approach?mesh.position.distanceTo(job.approach):Infinity;
+          if(job.bestDistance===undefined||distance<job.bestDistance-2){
+            job.bestDistance=distance;job.lastProgress=job.age;
+          }
+          if((unit.trafficWait>6||unit.signalWait>18||!job.approach||job.age-(job.lastProgress||0)>30)){
             job.failedApproaches??=[];
-            job.failedApproaches.push(job.approach);
+            if(job.approach)job.failedApproaches.push(job.approach);
             const alternative=towRoad.pickupPoint(unit,car,job.failedApproaches);
             if(alternative&&job.failedApproaches.length<3){
-              job.approach=alternative;unit.goal=unit.roadLeg=unit.routeDestination=unit.recoveryPass=null;
+              job.approach=alternative;job.bestDistance=undefined;job.lastProgress=job.age;unit.goal=unit.roadLeg=unit.routeDestination=unit.recoveryPass=null;
             }else{
               // Send the next available crew from another approach instead
               // of making this truck repeat the same blocked recovery path.
-              unit.retryAfter=clock+45;car.recoveryRetryAt=clock+1;car.recoveryBlockedOrigin=unit.mesh.position.clone();
+              unit.retryAfter=clock+12;car.recoveryRetryAt=clock+1;car.recoveryBlockedOrigin=unit.mesh.position.clone();
               requeue(job,unit);return;
             }
             unit.trafficWait=unit.signalWait=0;
           }
-          if(job.approach)drive(unit,job.approach,dt,19);
+          if(job.approach){
+            drive(unit,job.approach,dt,19);
+            // A route may report arrival without a usable hitch pose.
+            // Count that as a blocked approach, not a successful stop.
+            if(mesh.position.distanceToSquared(before)<.0001)job.stalled=(job.stalled||0)+dt;
+            else job.stalled=0;
+            if(job.stalled>6){unit.trafficWait=7;job.stalled=0;}
+          }
         }
       }else if(car===driven||!canTow(car)){
         car.towWaiting=car===driven;unit.siren=false;
@@ -386,7 +406,7 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
         const pickup=playerRecoveries.get(car);if(pickup)pickup.point=job.shop;
         job.phase='deliver';job.age=0;unit.serviceBusy=false;unit.parkedForResponse=false;unit.siren=true;
         // Start the return route on this street, never across town at the depot.
-        unit.goal=unit.roadLeg=unit.curb=unit.avoid=unit.recoveryPass=null;unit.trafficWait=0;
+        unit.goal=unit.roadLeg=unit.routeDestination=unit.curb=unit.avoid=unit.recoveryPass=null;unit.trafficWait=0;
       }
     }else{
       const before=mesh.position.clone();
@@ -394,6 +414,17 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
         unit.siren=true;
         if(mesh.position.distanceTo(job.destination)>14)drive(unit,job.destination,dt,17);
         else{deliver(unit,job);return;}
+        const distance=mesh.position.distanceTo(job.destination);
+        if(job.bestDelivery===undefined||distance<job.bestDelivery-3){
+          job.bestDelivery=distance;job.deliveryProgress=job.age;
+        }
+        if(unit.trafficWait>12||unit.signalWait>30||job.age-(job.deliveryProgress||0)>45){
+          // The existing trailer is safely on the road. Hand the recovery
+          // over to another available truck approaching from a different side.
+          car.recoveryBlockedOrigin=mesh.position.clone();
+          car.recoveryRetryAt=clock+1;unit.retryAfter=clock+12;
+          requeue(job,unit);return;
+        }
       }
       const pose=towRoad.trailerPose(unit,mesh.position.x,mesh.position.z,mesh.rotation.y,car);
       const height=towRoad.surface(pose.x,pose.z),next=carried.set(pose.x,(height??mesh.position.y)+.12,pose.z);

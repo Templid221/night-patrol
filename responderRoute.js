@@ -71,7 +71,7 @@ export function createResponderRoutes({nearest,nextHop}){
     const onLeg=(!arrival||arrival.axis===axis&&arrival.sign===sign)&&Math.abs(target[cross]-to[cross])<12&&targetAlong>=0&&targetAlong<=span&&
       (target[axis]-p[axis])*sign>=-.05;
     if(onLeg&&!leg.turn){
-      const stop=lanePoint(to,axis,sign,offset,targetAlong-span);
+      const stop=lanePoint(to,axis,sign,arrival?.offset??offset,targetAlong-span);
       if(distance(p,stop)<.4)return null;
       return {point:stop,axis,sign,offset,leg,final:true};
     }

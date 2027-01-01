@@ -85,7 +85,14 @@ export function createTowRoad({bridgeRoutes,blockSpacing:step,islandHalf,mainlan
           const alignment=(x-Math.cos(yaw)*back-q.x)**2+(z+Math.sin(yaw)*back-q.z)**2;
           const penalty=avoid.some(point=>Math.cos(yaw-(point.heading??yaw))>.9)?100:0;
           const score=distance*.12+alignment+penalty;
-          if(score<bestScore){bestScore=score;best=new THREE.Vector3(x,surface(x,z),z);best.heading=yaw;}
+          if(score<bestScore){
+            bestScore=score;best=new THREE.Vector3(x,surface(x,z),z);best.heading=yaw;
+            const sign=axis==='x'?Math.sign(Math.cos(yaw)):Math.sign(-Math.sin(yaw));
+            const a=best[axis];
+            const entryAlong=(sign>0?Math.floor((a-half)/step):Math.ceil((a-half)/step))*step+half;
+            best.arrival={axis,sign,entry:{x:axis==='x'?entryAlong:center,z:axis==='z'?entryAlong:center},
+              offset:Math.abs(offset)};
+          }
         }
       }
     }
