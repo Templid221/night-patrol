@@ -1,3 +1,4 @@
+import {arm} from './armIK.js';
 // A single reusable handheld terminal, shared by both character rigs.
 export function createHackingDevice(scene){
   const model=new THREE.Group();model.name='Handheld hacking terminal';model.visible=false;scene.add(model);
@@ -35,30 +36,13 @@ export function createHackingDevice(scene){
   }
 
   const origin=new THREE.Vector3(),rightTarget=new THREE.Vector3(),leftTarget=new THREE.Vector3();
-  const shoulder=new THREE.Vector3(),axis=new THREE.Vector3(),pole=new THREE.Vector3(),upperDirection=new THREE.Vector3(),lowerDirection=new THREE.Vector3();
-  const elbowPoint=new THREE.Vector3(),rest=new THREE.Vector3(),mid=new THREE.Vector3(),pocket=new THREE.Vector3(),hold=new THREE.Vector3();
-  const upperQ=new THREE.Quaternion(),lowerQ=new THREE.Quaternion(),inverse=new THREE.Quaternion(),orientation=new THREE.Quaternion();
+  const mid=new THREE.Vector3(),pocket=new THREE.Vector3(),hold=new THREE.Vector3(),orientation=new THREE.Quaternion();
   const wristOffset=new THREE.Vector3(),deviceOffset=new THREE.Vector3();
   const screenTilt=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-.31);
   const smooth=THREE.MathUtils.smoothstep;
   let phase=0,tapAge=1,lastTap=-1,screenClock=0,theme=null,screenStep=0;
   const batWrist=new THREE.Vector3(.27,-.23,.07),batLeftWrist=new THREE.Vector3(-.27,-.23,.07),builtWrist=new THREE.Vector3(0,-.37,0);
 
-  function arm(upper,elbow,wrist,target,side,weight){
-    if(!weight)return;
-    shoulder.copy(upper.position);axis.copy(target).sub(shoulder);
-    const a=elbow.position.length(),b=wrist.length();
-    const distance=THREE.MathUtils.clamp(axis.length(),Math.abs(a-b)+.005,a+b-.005);axis.normalize();
-    const along=(a*a-b*b+distance*distance)/(2*distance);
-    pole.set(side,-1,.12).addScaledVector(axis,-pole.dot(axis)).normalize();
-    elbowPoint.copy(shoulder).addScaledVector(axis,along).addScaledVector(pole,Math.sqrt(Math.max(0,a*a-along*along)));
-    upperDirection.copy(elbowPoint).sub(shoulder).normalize();
-    rest.copy(elbow.position).normalize();upperQ.setFromUnitVectors(rest,upperDirection);
-    lowerDirection.copy(shoulder).addScaledVector(axis,distance).sub(elbowPoint).normalize();
-    inverse.copy(upperQ).invert();lowerDirection.applyQuaternion(inverse);
-    rest.copy(wrist).normalize();lowerQ.setFromUnitVectors(rest,lowerDirection);
-    upper.quaternion.slerp(upperQ,weight);elbow.quaternion.slerp(lowerQ,weight);
-  }
   function drawScreen(joker,progress){
     const color=joker?'#ff83c8':'#70e5f2';ctx.fillStyle='#07131e';ctx.fillRect(0,0,256,192);
     ctx.fillStyle=color;ctx.font='bold 18px monospace';ctx.fillText(joker?'HA// RELAY':'BATCOM LINK',12,26);

@@ -5,7 +5,8 @@ import {applyVehicleDamage,glassTextures} from './vehicleDamage.js?v=107';
 import {createHeadlights} from './headlights.js?v=91';
 import {createHornAudio,createTurnSignalAudio,createEngineAudio,createCityAudio,createSirenAudio,createHelicopterAudio,playFlightSound,unlockAudio,setVolume,pauseAudio,setMenuMusic,setMusicVolume,playVehicleCrash,playTireSkid} from './gameAudio.js';
 import {createImpactEffects} from './aircraftEffects.js';
-import {createHackingDevice} from './hackingDevice.js?v=47';
+import {createHackingDevice} from './hackingDevice.js?v=114';
+import {createLoadoutPreview} from './loadoutPreview.js';
 import {createPlayerHelicopter} from './playerHelicopter.js?v=89';
 import {createCallPhone} from './callPhone.js?v=50';
 import {poseMissionAction} from './missionActions.js?v=85';
@@ -553,6 +554,7 @@ const characterNotice = document.getElementById('characterNotice');
 const previewName = document.getElementById('previewName');
 const previewStatus = document.getElementById('previewStatus');
 
+const showcase=createLoadoutPreview(scene);
 const gearNames = {
   grapple: 'Grapple Launcher [E]',
   shock: 'Shock Gauntlets [F]',
@@ -602,6 +604,7 @@ function updateLoadoutUI() {
 cards.forEach(card => {
   card.addEventListener('click', () => {
     selectedGear = card.dataset.gear;
+    showcase.start(selectedGear);
     updateLoadoutUI();
   });
 });
@@ -616,6 +619,7 @@ characterCards.forEach(card => {
     selectedCharacter = card.dataset.character;
     syncCharacterVisibility();
     if (selectedCharacter === 'joker') loadJoker();
+    showcase.start('character');
     updateLoadoutUI();
   });
 });
@@ -662,6 +666,7 @@ async function dissolve(swap){
   }
 }
 function openModeSelection(){
+  showcase.stop();
   loadoutOverlay.classList.add('hidden');
   modeOverlay.hidden=false;
   modeOverlay.querySelector(`[data-mode="${selectedMode}"]`).focus();
@@ -684,6 +689,7 @@ function closeMenuAndLock() {
   if(!modeOverlay.hidden)return;
   if(!gameOver.hidden)return;
   if (!selectedGear || !characterReady()) return;
+  showcase.stop();
   loadoutOverlay.classList.add('hidden');
   reticle.classList.toggle('hidden', Boolean(driving.car));
   hud.classList.remove('menu-open');
@@ -1281,6 +1287,7 @@ function updateCableVisual(dt) {
 }
 
 function updateSimulation(dt) {
+  showcase.restore();
   updateHarbor(dt,deployed && grounded && !driving.car && !zipline.riding?playerPos:null);
   const riding=zipline.riding;
   const beforeRide=riding?playerPos.clone():null;
@@ -1506,6 +1513,10 @@ function updateSimulation(dt) {
   camera.position.copy(pivot).addScaledVector(probeDir, smoothedCamDist);
   if (settings.shake && impactShake > 0) { camera.position.x += (Math.random() - 0.5) * impactShake; camera.position.y += (Math.random() - 0.5) * impactShake * 0.7; }
   camera.lookAt(pivot);
+  if(showcase.active && !deployed && characterReady() && !driving.car && !playerHeli.riding){
+    showcase.update(dt,selectedCharacter==='joker',useGLB?visual:rig.root,
+      useGLB?batRig:null,jokerRig?.bones,rig);
+  }
 
   const canGrapple = grappleCooldown<=0 && crime.wounds<4 && deployed && !driving.car && !playerHeli.riding && !zipline.riding && !grappleActive && Boolean(findGrappleDestination());
   grappleBadge.classList.toggle('active', canGrapple);
