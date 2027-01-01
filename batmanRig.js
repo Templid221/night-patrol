@@ -75,9 +75,11 @@ export function buildRiggedBatman(geometry, material) {
   // Pin the shoulder seam and propagate two wind waves down the existing cape.
   // Evaluate in bind space before skinning, without uploading vertex buffers.
   const wind = { value: new THREE.Vector3() };
+  const capeRun = { value: new THREE.Vector3() };
   mat.onBeforeCompile = shader => {
     shader.uniforms.capeWind = wind;
-    shader.vertexShader = 'uniform vec3 capeWind;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+    shader.uniforms.capeRun = capeRun;
+    shader.vertexShader = 'uniform vec3 capeWind; uniform vec3 capeRun;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
       float hem = smoothstep(0.22, 0.48, -position.z) * smoothstep(0.0,1.52,1.82-position.y);
       float wing = capeWind.z * smoothstep(0.28,0.53,-position.z);
@@ -88,6 +90,16 @@ export function buildRiggedBatman(geometry, material) {
       transformed.y += hem * (0.115 + 0.38*lift + (0.085+0.095*lift)*gust);
       transformed.z -= hem * (0.10 + 0.42*lift + 0.11*gust);
       transformed.x += hem * (0.085*sin(phase*0.6)+position.x*lift*0.42);
+      // Delay the stride wave towards the tips. Let the outside edge
+      // rise as the heavier lower part swings wide around a corner.
+      float flow = capeRun.x;
+      float sweep = capeRun.y * hem;
+      float ripple = flow * sin(capeRun.z - 4.2*hem + 1.5*position.x);
+      // Gather the fabric behind the shoulders into moving folds.
+      float folds = flow * sin(11.0*position.x + 1.4*ripple - 2.0*hem);
+      transformed.x += hem * (sweep + 0.085*ripple - 0.28*flow*position.x);
+      transformed.y += hem * (0.22*sweep*position.x + 0.09*ripple + 0.065*folds - flow*(0.08*gust + 0.16*span));
+      transformed.z -= hem * (0.09*flow + 0.04*folds + 0.055*ripple - 0.06*flow*gust);
       // Unfurl the original scalloped hem and sweep the tips forward.
       float trail = clamp((-position.z-0.29)/1.06,0.0,1.0);
       vec3 glide = vec3(
@@ -104,5 +116,5 @@ export function buildRiggedBatman(geometry, material) {
   mesh.updateMatrixWorld(true);
   mesh.bind(new THREE.Skeleton(list));
   mesh.frustumCulled = false;
-  return { mesh, bones: { wind, hips, chest, head, uaP, uaN, faP, faN, thP, thN, shP, shN, ftP, ftN } };
+  return { mesh, bones: { wind, capeRun, hips, chest, head, uaP, uaN, faP, faN, thP, thN, shP, shN, ftP, ftN } };
 }

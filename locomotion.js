@@ -120,6 +120,7 @@ export function createLocomotion(b,model,hipHeight){
       b.rightHem.rotation.set(0,0,0);
       b.leftHem.rotation.set(0,0,0);
     }
+    if(b.capeRun)b.capeRun.value.setScalar(0);
     mode='';phase=weight=bank=pitch=recovery=impact=plant=turn=reachDrop=0;
     velocity.setScalar(0);
     for(const l of legs){l.locked=false;l.contactWeight=0;l.roll=0;}
@@ -305,6 +306,13 @@ export function createLocomotion(b,model,hipHeight){
     const cycle=tau*phase,twist=-Math.sin(cycle-.15)*weight*(joker?.122:.09);
     const armDrive=ground?smoothstep(speed,4.5,13)*weight*(1-bend):0;
     if(joker)coatMotion(dt,armDrive,cycle,turn);
+    if(b.capeRun){
+      const cape=b.capeRun.value;
+      // The longer cape builds pressure quickly but trails the torso on turns.
+      cape.x=damp(cape.x,armDrive,armDrive>cape.x?10:5,dt);
+      cape.y=damp(cape.y,clamp(-turn*.15,-.55,.55)*cape.x,6,dt);
+      cape.z=cycle;
+    }
     if(ground){
       hips.rotation.set(0,-twist,Math.cos(cycle)*weight*.026);
       const hipDrop=.024+(.055+.025*sprint)*weight-.035*weight*Math.cos(cycle*2);
