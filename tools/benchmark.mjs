@@ -46,8 +46,13 @@ try{
         if(!call||!code.includes(call))throw Error(line);
         code=code.replace(call,call+'marks.push(performance.now());');
       }
+      if(scenes.includes('menu'))code=code.replace('jokerModel = wrapper;',
+        'jokerModel = wrapper;model.onAfterRender=()=>{window.jokerDrawTime=performance.now();};');
+      // Three r128 only uploads a skinned pose once per renderer frame.
+      // Advance its counter in the intro and menu too when autoReset is off.
+      code=code.replaceAll('renderNight(camera,clock.elapsedTime,settings.quality','renderer.info.reset();renderNight(camera,clock.elapsedTime,settings.quality');
       const at=code.lastIndexOf('renderNight(camera,clock.elapsedTime,settings.quality);');
-      body=code.slice(0,at)+'renderer.info.reset();'+code.slice(at).replace('settings.quality);',
+      body=code.slice(0,at)+code.slice(at).replace('settings.quality);',
         'settings.quality);marks.push(performance.now());window.sample?.(timestamp,marks,renderer.info.render);')+
         '\nrenderer.info.autoReset=false;window.game={crime,playerHeli,renderer,settings,keys,playerPos,playerVel,scene,civilians,driving,jokermobile,start(x,y,z){keys.clear();playerVel.setScalar(0);playerPos.set(x,y,z);yaw=0;pitch=.12;facing=Math.PI;}}';
     }
@@ -59,6 +64,52 @@ try{
   await page.waitForFunction(()=>!document.querySelector('#modeOverlay').hidden&&!document.querySelector('#curtain').style.pointerEvents);
   await page.click('[data-mode=patrol]');
   await page.waitForFunction(()=>!document.querySelector('#loadoutOverlay').classList.contains('hidden')&&!document.querySelector('#curtain').style.pointerEvents);
+  if(scenes.includes('menu')){
+    const result=await page.evaluate(async duration=>{
+      game.settings.quality='high';
+      await game.jokermobile.ready;
+      // Test the visible and projected light anchors against the actual mesh.
+      const {mesh,lampLayout}=game.jokermobile;
+      if(!lampLayout)throw Error('Jokermobile failed to load');
+      mesh.updateWorldMatrix(true,true);
+      const ray=new THREE.Raycaster();
+      let maxGap=0;
+      for(const kind of ['head','tail','signalFront','signalRear','reverse']){
+        for(const socket of lampLayout[kind]){
+          const sign=Math.sign(socket.x);
+          const start=socket.clone();start.x+=sign*.25;
+          ray.set(mesh.localToWorld(start),new THREE.Vector3(-sign,0,0).transformDirection(mesh.matrixWorld));
+          const hit=ray.intersectObject(mesh,true)[0];
+          if(!hit)throw Error('Floating lamp: '+kind);
+          maxGap=Math.max(maxGap,Math.abs(hit.distance-.25));
+        }
+      }
+      if(maxGap>.04)throw Error('Lamp gap '+maxGap);
+      const frames=[],steps=['joker','grapple','shock','smoke','batman','joker'];
+      let start,last,next=0;
+      await new Promise(resolve=>{
+        function tick(now){
+          start??=now;
+          if(last)frames.push(now-last);
+          last=now;
+          if(next<steps.length&&now-start>=next*duration/steps.length){
+            const item=steps[next++];
+            document.querySelector('[data-character="'+item+'"],[data-gear="'+item+'"]').click();
+          }
+          if(now-start<duration)requestAnimationFrame(tick);else resolve();
+        }
+        requestAnimationFrame(tick);
+      });
+      if(document.getElementById('deployBtn').disabled||!window.jokerDrawTime||
+        performance.now()-window.jokerDrawTime>250)throw Error('Joker is not rendering');
+      return {name:'menu',maxGap,frames:frames.length,fps:+(frames.length*1000/(last-start)).toFixed(2),
+        maxMs:Math.max(...frames),over20ms:frames.filter(ms=>ms>20).length};
+    },Number(process.env.DURATION||12000));
+    console.log(JSON.stringify(result));
+    scenes.splice(scenes.indexOf('menu'),1);
+    if(process.env.TARGET_FPS&&result.fps<Number(process.env.TARGET_FPS))throw Error('Low menu FPS');
+    if(process.env.MAX_SLOW_FRAMES!==undefined&&result.over20ms>Number(process.env.MAX_SLOW_FRAMES))throw Error('Slow menu frames');
+  }
   await page.click('[data-character=joker]');
   await page.click('[data-gear=grapple]');
   await page.waitForSelector('#deployBtn:not([disabled])');

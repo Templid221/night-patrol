@@ -212,5 +212,5 @@ export function createLoadoutPreview(scene){
       });
     }
   }
-  return {start,update,restore,stop,get active(){return !!action;}};
+  return {stage,start,update,restore,stop,get active(){return !!action;}};
 }

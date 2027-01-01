@@ -52,6 +52,7 @@ export function createHeadlights(scene,layout){
     scene.add(light,light.target);return light;
   });
   const pose=new THREE.Object3D(),target=new THREE.Vector3();
+  const nearby=new Array(pools.instanceMatrix.count),distances=new Float64Array(nearby.length);
   function enabled(car){return car&&car.mesh.visible&&car.headlights!==false&&!car.aircraftProxy&&!car.isAircraftWreck&&!car.towedBy;}
   function update(cars,playerCar,observer){
     const active=enabled(playerCar);
@@ -70,13 +71,27 @@ export function createHeadlights(scene,layout){
       beams[index].lookAt(target);
     }
     pools.count=0;
-    const nearby=cars.filter(car=>enabled(car)&&car.mesh.position.distanceToSquared(observer)<95**2)
-      .sort((a,b)=>a.mesh.position.distanceToSquared(observer)-b.mesh.position.distanceToSquared(observer));
-    if(active&&!nearby.includes(playerCar))nearby.unshift(playerCar);
-    for(const car of nearby.slice(0,32)){
+    // Keep the nearest light pools in reusable storage. Measure each
+    // vehicle once and reserve the first slot for the player.
+    let count=0;
+    if(active){nearby[0]=playerCar;distances[0]=-1;count=1;}
+    for(const car of cars){
+      if(car===playerCar||!enabled(car))continue;
+      const d=car.mesh.position.distanceToSquared(observer);
+      if(d>=95**2||(count===nearby.length&&d>=distances[count-1]))continue;
+      let slot=Math.min(count,nearby.length-1);
+      while(slot>0&&d<distances[slot-1]){
+        nearby[slot]=nearby[slot-1];distances[slot]=distances[slot-1];slot--;
+      }
+      nearby[slot]=car;distances[slot]=d;
+      if(count<nearby.length)count++;
+    }
+    for(let i=0;i<count;i++){
+      const car=nearby[i];
       const p=car.mesh.position,yaw=car.mesh.rotation.y,c=Math.cos(yaw),s=Math.sin(yaw);
       const length=car===playerCar?26:18;
-      const start=car.lampLayout?Math.max(...car.lampLayout.head.map(p=>p.x)):car.halfW,mid=start+length/2;
+      const heads=car.lampLayout?.head;
+      const start=heads?Math.max(heads[0].x,heads[1].x):car.halfW,mid=start+length/2;
       const x=p.x+c*mid,z=p.z-s*mid;
       const y=road.surface(x,z),near=road.surface(p.x+c*start,p.z-s*start);
       if(y===null||near===null)continue;

@@ -154,7 +154,7 @@ canvas {
 #loadoutOverlay.hidden,#modeOverlay[hidden] {display:none}
 #hud.menu-open {opacity:0}
 #modeOverlay {display:flex; padding:6vh 7vw}
-.mode-shell {width:min(530px,52vw);margin:auto 0}
+.mode-shell {width:min(620px,52vw);margin:auto 0}
 .folio,.section-heading,.preview-status,.card-meta {
   font:500 13px/1.35 var(--display); letter-spacing:.18em; text-transform:uppercase; color:var(--brass);
 }
@@ -170,7 +170,7 @@ canvas {
 .mode-options {display:grid;gap:14px}
 .mode-options button,.card,.character-card {
   position:relative; text-align:left; cursor:pointer; color:inherit; border:1px solid #acc8e13d;
-  background:linear-gradient(115deg,#182430df,#101820de); transition:background .25s,border-color .25s;
+  background:linear-gradient(115deg,#182430df,#101820de); transition:border-color .18s;
 }
 .mode-options button {
   display:grid; grid-template-columns:clamp(42px,5vw,66px) 1fr 22px; gap:5px 18px; align-items:center;
@@ -199,14 +199,14 @@ canvas {
   border:none;background:none;padding:6px;cursor:pointer;
 }
 #loadoutOverlay .loadout-header-actions button:hover {color:var(--brass)}
-.loadout-content {margin:auto 0;width:min(680px,53vw);padding:2vh 0}
+.loadout-content {margin:auto 0;width:min(800px,53vw);padding:2vh 0}
 .loadout-title h1 {font-size:clamp(32px,6vh,66px);margin:0 0 3vh}
 .character-cards,.cards {display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .character-card {display:flex;align-items:center;gap:12px;padding:14px}
 .character-mark {width:44px;display:flex}
 .character-copy {display:grid;gap:4px}
-.character-copy strong {font-size:24px}
-.character-copy small,.card-info small,#selectionStatus {font:500 13px/1.3 'Avenir Next',Inter,Arial,sans-serif;color:#c8d0db}
+.character-copy strong {font-size:clamp(24px,1.7vw,32px)}
+.character-copy small,.card-info small,#selectionStatus {font:500 clamp(13px,.86vw,16px)/1.3 'Avenir Next',Inter,Arial,sans-serif;color:#c8d0db}
 .character-notice {color:var(--brass)}
 .gear-section,.footer-row {margin-top:3vh}
 .cards {grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -220,7 +220,26 @@ canvas {
 .card-info kbd {position:absolute;right:10px;top:8px;color:#ddd;border:1px solid #fff5;padding:2px 5px}
 .selection-check {display:none;position:absolute;right:10px;top:9px;background:var(--brass);padding:2px 5px;color:#0a101a;font-weight:bold}
 .selected .selection-check {display:block}
-.card.selected .selection-check {top:auto;bottom:100%;transform:translateY(50%);right:50%;margin-right:-10px}
+.card .selection-check {top:auto;bottom:10px;right:10px}
+.card-info small {font-variant-numeric:tabular-nums;color:#bbcad7}
+.card.selected .card-info small {color:var(--brass)}
+.card.selected kbd {border-color:var(--brass);color:var(--brass)}
+#gearHeading span {font:400 13px 'Avenir Next',Arial,sans-serif;letter-spacing:0;text-transform:none;color:#c9d3df}
+#loadoutOverlay[data-role="joker"] {--brass:#f4afcf}
+#loadoutOverlay .game-wordmark span {color:#eac483}
+#loadoutOverlay .character-preview {background:radial-gradient(ellipse at 75% 70%,#04081288,transparent 70%);padding:1em}
+.card-art img {filter:drop-shadow(0 6px 5px #0006)}
+.card-info {text-align:left}
+@media(min-width:901px) and (max-height:750px){
+  .loadout-shell {padding-block:2vh}
+  .loadout-content {padding:1vh 0}
+  .gear-section,.footer-row {margin-top:2vh}
+  .loadout-title h1 {margin-bottom:2vh}
+  .character-card {padding:10px}
+}
+@media(max-width:1000px){
+  .card .selection-check {bottom:6px;right:6px;padding:1px 3px}
+}
 #deployBtn {min-width:180px;background:var(--brass);color:#0a101a;border:none;font:600 22px var(--display);padding:10px 20px;text-transform:uppercase;cursor:pointer;text-align:left}
 #deployBtn span {float:right}
 #deployBtn:disabled {background:#34404c;color:#bac3cf;cursor:not-allowed}
@@ -242,6 +261,9 @@ canvas {
   .cards,.footer-row {gap:6px}
   .card-meta {font-size:9px;left:5px;letter-spacing:.05em}
   .card-info small {font-size:11px}
+  .card .selection-check {display:none}
+  .card.selected kbd {background:var(--brass);color:#10141b}
+  #gearHeading span {font-size:11px}
   .card-info {padding:7px}
   .card-info kbd {right:4px;font-size:10px}
   #deployBtn {min-width:116px;padding:8px}

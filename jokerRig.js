@@ -25,6 +25,18 @@ function skinData(position) {
   const weights = new Float32Array(position.count * 4);
   const smooth = THREE.MathUtils.smoothstep;
 
+  // Keep the strongest four weights in-place. Avoid allocating and
+  // sorting nine arrays for every vertex on the main thread.
+  const best=new Float64Array(4);
+  let offset;
+  function add(index,value){
+    if(value<=best[3])return;
+    let i=3;
+    while(i>0&&value>best[i-1]){
+      best[i]=best[i-1];indices[offset+i]=indices[offset+i-1];i--;
+    }
+    best[i]=value;indices[offset+i]=index;
+  }
   for (let v = 0; v < position.count; v++) {
     const x = position.getX(v), y = position.getY(v);
     const side = x >= 0;
@@ -44,22 +56,19 @@ function skinData(position) {
     const ankle = 1 - smooth(y, -0.90, -0.81);
     const armIndex = side ? 3 : 6;
     const legIndex = side ? 9 : 12;
-    const influences = [
-      [0, body * (1 - head) * (1 - chest)],
-      [1, body * (1 - head) * chest],
-      [2, body * head],
-      [armIndex, arm * (1 - elbow)],
-      [armIndex + 1, arm * elbow * (1 - wrist)],
-      [armIndex + 2, arm * elbow * wrist],
-      [legIndex, leg * (1 - knee)],
-      [legIndex + 1, leg * knee * (1 - ankle)],
-      [legIndex + 2, leg * knee * ankle]
-    ].sort((a, b) => b[1] - a[1]).slice(0, 4);
-    const total = influences.reduce((sum, entry) => sum + entry[1], 0);
-    for (let i = 0; i < influences.length; i++) {
-      indices[v * 4 + i] = influences[i][0];
-      weights[v * 4 + i] = influences[i][1] / total;
-    }
+    offset=v*4;
+    best.fill(0);
+    add(0,body*(1-head)*(1-chest));
+    add(1,body*(1-head)*chest);
+    add(2,body*head);
+    add(armIndex,arm*(1-elbow));
+    add(armIndex+1,arm*elbow*(1-wrist));
+    add(armIndex+2,arm*elbow*wrist);
+    add(legIndex,leg*(1-knee));
+    add(legIndex+1,leg*knee*(1-ankle));
+    add(legIndex+2,leg*knee*ankle);
+    const total=best[0]+best[1]+best[2]+best[3];
+    for(let i=0;i<4;i++)weights[offset+i]=best[i]/total;
   }
   return { indices, weights };
 }

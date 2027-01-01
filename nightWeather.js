@@ -71,13 +71,15 @@ function rainField(scene){
   });
   const rain=new THREE.LineSegments(geometry,material);
   rain.frustumCulled=false;rain.renderOrder=6;scene.add(rain);
-  return (t,low)=>{
+  function update(t,low){
     material.uniforms.time.value=t;
     material.uniforms.storm.value=scene.userData.rainIntensity;
     const drops=Math.round((low?2700:count)*scene.userData.rainIntensity);
     rain.visible=drops>0;
     geometry.setDrawRange(0,2*drops);
-  };
+  }
+  update.mesh=rain;
+  return update;
 }
 
 export function nightWeather(scene,renderer,reflection){
@@ -158,7 +160,46 @@ export function nightWeather(scene,renderer,reflection){
     quad.material=mat;mat.uniforms.source.value=input.texture;
     renderer.setRenderTarget(destination);renderer.render(post,ortho);
   }
-  return (camera,time,quality)=>{
+  // The opening menu has a fixed rooftop camera. Retain the full-size
+  // skyline and its depth, so live rain, characters, gear, haze and bloom
+  // can still be rendered at full rate without drawing every block.
+  let backdrop,copy,foreground,skyDensity,skyColor;
+  const skyProjection=new THREE.Matrix4(),skyView=new THREE.Matrix4();
+  function needsSkyline(camera,w,h){
+    return !backdrop||backdrop.width!==w||backdrop.height!==h||!skyProjection.equals(camera.projectionMatrix)||
+      !skyView.equals(camera.matrixWorld)||renderer.shadowMap.needsUpdate||
+      skyDensity!==scene.fog.density||skyColor!==scene.fog.color.r;
+  }
+  function drawSelection(camera,actors,w,h,refresh){
+    if(!backdrop){
+      backdrop=target(true);
+      backdrop.depthTexture=new THREE.DepthTexture(1,1);
+      copy=pass('gl_FragColor=texture2D(source,v);gl_FragDepth=texture2D(savedDepth,v).x;');
+      copy.fragmentShader='uniform sampler2D savedDepth;\n'+copy.fragmentShader;
+      copy.uniforms.savedDepth={value:backdrop.depthTexture};
+      copy.depthTest=copy.depthWrite=true;
+      copy.depthFunc=THREE.AlwaysDepth;
+      foreground=new THREE.Scene();
+      foreground.autoUpdate=false;foreground.fog=scene.fog;
+      // A read-only draw list. The original scene retains parentage.
+      foreground.children.push(...scene.children.filter(node=>node.isLight),...actors,rain.mesh);
+    }
+    if(refresh){
+      backdrop.setSize(w,h);
+      skyProjection.copy(camera.projectionMatrix);skyView.copy(camera.matrixWorld);
+      skyDensity=scene.fog.density;skyColor=scene.fog.color.r;
+      const hidden=[...actors,rain.mesh].filter(node=>node.visible);
+      for(const node of hidden)node.visible=false;
+      try{
+        renderer.setRenderTarget(backdrop);renderer.render(scene,camera);
+      }finally{for(const node of hidden)node.visible=true;}
+    }
+    draw(copy,backdrop,frame);
+    const clear=renderer.autoClear;
+    renderer.autoClear=false;
+    try{renderer.render(foreground,camera);}finally{renderer.autoClear=clear;}
+  }
+  return (camera,time,quality,actors=null)=>{
     const low=quality==='performance',w=renderer.domElement.width,h=renderer.domElement.height;
     if(!w||!h)return;
     const bw=Math.max(1,Math.floor(w/(low?5:3))),bh=Math.max(1,Math.floor(h/(low?5:3)));
@@ -166,10 +207,12 @@ export function nightWeather(scene,renderer,reflection){
     px.set(1/w,1/h);rain(time,low);
     // Both passes see identical world transforms. Update visible roots once
     // instead of traversing the car, aircraft and actor pools twice.
+    const menu=actors&&renderer.capabilities.isWebGL2;
+    const refresh=menu&&needsSkyline(camera,w,h);
     const auto=scene.autoUpdate;
     if(auto){
       scene.updateWorldMatrix(false,false);
-      for(const root of scene.children){
+      for(const root of menu&&!refresh?foreground.children:scene.children){
         if(!root.visible)continue;
         if(root.userData.worldSpaceBatch)continue;
         if(root.userData.preparedForNight){root.userData.preparedForNight=false;continue;}
@@ -180,8 +223,15 @@ export function nightWeather(scene,renderer,reflection){
       scene.autoUpdate=false;
     }
     try{
-      mirror(camera,time,quality);
-      renderer.setRenderTarget(frame);renderer.render(scene,camera);
+      if(menu)drawSelection(camera,actors,w,h,refresh);
+      else{
+        if(backdrop){
+          backdrop.dispose();copy.dispose();
+          backdrop=foreground=copy=null;
+        }
+        mirror(camera,time,quality);
+        renderer.setRenderTarget(frame);renderer.render(scene,camera);
+      }
     }finally{scene.autoUpdate=auto;}
     draw(extract,frame,bright);
     stride.set(1.45/bw,0);draw(blur,bright,horizontal);

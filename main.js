@@ -1,12 +1,12 @@
 import {animateActors} from './npcMotion.js?v=112';
 import {createWeather} from './weatherCycle.js?v=108';
-import {nightWeather} from './nightWeather.js?v=108';
-import {applyVehicleDamage,glassTextures} from './vehicleDamage.js?v=107';
-import {createHeadlights} from './headlights.js?v=91';
+import {nightWeather} from './nightWeather.js?v=117';
+import {applyVehicleDamage,glassTextures} from './vehicleDamage.js?v=117';
+import {createHeadlights} from './headlights.js?v=117';
 import {createHornAudio,createTurnSignalAudio,createEngineAudio,createCityAudio,createSirenAudio,createHelicopterAudio,playFlightSound,unlockAudio,setVolume,pauseAudio,setMenuMusic,setMusicVolume,playVehicleCrash,playTireSkid} from './gameAudio.js';
 import {createImpactEffects} from './aircraftEffects.js';
 import {createHackingDevice} from './hackingDevice.js?v=114';
-import {createLoadoutPreview} from './loadoutPreview.js';
+import {createLoadoutPreview} from './loadoutPreview.js?v=117';
 import {createPlayerHelicopter} from './playerHelicopter.js?v=89';
 import {createCallPhone} from './callPhone.js?v=50';
 import {poseMissionAction} from './missionActions.js?v=85';
@@ -19,11 +19,11 @@ import { createDriving } from './driving.js?v=107';
 import { createMinimap } from './minimap.js?v=68';
 import { indexBounds } from './spatial.js?v=108';
 import { buildZipline, createRush } from './transit.js?v=89';
-import { buildGothamCity, landmarks } from './city.js?v=112';
+import { buildGothamCity, landmarks } from './city.js?v=117';
 import { createVigilanteRig, animateVigilante, combatPose } from './player.js?v=53';
 import { createLocomotion } from './locomotion.js?v=112';
 import { buildRiggedBatman } from './batmanRig.js?v=101';
-import { buildJokerRig, poseJoker } from './jokerRig.js?v=53';
+import { buildJokerRig, poseJoker } from './jokerRig.js?v=117';
 
 import {flightPose} from './flightPose.js';
 
@@ -157,19 +157,20 @@ function syncCharacterVisibility() {
   if (jokerModel) jokerModel.visible = !isBatman && useGLB;
 }
 
-function loadJoker() {
+async function loadJoker() {
   if (jokerLoadState === 'loading' || jokerLoadState === 'ready') return;
   jokerLoadState = 'loading';
   updateLoadoutUI();
 
-  const fail = (error) => {
-    console.warn('Could not load Joker:', error);
-    jokerLoadState = 'error';
-    syncCharacterVisibility();
-    updateLoadoutUI();
-  };
-  new THREE.GLTFLoader().load('./joker.glb', (gltf) => {
+  for(let attempt=0;attempt<2;attempt++){
     try {
+      const response=await fetch('./joker.glb',{
+        cache:attempt?'reload':'default',signal:AbortSignal.timeout(20000)
+      });
+      if(!response.ok)throw Error('Joker asset HTTP '+response.status);
+      const bytes=await response.arrayBuffer();
+      const gltf=await new Promise((resolve,reject)=>
+        new THREE.GLTFLoader().parse(bytes,'./',resolve,reject));
       gltf.scene.updateMatrixWorld(true);
       let source = null;
       gltf.scene.traverse(object => {
@@ -178,8 +179,8 @@ function loadJoker() {
       if (!source) throw new Error('Joker GLB contains no mesh.');
 
       // This downloaded asset has no bones or animation clips.
-      jokerRig = buildJokerRig(source);
-      const model = jokerRig.mesh;
+      const nextRig=buildJokerRig(source);
+      const model = nextRig.mesh;
       const bounds = new THREE.Box3().setFromObject(model);
       const height = bounds.max.y - bounds.min.y;
       if (!Number.isFinite(height) || height <= 0) throw new Error('Invalid Joker mesh bounds.');
@@ -190,16 +191,28 @@ function loadJoker() {
       wrapper.add(model);
       wrapper.scale.setScalar(scale);
       wrapper.position.set(-center.x * scale, -bounds.min.y * scale - HIP, -center.z * scale);
+      const motion=createLocomotion(nextRig.bones,wrapper,HIP);
+      for(const mat of Array.isArray(model.material)?model.material:[model.material]){
+        for(const key of ['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap']){
+          if(mat[key])renderer.initTexture(mat[key]);
+        }
+      }
       visual.add(wrapper);
-      jokerMotion=createLocomotion(jokerRig.bones,wrapper,HIP);
+      jokerRig=nextRig;
+      jokerMotion=motion;
       jokerModel = wrapper;
       jokerLoadState = 'ready';
       syncCharacterVisibility();
       updateLoadoutUI();
     } catch (error) {
-      fail(error);
+      console.warn('Could not load Joker:',error);
+      if(!attempt)continue;
+      jokerLoadState='error';
+      syncCharacterVisibility();
+      updateLoadoutUI();
     }
-  }, undefined, fail);
+    return;
+  }
 }
 
 function diving(){
@@ -587,14 +600,15 @@ function updateLoadoutUI() {
     error: 'Click to retry'
   }[jokerLoadState];
   previewName.textContent = characterName;
-  previewStatus.textContent = ready ? 'Selected character' : jokerLoadState === 'loading' ? 'Loading model' : 'Model unavailable';
+  loadoutOverlay.dataset.role=selectedCharacter;
+  previewStatus.textContent = ready ? (isJoker?'The Clown Prince of Crime':'The Dark Knight') : jokerLoadState === 'loading' ? 'Loading model' : 'Model unavailable';
   characterNotice.hidden = !isJoker || ready;
   characterNotice.textContent = jokerLoadState === 'loading'
-    ? 'Loading joker.glb…'
-    : 'Add joker.glb to the Night Patrol folder, then select Joker again.';
+    ? 'Preparing Joker…'
+    : 'Couldn’t load Joker. Select his card to retry.';
   deployBtn.disabled = !selectedGear || !ready;
   selectionStatus.textContent = !ready
-    ? 'Joker model required to deploy.'
+    ? (jokerLoadState==='loading'?'Loading Joker…':'Select Joker to retry.')
     : selectedGear ? characterName + ' · ' + gearNames[selectedGear] : 'Select a gadget to deploy.';
   gadgetReadout.textContent = selectedGear
     ? characterName + ' · ' + gearNames[selectedGear]
@@ -815,10 +829,20 @@ window.addEventListener('keydown', (e) => {
     closeMenuAndLock();
     return;
   }
-  if (!deployed && (e.code === 'Tab' || e.code === 'Space' || e.code === 'Enter')) return;
+  if(!deployed){
+    if(!creditsModal.classList.contains('hidden')||e.repeat||e.metaKey||e.ctrlKey||e.altKey)return;
+    const gearKey={KeyE:'grapple',KeyF:'shock',KeyQ:'smoke'}[e.code];
+    if(gearKey){
+      e.preventDefault();
+      const button=cards.find(card=>card.dataset.gear===gearKey);
+      button.focus({preventScroll:true});
+      button.click();
+    }
+    if(e.code==='KeyV'&&batModel&&selectedCharacter==='batman')setModelMode(!useGLB);
+    return;
+  }
   keys.add(e.code);
   if (e.code === 'KeyV' && batModel && selectedCharacter === 'batman') setModelMode(!useGLB);     // switch between the Batman model and the built-in character
-  if (!deployed) return;
 
   if (e.code === 'KeyB' && !e.repeat) { minimap.favorite(playerPos); return; }
   if (e.code === 'KeyM' && !e.repeat) { minimap.toggle(); return; }
@@ -1286,6 +1310,13 @@ function updateCableVisual(dt) {
   grappleCable.lookAt(hook.position);
 }
 
+function updateShowcase(dt){
+  if(showcase.active && !deployed && characterReady() && !driving.car && !playerHeli.riding){
+    showcase.update(dt,selectedCharacter==='joker',useGLB?visual:rig.root,
+      useGLB?batRig:null,jokerRig?.bones,rig);
+  }
+}
+
 function updateSimulation(dt) {
   showcase.restore();
   updateHarbor(dt,deployed && grounded && !driving.car && !zipline.riding?playerPos:null);
@@ -1513,10 +1544,7 @@ function updateSimulation(dt) {
   camera.position.copy(pivot).addScaledVector(probeDir, smoothedCamDist);
   if (settings.shake && impactShake > 0) { camera.position.x += (Math.random() - 0.5) * impactShake; camera.position.y += (Math.random() - 0.5) * impactShake * 0.7; }
   camera.lookAt(pivot);
-  if(showcase.active && !deployed && characterReady() && !driving.car && !playerHeli.riding){
-    showcase.update(dt,selectedCharacter==='joker',useGLB?visual:rig.root,
-      useGLB?batRig:null,jokerRig?.bones,rig);
-  }
+  updateShowcase(dt);
 
   const canGrapple = grappleCooldown<=0 && crime.wounds<4 && deployed && !driving.car && !playerHeli.riding && !zipline.riding && !grappleActive && Boolean(findGrappleDestination());
   grappleBadge.classList.toggle('active', canGrapple);
@@ -1596,7 +1624,7 @@ window.addEventListener('resize', () => {
 const clock = new THREE.Clock();
 const introRole=Math.random()<0.5?'batman':'joker';
 selectedCharacter=introRole;
-if(introRole==='joker')loadJoker();
+loadJoker();
 syncCharacterVisibility();
 hud.style.visibility='hidden';
 // Share the same hip pivot and tuck with gameplay jumps.
@@ -1748,6 +1776,40 @@ function updateRepairMarker(){
   return best;
 }
 
+// Before the first deployment the camera stays on the rooftop. Animate the
+// live backdrop and the model without simulating the entire offscreen city.
+const menuPivot=new THREE.Vector3();
+const menuActors=[visual,rig.root,showcase.stage];
+function renderSelection(dt){
+  showcase.restore();
+  updateHarbor(dt);
+  if(updateLighting(playerPos))renderer.shadowMap.needsUpdate=true;
+  rig.root.position.copy(playerPos);
+  rig.root.rotation.y=yaw;
+  if(useGLB)animateModel(dt,0,false);
+  else if(selectedCharacter==='batman')animateVigilante(rig,{speed:0,grounded:true,time:clock.elapsedTime,dt});
+  // Frame the skyline beside the character, away from the bright airship.
+  const angle=-.58;
+  (useGLB?visual:rig.root).rotation.y=angle;
+  updateShowcase(dt);
+  const compact=window.innerWidth<=650;
+  const offset=compact?0:-camera.getFilmWidth()*Math.tan(camera.fov*Math.PI/360)*camera.aspect*.52;
+  if(camera.filmOffset!==offset){
+    camera.filmOffset=offset;
+    camera.updateProjectionMatrix();
+  }
+  menuPivot.copy(playerPos).y+=MODEL_HEIGHT*.53;
+  camera.position.copy(menuPivot);
+  camera.position.y+=.5;
+  const distance=compact?6.2:4.22;
+  camera.position.x+=distance*Math.sin(angle);
+  camera.position.z+=distance*Math.cos(angle);
+  camera.lookAt(menuPivot);
+  camera.updateMatrixWorld();
+  updateDistricts(camera,renderer.shadowMap.needsUpdate);
+  renderNight(camera,clock.elapsedTime,settings.quality,menuActors);
+}
+
 function animate() {
   requestAnimationFrame(animate);
   const elapsed=clock.getDelta();
@@ -1784,6 +1846,13 @@ function animate() {
     }
     return;
   }
+  if(!hasDeployed&&!deployed){
+    renderSelection(dt);
+    return;
+  }
+  // Update personal meshes and their light sockets before traffic lights
+  // are batched, so the cones and visible lenses agree on crash frames.
+  applyVehicleDamage(jokermobile.mesh,jokermobile);
   airPatrol.update(dt,playerPos,crime.searchRadius>0);
   updateSimulation(dt);
   camera.updateMatrixWorld();
@@ -1810,7 +1879,8 @@ function animate() {
     deployed,waterProximity,minimap.region(playerPos));
   // Personal and service vehicles render directly, while civilian traffic
   // uses the same appearance system through its pooled detailed views.
-  for(const car of [batmobile,jokermobile,...fleet])if(!car.isAircraftWreck&&!car.aircraftProxy)applyVehicleDamage(car.mesh,car);
+  applyVehicleDamage(batmobile.mesh,batmobile);
+  for(const car of fleet)if(!car.isAircraftWreck&&!car.aircraftProxy)applyVehicleDamage(car.mesh,car);
   let smoking=0;
   for(const car of cars){
     if(car.damage<18 || !car.damage || smoking>=8 ||

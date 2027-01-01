@@ -317,6 +317,7 @@ export function buildStreetLife(scene, { stations,parkSports,puddleAt, fleet, ba
   const streetLightLenses=pool(new THREE.BoxGeometry(.42,.035,.66),new THREE.MeshBasicMaterial({color:0xffdca1}),1024);
   // The observer's block changes less often than the camera. Preserve the
   // full block data so a turn can reveal instances without rebuilding roads.
+  let roadsChanged=true;
   function roadBatch(mesh){
     const target=mesh.instanceMatrix.array,source=new Float32Array(target.length);
     const active=new Uint8Array(target.length/16);
@@ -325,7 +326,7 @@ export function buildStreetLife(scene, { stations,parkSports,puddleAt, fleet, ba
     let dirty=false,count=0;
     return {
       capture(){
-        count=mesh.count;dirty=true;
+        count=mesh.count;dirty=true;roadsChanged=true;
         source.set(target.subarray(0,count*16));
         for(let i=0;i<count;i++){
           mesh.getMatrixAt(i,matrix);
@@ -1747,13 +1748,21 @@ export function buildStreetLife(scene, { stations,parkSports,puddleAt, fleet, ba
   // A world-space sphere includes raised hands, props and open umbrellas.
   // Reflecting its center across the street tests the planar camera too.
   const crowdFrustum=new THREE.Frustum(),viewProjection=new THREE.Matrix4();
-  const envelope=new THREE.Sphere(new THREE.Vector3(),3.5);
+  const roadView=new THREE.Matrix4();
   function inView(x,y,z,radius=3.5){
-    envelope.radius=radius;
-    envelope.center.set(x,y+1,z);
-    if(crowdFrustum.intersectsSphere(envelope))return true;
-    envelope.center.y*=-1;
-    return crowdFrustum.intersectsSphere(envelope);
+    // Test the regular and reflected sphere together. They share their
+    // horizontal distance from each plane, and only differ in height.
+    const planes=crowdFrustum.planes;
+    let direct=true,mirror=true;
+    for(let i=0;i<6;i++){
+      const plane=planes[i],n=plane.normal;
+      const horizontal=x*n.x+z*n.z+plane.constant+radius;
+      const vertical=(y+1)*n.y;
+      if(horizontal+vertical<0)direct=false;
+      if(horizontal-vertical<0)mirror=false;
+      if(!direct&&!mirror)return false;
+    }
+    return true;
   }
   function renderWalker(person,camera){
     let {x,y,z,yaw,phase,id,seated,refreshment,look,state,reaction}=person;
@@ -2076,7 +2085,11 @@ export function buildStreetLife(scene, { stations,parkSports,puddleAt, fleet, ba
   function updatePedestrians(dt, observer, camera) {
     if(camera)crowdFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     renderTraffic(observer,camera);
-    for(const batch of roadBatches)batch.refresh(camera);
+    if(!camera||roadsChanged||!roadView.equals(viewProjection)){
+      for(const batch of roadBatches)batch.refresh(camera);
+      roadsChanged=!camera;
+      if(camera)roadView.copy(viewProjection);
+    }
     signals.refresh(observer,time,camera?inView:null);
     socialWalks.length=0;socialGroups.clear();dogs.length=0;dogModels.begin();playBall.count=playBallStripe.count=0;
     caneShaft.count=caneGrip.count=caneTip.count=0;

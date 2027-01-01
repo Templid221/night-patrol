@@ -3,11 +3,20 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="preload" href="./joker.glb" as="fetch" crossorigin />
+  <link rel="preload" href="assets/fonts/oswald.woff2" as="font" type="font/woff2" crossorigin />
   <title>Night Patrol — Gotham Traversal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800;900&family=Cinzel:wght@800;900&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=65" />
+  <link rel="stylesheet" href="styles.css?v=117" />
+  <!-- Older scene modules must share the same fleet pools and damage worker. -->
+  <script type="importmap">
+    {"imports":{
+      "./fleetModels.js?v=107":"./fleetModels.js?v=117",
+      "./vehicleDamage.js?v=107":"./vehicleDamage.js?v=117"
+    }}
+  </script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 </head>
@@ -122,31 +131,31 @@
         </section>
 
         <section class="gear-section" aria-labelledby="gearHeading">
-          <h2 class="section-heading" id="gearHeading">Primary gadget · faster recharge</h2>
+          <h2 class="section-heading" id="gearHeading">Primary gadget <span>Reduced cooldown</span></h2>
           <div class="cards" role="group" aria-label="Patrol gadgets">
-            <button type="button" class="card" data-gear="grapple" aria-pressed="false">
+            <button type="button" class="card" aria-keyshortcuts="E" data-gear="grapple" aria-pressed="false">
               <span class="card-art">
                 <span class="card-meta">Traversal</span>
                 <img src="assets/grapple.png" alt="" />
                 <span class="selection-check" aria-hidden="true">✓</span>
               </span>
-              <span class="card-info"><strong>Grapple Launcher</strong><small>No recharge · normally 3.5s</small><kbd>E</kbd></span>
+              <span class="card-info"><strong>Grapple Launcher</strong><small>3.5s → Instant</small><kbd>E</kbd></span>
             </button>
-            <button type="button" class="card" data-gear="shock" aria-pressed="false">
+            <button type="button" class="card" aria-keyshortcuts="F" data-gear="shock" aria-pressed="false">
               <span class="card-art">
                 <span class="card-meta">Combat</span>
                 <img src="assets/shock.png" alt="" />
                 <span class="selection-check" aria-hidden="true">✓</span>
               </span>
-              <span class="card-info"><strong>Shock Gauntlets</strong><small>2s recharge · normally 4s</small><kbd>F</kbd></span>
+              <span class="card-info"><strong>Shock Gauntlets</strong><small>4s → 2s</small><kbd>F</kbd></span>
             </button>
-            <button type="button" class="card" data-gear="smoke" aria-pressed="false">
+            <button type="button" class="card" aria-keyshortcuts="Q" data-gear="smoke" aria-pressed="false">
               <span class="card-art">
                 <span class="card-meta">Stealth</span>
                 <img src="assets/smoke.png" alt="" />
                 <span class="selection-check" aria-hidden="true">✓</span>
               </span>
-              <span class="card-info"><strong>Smoke Pellet</strong><small>4s recharge · normally 8s</small><kbd>Q</kbd></span>
+              <span class="card-info"><strong>Smoke Pellet</strong><small>8s → 4s</small><kbd>Q</kbd></span>
             </button>
           </div>
         </section>
@@ -297,6 +306,6 @@
     </div>
   </div>
 
-  <script type="module" src="main.js?v=114"></script>
+  <script type="module" src="main.js?v=117"></script>
 </body>
 </html>

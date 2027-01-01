@@ -1,5 +1,5 @@
 import {lampLayout,prepareDiabloLamps,updateDiabloLamps} from './vehicleLampLayout.js';
-import {applyVehicleDamage,restoreVehicleVisual,clearDamage,preparePersonalDamage} from './vehicleDamage.js?v=107';
+import {applyVehicleDamage,restoreVehicleVisual,clearDamage,preparePersonalDamage} from './vehicleDamage.js?v=117';
 import {prepareTrafficPaint,applyTrafficPaint,disposeTrafficPaint,instancedTrafficMaterial} from './trafficPaint.js?v=106';
 import {installParkingDoor,poseParkingDoor} from './parkingDoor.js';
 // Normalize the different authoring axes once. All driving uses local +X.
@@ -122,12 +122,24 @@ export function spin(root,distance,absolute=false){
     h.rotation.z=((absolute?0:h.rotation.z)-rotation)%(2*Math.PI);
   }
 }
+// The HAHA car's fins reach 2.62 m. Height-based rays pass above its
+// fenders. These sockets are measured on the normalized, stationary body
+// of assets/fleet/haha.glb, independently of the wheel rotation and pose.
+function jokerLampLayout(){
+  const pair=(x,y,z)=>[-z,z].map(side=>new THREE.Vector3(x,y,side));
+  return {
+    length:5.85,width:2.123,height:2.622,
+    head:pair(2.48,.48,.8),tail:pair(-1.92,.48,.8),
+    signalFront:pair(2.31,.60,.8),signalRear:pair(-1.78,.60,.8),
+    reverse:pair(-2.03,.48,.4)
+  };
+}
 export function personalCars(scene,batmobile){
   const mesh=new THREE.Group();mesh.position.set(8,0,22.65);scene.add(mesh);
   const joker={mesh,model:'Jokermobile',owner:'joker',halfW:2.97,halfD:1.5,height:2.65};
   for(const car of [batmobile,joker]){
     car.ready=standalone(car===joker?'haha':'armor').then(model=>{
-      const lamps=lampLayout(model);
+      const lamps=car===joker?jokerLampLayout():lampLayout(model);
       restoreVehicleVisual(car.mesh);car.mesh.clear();car.mesh.add(model);delete car.mesh.rolling;preparePersonalDamage(car.mesh);
       car.lampLayout=lamps;car.halfW=lamps.length/2;car.halfD=lamps.width/2;car.height=lamps.height;
       return true;

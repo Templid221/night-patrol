@@ -331,6 +331,7 @@ export function restoreVehicleVisual(root){
   pendingDamage.delete(root);
   const state=states.get(root);
   if(!state)return;
+  if(state.sockets)for(const [socket,original] of state.sockets)socket.copy(original);
   for(const entry of state.records){
     if(entry.geometry){
       if(personalDamageGeometry.get(entry.mesh)?.clone!==entry.mesh.geometry)entry.mesh.geometry.dispose();
@@ -468,6 +469,17 @@ export function applyVehicleDamage(root,car){
   if(prepared)root.userData.damageWorkerUpdates=(root.userData.damageWorkerUpdates||0)+1;
   const state={signature,records:[],patches:[]};
   states.set(root,state);
+  // Only the personal model owns its sockets. Move them with the same
+  // deformation as the fenders, once the worker's mesh is actually ready.
+  if(car.owner==='joker'&&car.lampLayout){
+    state.sockets=[];
+    for(const kind of ['head','signalFront','tail','signalRear','reverse']){
+      for(const socket of car.lampLayout[kind]){
+        state.sockets.push([socket,socket.clone()]);
+        deformation(socket,car.halfW,car.height,front,rear,frontCorner,rearCorner);
+      }
+    }
+  }
   root.updateMatrixWorld(true);
   const rootInverse=root.matrixWorld.clone().invert(),meshes=[];
   root.traverse(mesh=>{if(mesh.isMesh && !insideWheel(mesh,root))meshes.push(mesh);});
