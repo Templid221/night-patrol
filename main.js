@@ -12,7 +12,7 @@ import {poseMissionAction} from './missionActions.js?v=85';
 import {equipment} from './equipment.js?v=110';
 import {createAirPatrol} from './airPatrol.js';
 import {aimThroughThrow,releaseTime,latchTime} from './grapplePose.js';
-import {createIntro} from './intro.js?v=112';
+import {createIntro} from './intro.js?v=113';
 import {createCrimeSystem} from './crimeSystem.js?v=112';
 import { createDriving } from './driving.js?v=107';
 import { createMinimap } from './minimap.js?v=68';
@@ -579,13 +579,13 @@ function updateLoadoutUI() {
   const characterName = isJoker ? 'Joker' : 'Batman';
   const ready = characterReady();
   jokerAvailability.textContent = {
-    unloaded: 'Select to load',
+    unloaded: 'Outlaw',
     loading: 'Loading model…',
-    ready: 'Ready',
+    ready: 'Outlaw',
     error: 'Click to retry'
   }[jokerLoadState];
   previewName.textContent = characterName;
-  previewStatus.textContent = ready ? 'Character preview' : jokerLoadState === 'loading' ? 'Loading model' : 'Model unavailable';
+  previewStatus.textContent = ready ? 'Selected character' : jokerLoadState === 'loading' ? 'Loading model' : 'Model unavailable';
   characterNotice.hidden = !isJoker || ready;
   characterNotice.textContent = jokerLoadState === 'loading'
     ? 'Loading joker.glb…'
@@ -637,14 +637,38 @@ function openMenu() {
 
 const modeOverlay=document.getElementById('modeOverlay');
 let selectedMode='patrol';
+const curtain=document.getElementById('curtain');
+let switching=false;
+async function dissolve(swap){
+  if(switching)return;
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches){swap();return;}
+  switching=true;
+  curtain.style.pointerEvents='auto';
+  const fade=(from,to,duration)=>curtain.animate([{opacity:from},{opacity:to}],
+    {duration,easing:'ease-in-out',fill:'forwards'});
+  const out=fade(0,1,340);
+  try{
+    await out.finished;
+    swap();
+    // Give the new city camera a frame under full cover before revealing it.
+    await new Promise(requestAnimationFrame);
+    const reveal=fade(1,0,520);
+    await reveal.finished;
+    reveal.cancel();
+  }finally{
+    out.cancel();
+    curtain.style.pointerEvents='';
+    switching=false;
+  }
+}
 function openModeSelection(){
   loadoutOverlay.classList.add('hidden');
   modeOverlay.hidden=false;
   modeOverlay.querySelector(`[data-mode="${selectedMode}"]`).focus();
 }
-document.getElementById('changeMode').addEventListener('click',openModeSelection);
+document.getElementById('changeMode').addEventListener('click',()=>dissolve(openModeSelection));
 for(const button of modeOverlay.querySelectorAll('[data-mode]')){
-  button.addEventListener('click',()=>{
+  button.addEventListener('click',()=>dissolve(()=>{
     if(button.dataset.mode!==selectedMode){
       selectedMode=button.dataset.mode;
       crime.setFreeRoam(selectedMode==='roam');
@@ -652,8 +676,9 @@ for(const button of modeOverlay.querySelectorAll('[data-mode]')){
     }
     modeOverlay.hidden=true;
     openMenu();
-    loadoutOverlay.querySelector('button').focus();
-  });
+    document.getElementById('modeName').textContent=button.querySelector('strong').textContent;
+    loadoutOverlay.querySelector('.character-card.selected').focus();
+  }));
 }
 function closeMenuAndLock() {
   if(!modeOverlay.hidden)return;
@@ -752,6 +777,7 @@ window.addEventListener('mousemove', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
+  if(switching){e.preventDefault();return;}
   if(intro.active){
     if(e.code==='Escape')intro.finish();
     return;
@@ -1408,20 +1434,7 @@ function updateSimulation(dt) {
   if(flipAge>=0){
     // The flip pauses with vertical motion at the apex.
     const progress=THREE.MathUtils.clamp((flipAge-(apexHold-apexTimer))/(flipDuration-apexHold),0,1),tuck=Math.sin(Math.PI*progress),angle=2*Math.PI*THREE.MathUtils.smoothstep(progress,0,1);
-    const j=selectedCharacter==='joker'?jokerRig?.bones:null,b=selectedCharacter==='batman'&&useGLB?batRig:null;
-    const roll=flipStyle*angle,front=flipStyle?0:angle;
-    if(useGLB){visual.rotation.x=front;visual.rotation.z=roll;visual.position.y=playerPos.y+HIP+.14*tuck;}
-    else{rig.root.rotation.x=0;rig.proceduralGroup.rotation.set(front,0,roll);rig.proceduralGroup.position.set(Math.sin(roll),1-Math.cos(angle),-Math.sin(front));}
-    const legs=j?[j.rightThigh,j.leftThigh,j.rightShin,j.leftShin]:b?[b.thP,b.thN,b.shP,b.shN]:[rig.rightLeg.hip,rig.leftLeg.hip,rig.rightLeg.knee,rig.leftLeg.knee];
-    const arms=j?[j.rightArm,j.leftArm,j.rightElbow,j.leftElbow]:b?[b.uaP,b.uaN,b.faP,b.faN]:[rig.rightArm.shoulder,rig.leftArm.shoulder,rig.rightArm.elbow,rig.leftArm.elbow];
-    for(let i=0;i<2;i++){
-      legs[i].rotation.x=THREE.MathUtils.lerp(legs[i].rotation.x,-1.62,tuck);
-      legs[i+2].rotation.x=THREE.MathUtils.lerp(legs[i+2].rotation.x,1.98,tuck);
-      arms[i].rotation.x=THREE.MathUtils.lerp(arms[i].rotation.x,-.78,tuck);
-      arms[i].rotation.z=THREE.MathUtils.lerp(arms[i].rotation.z,(i===0?-1:1)*(b ? .78 : .28),tuck);
-      arms[i+2].rotation.x=THREE.MathUtils.lerp(arms[i+2].rotation.x,-1.38,tuck);
-    }
-    const head=j?j.head:b?b.head:rig.head;if(head)head.rotation.x=THREE.MathUtils.lerp(head.rotation.x,.3,tuck);
+    poseFlip(angle,tuck,flipStyle,playerPos.y);
   }
   if(lost){
     fallAge+=dt;
@@ -1467,12 +1480,14 @@ function updateSimulation(dt) {
     pivot.addScaledVector(side,clearViewDistance(pivot,side,Math.abs(shoulderOffset),activeColliders));
   }
   // Leave the left side of the live city view open for loadout cards.
-  const previewOffset = !deployed && gameOver.hidden && window.innerWidth > 650 ? -camera.getFilmWidth() * 0.23 : 0;
+  const preview = !deployed && gameOver.hidden && window.innerWidth > 650;
+  // Shift the subject by a fraction of the viewport, independent of aspect ratio.
+  const previewOffset = preview ? -camera.getFilmWidth() * Math.tan(camera.fov*Math.PI/360) * camera.aspect * .52 : 0;
   if (camera.filmOffset !== previewOffset) {
     camera.filmOffset = previewOffset;
     camera.updateProjectionMatrix();
   }
-  const cameraDistance = playerHeli.riding ? 14 : driving.car ? 10.5 : gliding ? 8.8 : CAM_DIST-.75*hackView;
+  const cameraDistance = playerHeli.riding ? 14 : driving.car ? 10.5 : preview ? 4.25 : gliding ? 8.8 : CAM_DIST-.75*hackView;
   flightView=THREE.MathUtils.damp(flightView,gliding?1:diving() ? .6 : 0,6,dt);
   const viewPitch=THREE.MathUtils.clamp(pitch+flightView*0.35+hackView*.14,-1.25,1.25);
   const viewYaw=yaw+(driving.car||playerHeli.riding?vehicleLookYaw:0)+hackView*.94*(phonePosed?-1:1);
@@ -1573,36 +1588,70 @@ selectedCharacter=introRole;
 if(introRole==='joker')loadJoker();
 syncCharacterVisibility();
 hud.style.visibility='hidden';
+// Share the same hip pivot and tuck with gameplay jumps.
+function poseFlip(angle,tuck,style,baseY){
+  const j=selectedCharacter==='joker'?jokerRig?.bones:null,b=selectedCharacter==='batman'&&useGLB?batRig:null;
+  const roll=style*angle,front=style?0:angle;
+  if(useGLB){visual.rotation.x=front;visual.rotation.z=roll;visual.position.y=baseY+HIP+.14*tuck;}
+  else{rig.root.rotation.x=0;rig.proceduralGroup.rotation.set(front,0,roll);rig.proceduralGroup.position.set(Math.sin(roll),1-Math.cos(angle),-Math.sin(front));}
+  const legs=j?[j.rightThigh,j.leftThigh,j.rightShin,j.leftShin]:b?[b.thP,b.thN,b.shP,b.shN]:[rig.rightLeg.hip,rig.leftLeg.hip,rig.rightLeg.knee,rig.leftLeg.knee];
+  const arms=j?[j.rightArm,j.leftArm,j.rightElbow,j.leftElbow]:b?[b.uaP,b.uaN,b.faP,b.faN]:[rig.rightArm.shoulder,rig.leftArm.shoulder,rig.rightArm.elbow,rig.leftArm.elbow];
+  for(let i=0;i<2;i++){
+    legs[i].rotation.x=THREE.MathUtils.lerp(legs[i].rotation.x,-1.62,tuck);
+    legs[i+2].rotation.x=THREE.MathUtils.lerp(legs[i+2].rotation.x,1.98,tuck);
+    arms[i].rotation.x=THREE.MathUtils.lerp(arms[i].rotation.x,-.78,tuck);
+    arms[i].rotation.z=THREE.MathUtils.lerp(arms[i].rotation.z,(i===0?-1:1)*(b ? .78 : .28),tuck);
+    arms[i+2].rotation.x=THREE.MathUtils.lerp(arms[i+2].rotation.x,-1.38,tuck);
+  }
+  const head=j?j.head:b?b.head:rig.head;if(head)head.rotation.x=THREE.MathUtils.lerp(head.rotation.x,.3,tuck);
+}
 function poseIntroHero(position,heading,speed,action,t,dt){
-  stridePhase+=dt*speed*1.5;
+  stridePhase+=dt*Math.min(speed*1.88,8.3+4.5*THREE.MathUtils.smoothstep(speed,9,15));
   visual.position.copy(position).addScaledVector(up,HIP);
-  visual.rotation.set(speed>0?0.13:0,heading,0);
+  visual.rotation.set(speed*.016,heading,0);
   visual.scale.setScalar(1);
   rig.root.position.copy(position);
   rig.root.rotation.y=heading;
-  if(selectedCharacter==='joker' && jokerRig){
+  const j=selectedCharacter==='joker'?jokerRig?.bones:null;
+  const b=selectedCharacter==='batman'&&useGLB?batRig:null;
+  if(j){
     poseJoker(jokerRig,{dt,time:t,phase:stridePhase,speed,deployed:true,grounded:true,
       gliding:false,grappling:false,verticalSpeed:0,land:0,gadget:null,gadgetAge:0});
-    if(action==='laugh'){
-      jokerRig.bones.head.rotation.x=-0.24+Math.sin(t*13)*0.07;
-      jokerRig.bones.chest.rotation.x=-0.12+Math.sin(t*13)*0.06;
-      jokerRig.bones.rightArm.rotation.x=-0.8;
-      jokerRig.bones.rightElbow.rotation.x=-1.2;
-    }else if(action==='grab')jokerRig.bones.rightArm.rotation.x=-1.1;
-    return jokerRig.bones.rightHand.getWorldPosition(new THREE.Vector3());
-  }else if(batRig && useGLB){
-    animateBones(dt,speed,Math.min(1,speed/5),speed>5?1:0,t,true);
-    if(action==='takedown' || action==='arrest'){
-      batRig.uaP.rotation.x=action==='arrest'?-0.75:-1.4;
-      batRig.faP.rotation.x=-0.4;
-      visual.rotation.x=0.25;
-    }
-  }else {
-    animateVigilante(rig,{speed,grounded:true,gliding:false,time:t,dt});
+  }else if(b)animateBones(dt,speed,Math.min(1,speed/5),speed>5?1:0,t,true);
+  else animateVigilante(rig,{speed,grounded:true,gliding:false,time:t,dt});
+  if(!action)return;
+  const {flight,bend,strike,laugh}=action;
+  if(flight>0&&flight<1){
+    const angle=2*Math.PI*THREE.MathUtils.smoothstep(flight,.02,.98);
+    poseFlip(angle,Math.sin(Math.PI*flight),j?-1:0,position.y);
+  }else if(!useGLB){
+    rig.proceduralGroup.rotation.set(0,0,0);
+    rig.proceduralGroup.position.set(0,0,0);
+  }
+  if(!j&&!b)return;
+  const mix=(joint,x,w)=>joint.rotation.x=THREE.MathUtils.lerp(joint.rotation.x,x,w);
+  if(bend){
+    visual.position.y-=.42*bend;
+    visual.rotation.x+=.48*bend;
+    mix(j?.rightThigh??b.thP,-1.1,bend);
+    mix(j?.leftThigh??b.thN,-.55,bend);
+    mix(j?.rightShin??b.shP,1.42,bend);
+    mix(j?.leftShin??b.shN,1.24,bend);
+  }
+  mix(j?.rightArm??b.uaP,j?-1.35:-.65,strike);
+  mix(j?.rightElbow??b.faP,-.32,strike);
+  if(j){
+    mix(j.head,-.24+Math.sin(t*13)*.07,laugh);
+    mix(j.chest,-.12+Math.sin(t*13)*.06,laugh);
+    mix(j.rightArm,-.8,laugh);
+    mix(j.rightElbow,-1.2,laugh);
+    return j.rightHand.getWorldPosition(new THREE.Vector3());
   }
 }
 const introCar=introRole==='joker'?jokermobile:batmobile;
-const intro=createIntro(scene,camera,introRole,introCar,poseIntroHero,()=>{
+const intro=createIntro(scene,camera,introRole,introCar,poseIntroHero,dissolve,playFlightSound,()=>{
+  rig.proceduralGroup.rotation.set(0,0,0);
+  rig.proceduralGroup.position.set(0,0,0);
   selectedCharacter='batman';
   syncCharacterVisibility();
   playerPos.set(0,spawnY,10);

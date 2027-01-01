@@ -2,7 +2,7 @@ import {makeLeg,registerActor,animateActors} from './npcMotion.js?v=112';
 // A short, in-engine opening sequence. It borrows the selected hero model
 // and returns it to the regular loadout when the director finishes.
 import {spin} from './fleetModels.js?v=107';
-export function createIntro(scene,camera,role,ride,poseHero,onFinish){
+export function createIntro(scene,camera,role,ride,poseHero,dissolve,sound,onFinish){
   let arrived=false;
   ride.ready.then(()=>arrived=true);
   const start=ride.mesh.position.clone();
@@ -32,7 +32,11 @@ export function createIntro(scene,camera,role,ride,poseHero,onFinish){
     piece(root,0x181b25,0,2.03,0,0.51,0.13,0.52,clothing);
     for(const side of [-1,1])piece(root,0x25242c,side*0.085,1.86,0.21,0.027,0.018,0.019,sphere);
     if(police)piece(root,0x121b26,0,1.99,0.19,0.46,0.045,0.32);
-    else piece(root,0x22212a,0,1.99,0,0.43,0.12,0.43,clothing);
+    else {
+      piece(root,0x22212a,0,1.99,0,.5,.12,.5,clothing);
+      piece(root,0x17141b,0,1.72,.035,.25,.12,.225,sphere);
+      piece(root,0x201e27,0,1.25,.19,.095,.87,.05).rotation.z=-.62;
+    }
     if(police){
       piece(root,0xdbc877,-0.15,1.39,0.21,0.11,0.14,0.045);
       piece(root,0x101a27,0,0.86,0,0.63,0.13,0.43);
@@ -60,6 +64,8 @@ export function createIntro(scene,camera,role,ride,poseHero,onFinish){
   cuffs.visible=false;stage.add(cuffs);
   const bag=piece(stage,0xa97736,0,0.83,0,0.48,0.55,0.32);
   piece(bag,0x241d18,0,0.57,0,0.46,0.08,0.55);
+  for(const side of [-1,1])piece(bag,0x372118,side*.32,0,0,.09,1.02,1.03);
+  piece(bag,0xffcc65,0,.15,.52,.19,.14,.08,box,true);
   // A sidewalk display at the shop entrance, with a bright readable sign.
   piece(stage,0x2d2325,-15,0.55,-0.92,2.7,1.1,0.78);
   piece(stage,0xe3ac58,-15,1.12,-0.92,2.8,0.07,0.86);
@@ -79,12 +85,31 @@ export function createIntro(scene,camera,role,ride,poseHero,onFinish){
   const red=piece(car,0xff2418,0,1.7,-0.45,0.37,0.14,0.7,box,true);
   const blue=piece(car,0x255cff,0,1.7,0.45,0.37,0.14,0.7,box,true);
   const lamp=new THREE.PointLight(0x336dff,2.5,12);car.add(lamp);lamp.position.y=2;
+  const isJoker=role==='joker';
+  const release=new THREE.Vector3();
+  const burst=new THREE.Group();
+  stage.add(burst);burst.visible=false;burst.position.set(16.6,.1,-.2);
+  const tint=isJoker?0xff469c:0x8cecff;
+  const ring=new THREE.Mesh(new THREE.RingGeometry(.96,1,64),
+    new THREE.MeshBasicMaterial({color:tint,transparent:true,depthWrite:false,side:THREE.DoubleSide}));
+  ring.rotation.x=-Math.PI/2;burst.add(ring);
+  const shards=Array.from({length:36},(_,i)=>{
+    const spark=piece(burst,i%3?tint:0xfff4cf,0,0,0,.035,.24,.035,box,true);
+    spark.rotation.set(0,-i*2.4,-1.1,'YXZ');
+    return spark;
+  });
   const heroPos=new THREE.Vector3(),target=new THREE.Vector3();
   const ease=(t,a,b)=>THREE.MathUtils.smoothstep(t,a,b);
   let active=true,elapsed=0,waiting=0;
   title.textContent='NIGHT PATROL';
   subtitle.textContent='Gotham City · After midnight';
+  let ending=false;
   function finish(){
+    if(ending)return;
+    ending=true;
+    dissolve(cleanup);
+  }
+  function cleanup(){
     if(!active)return;
     active=false;ride.mesh.position.copy(start);
     scene.remove(stage);
@@ -96,10 +121,12 @@ export function createIntro(scene,camera,role,ride,poseHero,onFinish){
   skip.addEventListener('click',finish);
   function update(dt,ready){
     if(!active)return false;
+    if(ending)return true;
     if((!ready || !arrived) && waiting<8){waiting+=dt;return true;}
     elapsed+=dt;
     const t=elapsed-3.4;
-    const stop=role==='joker'?-15:-24;
+    const stop=-24;
+    title.classList.toggle('intro-faded',t>-.75);
     if(t<0){
       overlay.classList.add('playing');
       const roll=ease(elapsed,-0.4,2.4),exit=ease(elapsed,2.18,3.4);
@@ -114,73 +141,98 @@ export function createIntro(scene,camera,role,ride,poseHero,onFinish){
       subtitle.textContent=ride.model.toUpperCase()+' · OLD GOTHAM';
       return true;
     }
-    const isJoker=role==='joker';
-    if(t>=13){finish();return false;}
-    overlay.classList.add('playing');
-    title.classList.toggle('intro-faded',t>1.1);
-    const theft=ease(t,0.7,2.1);
-    const escape=ease(t,2.2,7.3);
-    const chaseX=-15+36*escape;
-    const running=t>2.2&&t<7.3;
-    const grabHeading=Math.PI-Math.PI/2*ease(t,1.65,2.2);
-    const catchX=-24+43*ease(t,2.6,7.6);
-    const copX=-24+32*ease(t,2.6,8.0);
-    if(isJoker){
-      thief.root.visible=false;
-      actorPose(guard,copX,0.2,Math.PI/2,t>2.6&&t<8?6:0,t);
-      actorPose(partner,copX-3,0.8,Math.PI/2,t>2.6&&t<8?6:0,t+0.2);
-      const hx=chaseX;
-      const hz=0.6-10*ease(t,7.3,9.5);
-      heroPos.copy(origin).add(new THREE.Vector3(hx,0,hz));
-      const hand=poseHero(heroPos,t>9.5?Math.PI/2:t>7.3?Math.PI:grabHeading,
-        running||t>7.3&&t<9.5?8:0,t>9.5?'laugh':theft>0&&t<2.2?'grab':null,t,dt);
-      if(hand) stage.worldToLocal(bag.position.copy(hand)).y-=0.12;
-      else bag.position.set(hx+0.5,0.85,hz);
-      subtitle.textContent=t<2.2?'“Something for the road…”':t<8?'GCPD · Suspect fleeing on foot':t<9.5?'Suspect lost.': '“Ha ha ha!”';
-    }else{
-      actorPose(thief,chaseX,0.4,grabHeading,running?7:0,t);
-      thief.arms[0].rotation.x=t<2.2?-1.35:-0.9;
-      actorPose(guard,17.2,2.5,-Math.PI/2,0,t);
-      actorPose(partner,16,3.6,-Math.PI/2,0,t);
-      guard.root.visible=partner.root.visible=t>7.7;
-      const down=ease(t,7.6,8.35);
-      thief.root.rotation.z=down*1.35;
-      thief.root.position.y-=down*0.28;
-      if(t>9.5){
-        actorPose(thief,21,0.4,Math.PI/2,0,t);
-        thief.kneel=true;
-        thief.arms.forEach(arm=>arm.rotation.x=1.1);
-        guard.root.position.set(21.4,0,0.8);
-        guard.arms[0].rotation.x=-1.2;
-        cuffs.visible=true;
-        cuffs.position.set(21.2,0.82,0.57);
-        cuffs.rotation.y=Math.PI/2;
-      }
-      heroPos.copy(origin).add(new THREE.Vector3(catchX,0,0.3));
-      poseHero(heroPos,Math.PI/2,t>2.6&&t<7.6?9:0,t>7.35&&t<8.4?'takedown':t>9.5?'arrest':null,t,dt);
-      if(t<7.6){
-        thief.arms[0].updateWorldMatrix(true,false);
-        stage.worldToLocal(thief.arms[0].localToWorld(bag.position.set(0,-0.63,0))).y-=0.15;
-      }else bag.position.set(chaseX+0.45,0.22,0.55);
-      subtitle.textContent=t<2.2?'A robbery in Old Gotham.':t<7.4?'Batman is in pursuit.':t<9.5?'Suspect apprehended.': 'GCPD · Evidence recovered.';
+    if(t>=11.4){finish();return true;}
+    const theft=ease(t,.6,2);
+    const flight=THREE.MathUtils.clamp((t-5.55)/1.42,0,1);
+    const age=t-6.97;
+    const impact=ease(age,0,.38);
+    const recover=ease(age,.62,1.45);
+    const escape=isJoker?ease(age,1.35,3.3):0;
+    const chase=ease(t,2.1,7.15);
+    const x=-15+32.8*chase;
+    const hx=-24+40.35*ease(t,2.45,7.42)+escape*6;
+    const hz=.45-.65*chase+escape*4.3;
+    const curb=-.42*ease(hz,.6,1.1);
+    const anticipation=ease(t,5.26,5.55)*(1-ease(flight,0,.18));
+    const bend=anticipation*.72+ease(flight,.87,1)*(1-ease(age,.12,.74));
+    const strike=ease(flight,.76,.99)*(1-ease(age,.3,isJoker?1.6:.78));
+    const laugh=isJoker?ease(age,3,3.45):0;
+    if(t-dt<5.55&&t>=5.55)sound('flip');
+    if(age>=0&&age<dt)sound('collision');
+    heroPos.set(hx,curb+4*3.15*flight*(1-flight),hz).add(origin);
+    // Differentiate the eased paths so cadence follows actual travel speed.
+    const runPhase=THREE.MathUtils.clamp((t-2.45)/4.97,0,1);
+    const exitPhase=isJoker?THREE.MathUtils.clamp((age-1.35)/1.95,0,1):0;
+    const run=40.35/4.97*6*runPhase*(1-runPhase)*(1-ease(t,5.4,5.9));
+    const dash=Math.hypot(6,4.3)/1.95*6*exitPhase*(1-exitPhase);
+    const hand=poseHero(heroPos,Math.PI/2-.72*escape,run+dash,
+      {flight,bend,strike,laugh},t,dt);
+
+    // The wave knocks the thief forward, then he drops to his knees.
+    actorPose(thief,x+1.15*impact,-.24,Math.PI-Math.PI/2*ease(t,1.6,2.12),t>2.1&&age<0?7:0,t);
+    thief.root.position.y=.42*Math.sin(Math.PI*impact);
+    thief.reach=.7*impact*(1-recover);
+    thief.kneel=age>.37;
+    thief.arms[0].rotation.x=-1.35+.52*theft+1.72*impact;
+    if(age>0)thief.arms[1].rotation.x=.88*impact;
+    const arrival=ease(age,isJoker?1.6:.12,isJoker?3.65:2.1);
+    guard.root.visible=partner.root.visible=age>0;
+    actorPose(guard,21-2.84*arrival,5.5-5.58*arrival,3.58-1.8*ease(arrival,.75,1),arrival<1?5:0,t);
+    actorPose(partner,11+3*arrival,6-4.2*arrival,2.26,arrival<1?4:0,t);
+    guard.root.position.y=-.42*ease(guard.root.position.z,.6,1.1);
+    partner.root.position.y=-.42;
+    if(arrival===1){
+      guard.arms[0].rotation.x=-.62;
+      guard.arms[1].rotation.x=-.62;
+      cuffs.visible=true;
+      cuffs.position.set(18.58,.73,-.24);
+      cuffs.rotation.y=Math.PI/2;
     }
     animateActors(stage,dt);
-    if(t<2.15)bag.position.set(-15+theft*0.45,1.35-theft*0.5,-0.8+theft*1.5);
-    car.position.set(-26+39*ease(t,4.1,7.7),-0.4,8.4);
+    if(age<0){
+      stage.worldToLocal(thief.arms[0].localToWorld(bag.position.set(0,-.63,0))).y-=.15;
+      bag.position.lerp(target.set(-15,1.4,-.8),1-theft);
+      release.copy(bag.position);
+    }else{
+      const u=THREE.MathUtils.clamp(age/.86,0,1);
+      if(isJoker&&hand)stage.worldToLocal(target.copy(hand)).y-=.31;
+      else target.set(17.35,.28,.34);
+      bag.position.lerpVectors(release,target,u);
+      bag.position.y+=6*u*(1-u);
+      bag.rotation.z=Math.PI*2*ease(u,0,1);
+    }
+    burst.visible=age>=0&&age<1;
+    if(burst.visible){
+      const r=1-(1-age)**3;
+      ring.scale.setScalar(.12+4*r);
+      ring.material.opacity=.86*(1-age)**2;
+      for(const [i,spark] of shards.entries()){
+        const a=i*2.4,d=r*(1.5+i%6*.5);
+        spark.position.set(Math.cos(a)*d,age*(3+i%5)*(1-age),Math.sin(a)*d);
+        spark.scale.y=.24*(1-age);
+      }
+    }
+    car.position.set(-26+41*ease(t,4.1,7.7),-.4,8.4);
     red.visible=Math.floor(t*8)%2===0;blue.visible=!red.visible;
     lamp.color.setHex(red.visible?0xff2820:0x285cff);
-    // Three shots: the stolen item, profile tracking, and arrest/escape.
-    if(t<2.2){
-      target.copy(origin).add(new THREE.Vector3(-15,1.45,0));
-      camera.position.copy(target).add(new THREE.Vector3(-4+2*ease(t,0,2.2),1.35,7.0));
-    }else if(t<7.7){
-      target.copy(origin).add(new THREE.Vector3(chaseX-5.0,1.4,0));
-      camera.position.copy(target).add(new THREE.Vector3(2.6,1.55,12.0));
+    lamp.intensity=2.5+22*Math.exp(-Math.abs(age)*7);
+    subtitle.textContent=t<2.1?'Old Gotham  /  Pawn & Gold':age<0?'Dispatch  /  Robbery in progress':
+      isJoker?'Joker  /  “Finders keepers.”':'GCPD  /  Suspect in custody';
+    // Track both runners, drop below the leap, then arc around the recovery.
+    if(t<2.1){
+      target.set(-15,1.7,0).add(origin);
+      camera.position.set(-3+2*theft,.35,5.6).add(target);
+    }else if(t<5.25){
+      target.set((hx+x)/2,1.5,0).add(origin);
+      camera.position.set(2,1.2,Math.max(8,x-hx+1)).add(target);
     }else{
-      target.copy(heroPos).add(new THREE.Vector3(isJoker?0:1,1.45,0));
-      camera.position.copy(target).add(new THREE.Vector3(isJoker?5:3.2,1.35,isJoker?3.8:6.6));
+      const arc=ease(age,.48,4.4);
+      const shake=age>0?.16*Math.sin(age*62)*Math.exp(-age*5):0;
+      target.set(hx+(x-hx)*(.45-.45*escape),curb+1.55+1.23*Math.sin(Math.PI*flight)+shake,hz).add(origin);
+      camera.position.set(1+3.2*arc,-.76+1.2*arc,8-3.6*arc).add(target);
     }
-    camera.filmOffset=0;camera.fov=62;camera.updateProjectionMatrix();camera.lookAt(target);
+    camera.fov=55+5*Math.sin(Math.PI*flight);
+    camera.updateProjectionMatrix();camera.lookAt(target);
     return true;
   }
   return {update,finish,get active(){return active;},get waiting(){return elapsed===0;}};

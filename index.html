@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800;900&family=Cinzel:wght@800;900&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=64" />
+  <link rel="stylesheet" href="styles.css?v=65" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 </head>
@@ -67,6 +67,7 @@
     <span id="grappleBadge">ROOF LOCK</span>
   </div>
 
+  <div id="curtain" aria-hidden="true"></div>
   <section id="opening" aria-label="Opening cinematic">
     <div class="opening-bars"></div>
     <h1 id="openingTitle">NIGHT PATROL</h1>
@@ -75,10 +76,18 @@
   </section>
   <section id="modeOverlay" aria-labelledby="modeTitle" hidden>
     <div class="mode-shell">
-      <h1 id="modeTitle">Night Patrol</h1>
+      <div class="folio">Gotham City &nbsp; / &nbsp; After midnight</div>
+      <h1 id="modeTitle">Night <em>Patrol</em></h1>
+      <h2 class="section-heading">Select mode</h2>
       <div class="mode-options">
-        <button type="button" data-mode="roam"><strong>Gotham Free Roam</strong><span>Drive, grapple and fly across Gotham at your own pace.</span></button>
-        <button type="button" data-mode="patrol"><strong>Night Patrol</strong><span>Play three rounds of crime missions as Batman or Joker.</span></button>
+        <button type="button" data-mode="roam">
+          <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="25"/><path d="M32 2v10m0 40v10M2 32h10m40 0h10M17 47l10-20 20-10-10 20zM27 27l10 10"/><path fill="currentColor" d="M27 27l20-10-10 20z"/></svg>
+          <strong>Gotham Free Roam</strong><span>Explore the city without missions or time limits.</span>
+        </button>
+        <button type="button" data-mode="patrol">
+          <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4l24 10v17q-1 17-24 29Q9 48 8 31V14zM15 25v10l17 16 17-16V25M21 39V24h6v-6l5-8 5 8v6h6v15M32 21v29M26 29v16m12-16v16"/></svg>
+          <strong>Night Patrol</strong><span>Fight crime or cause chaos in three timed rounds.</span>
+        </button>
       </div>
     </div>
   </section>
@@ -92,21 +101,20 @@
 
       <main class="loadout-content">
         <div class="loadout-title">
-          <h1>Gear up.</h1>
-          <p>Choose your character and primary gadget.</p>
+          <h1 id="modeName">Night Patrol</h1>
         </div>
 
         <section class="character-section" aria-labelledby="characterHeading">
           <h2 class="section-heading" id="characterHeading">Character</h2>
           <div class="character-cards" role="group" aria-label="Choose your character">
             <button type="button" class="character-card" data-character="batman" aria-pressed="true">
-              <span class="character-mark" aria-hidden="true">B</span>
-              <span class="character-copy"><strong>Batman</strong><small id="batmanAvailability">Ready</small></span>
+              <span class="character-mark" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M8 4l9 10 7-2 7 2 9-10-3 28-8 10H19l-8-10zM13 22l8 3-2 2-5-2zm22 0-8 3 2 2 5-2zM17 36l3-5h8l3 5"/></svg></span>
+              <span class="character-copy"><strong>Batman</strong><small id="batmanAvailability">Vigilante</small></span>
               <span class="selection-check" aria-hidden="true">✓</span>
             </button>
             <button type="button" class="character-card" data-character="joker" aria-pressed="false">
-              <span class="character-mark" aria-hidden="true">J</span>
-              <span class="character-copy"><strong>Joker</strong><small id="jokerAvailability">Model required</small></span>
+              <span class="character-mark" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M10 5h28v38H10zM15 17l6 3m6 0 6-3M14 25q10 19 20 0-10 7-20 0zM12 27l4-4m16 0 4 4"/></svg></span>
+              <span class="character-copy"><strong>Joker</strong><small id="jokerAvailability">Outlaw</small></span>
               <span class="selection-check" aria-hidden="true">✓</span>
             </button>
           </div>
@@ -289,6 +297,6 @@
     </div>
   </div>
 
-  <script type="module" src="main.js?v=112"></script>
+  <script type="module" src="main.js?v=113"></script>
 </body>
 </html>

@@ -56,7 +56,9 @@ try{
   await page.goto('http://localhost:8765/',{timeout:90000});
   await page.waitForFunction(()=>window.game,{timeout:60000});
   await page.click('#skipOpening');
+  await page.waitForFunction(()=>!document.querySelector('#modeOverlay').hidden&&!document.querySelector('#curtain').style.pointerEvents);
   await page.click('[data-mode=patrol]');
+  await page.waitForFunction(()=>!document.querySelector('#loadoutOverlay').classList.contains('hidden')&&!document.querySelector('#curtain').style.pointerEvents);
   await page.click('[data-character=joker]');
   await page.click('[data-gear=grapple]');
   await page.waitForSelector('#deployBtn:not([disabled])');
