@@ -76,10 +76,12 @@ export function buildRiggedBatman(geometry, material) {
   // Evaluate in bind space before skinning, without uploading vertex buffers.
   const wind = { value: new THREE.Vector3() };
   const capeRun = { value: new THREE.Vector3() };
+  const capeAir = { value: new THREE.Vector4(0,0,0,0) };
   mat.onBeforeCompile = shader => {
     shader.uniforms.capeWind = wind;
     shader.uniforms.capeRun = capeRun;
-    shader.vertexShader = 'uniform vec3 capeWind; uniform vec3 capeRun;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+    shader.uniforms.capeAir = capeAir;
+    shader.vertexShader = 'uniform vec3 capeWind; uniform vec3 capeRun; uniform vec4 capeAir;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
       float hem = smoothstep(0.22, 0.48, -position.z) * smoothstep(0.0,1.52,1.82-position.y);
       float wing = capeWind.z * smoothstep(0.28,0.53,-position.z);
@@ -108,7 +110,16 @@ export function buildRiggedBatman(geometry, material) {
           +0.24*pow(trail,5.0)*abs(sin(position.x*18.0)),
         -0.33-0.48*trail+0.24*span+0.09*gust*trail
       );
+      // Keep the shoulders anchored. As the body pitches forward, lift
+      // acts along local -Z and the spread tips flex more than the center.
+      float flutter = capeAir.x*sin(capeAir.w-6.0*trail+3.5*position.x);
+      float billow = 0.22*capeAir.y+0.085*flutter+capeAir.z*position.x*0.26;
+      transformed.y += hem*billow;
+      transformed.z -= hem*(0.19*capeAir.x+0.06*flutter);
+      glide.z -= trail*(0.42+span)*billow;
+      glide.y += trail*0.08*flutter;
       transformed=mix(transformed,glide,wing);
+      transformed.x += mix(hem*hem,trail,wing)*(capeAir.z+0.055*flutter);
     `);
   };
   const mesh = new THREE.SkinnedMesh(geometry, mat);
@@ -116,5 +127,5 @@ export function buildRiggedBatman(geometry, material) {
   mesh.updateMatrixWorld(true);
   mesh.bind(new THREE.Skeleton(list));
   mesh.frustumCulled = false;
-  return { mesh, bones: { wind, capeRun, hips, chest, head, uaP, uaN, faP, faN, thP, thN, shP, shN, ftP, ftN } };
+  return { mesh, bones: { wind, capeRun, capeAir, hips, chest, head, uaP, uaN, faP, faN, thP, thN, shP, shN, ftP, ftN } };
 }

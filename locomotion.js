@@ -86,13 +86,33 @@ export function createLocomotion(b,model,hipHeight){
   // The hem trails acceleration and swings to the outside of turns. Dampen
   // the airflow separately so a sudden stop lets the fabric settle.
   let airflow=0,sway=0;
+  // Shared airflow in local space. Keep the wave moving across state
+  // changes, even when the stride clock is paused in midair.
+  const air=b.capeAir?.value ?? new THREE.Vector4(0,0,0,0);
+  function airMotion(dt,state,horizontal,vertical){
+    const cable=state==='cable', flying=state==='flight';
+    const airborne=cable || flying || state==='air';
+    const speed=Math.hypot(horizontal,vertical);
+    const pressure=airborne?Math.min(1,speed/(cable?48:27)+(flying?.35:.12)):0;
+    // Rising fabric trails down. A dive catches air under the hem.
+    const lift=airborne?clamp(-vertical/(cable?75:18),-.65,1):0;
+    air.x=damp(air.x,pressure,cable?12:7,dt);
+    air.y=damp(air.y,lift,8,dt);
+    air.z=damp(air.z,-turn*.11*pressure,6,dt);
+    air.w=(air.w+dt*(6+air.x*10))%tau;
+  }
+
   function coatMotion(dt,drive,cycle,turnRate){
     airflow=damp(airflow,drive,drive>airflow?10:6,dt);
     sway=damp(sway,clamp(turnRate*.085,-.27,.27)*airflow,9,dt);
     for(const l of legs){
       const panel=l.side>0?b.rightHem:b.leftHem;
       const ripple=.09*l.side*Math.sin(cycle-.9)+.035*Math.sin(2*cycle-1.2);
-      panel.rotation.set(airflow*(.43+ripple),0,sway+airflow*l.side*(.13+ripple*.47));
+      const flutter=air.x*Math.sin(air.w+l.side*1.1);
+      const trail=air.x*.52+air.y*.24+flutter*.09;
+      const flare=air.x*.18+Math.max(0,air.y)*.11+flutter*.055;
+      panel.rotation.set(airflow*(.43+ripple)+trail,flutter*.055,
+        sway+air.z*.52+l.side*(airflow*(.13+ripple*.47)+flare));
     }
   }
 
@@ -120,6 +140,7 @@ export function createLocomotion(b,model,hipHeight){
       b.rightHem.rotation.set(0,0,0);
       b.leftHem.rotation.set(0,0,0);
     }
+    air.setScalar(0);
     if(b.capeRun)b.capeRun.value.setScalar(0);
     mode='';phase=weight=bank=pitch=recovery=impact=plant=turn=reachDrop=0;
     velocity.setScalar(0);
@@ -272,7 +293,7 @@ export function createLocomotion(b,model,hipHeight){
     l.target.add(soleShift);
   }
 
-  function update(dt,{pos,yaw,ground,anticipation,land,wounds,down,state,colliders}){
+  function update(dt,{pos,yaw,ground,verticalSpeed=0,anticipation,land,wounds,down,state,colliders}){
     if(dt<=0)return;
     if(mode && prev.distanceToSquared(pos)>25)reset();
     saved=true;
@@ -305,6 +326,7 @@ export function createLocomotion(b,model,hipHeight){
     if(ground)phase=(phase+distance/stride)%1;
     const cycle=tau*phase,twist=-Math.sin(cycle-.15)*weight*(joker?.122:.09);
     const armDrive=ground?smoothstep(speed,4.5,13)*weight*(1-bend):0;
+    airMotion(dt,state,distance/dt,verticalSpeed);
     if(joker)coatMotion(dt,armDrive,cycle,turn);
     if(b.capeRun){
       const cape=b.capeRun.value;
