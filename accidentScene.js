@@ -93,7 +93,7 @@ export function createAccidentScene(scene){
     if(call.phase==='transport')return;
     rear.copy(atVehicle(ambulance,0,ambulance.halfW+.9));
     if(call.phase==='unload'){
-      const progress=Math.min(1,call.unloadTime/7);
+      const progress=Math.min(1,call.unloadTime/(call.unloadDuration||7));
       center.copy(rear).lerp(hospital,progress);
       stretcher.visible=true;stretcher.position.copy(center);
       stretcher.rotation.y=Math.atan2(hospital.x-rear.x,hospital.z-rear.z);

@@ -4,10 +4,11 @@ import {clearDamage,recordDamage} from './vehicleDamage.js?v=107';
 
 export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canTow,towRoad,parkResponder,hitchClear,returnToStation,leaveStation}){
   const {scene,fleet}=world;
-  let tender=reserveUnit(engine);tender.serviceOnly=true;tender.district=true;tender.home=engine.home.clone();
+  const tender=reserveUnit(engine);tender.serviceOnly=true;tender.district=true;tender.home=engine.home.clone();
   tender.mesh.visible=false;fleet.push(tender);
   const mesh=new THREE.Group(),lights=[];
   const towUnits=[],tenders=[tender];
+  const fireJobs=new Map(),fireCrews=new Map();
   scene.add(mesh);mesh.visible=false;
   const box=new THREE.BoxGeometry();
   const steel=new THREE.MeshStandardMaterial({color:0x343d46,metalness:.6,roughness:.45});
@@ -50,36 +51,49 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
   fleet.push(tow);towUnits.push(tow);
   tow.home.copy(world.gear.depots[0]);tow.home.y=0;tow.home.z+=4;tow.home.x+=9;
   mesh.position.copy(tow.home);mesh.rotation.y=Math.PI;
-  // A hose operator and dynamic water jet, reused for every vehicle fire.
-  const firefighter=new THREE.Group();scene.add(firefighter);firefighter.visible=false;
-  const suit=new THREE.MeshStandardMaterial({color:0x383a32}),reflective=new THREE.MeshBasicMaterial({color:0xdde68c});
-  const helmet=new THREE.MeshStandardMaterial({color:0xe4ac3f}),skin=new THREE.MeshStandardMaterial({color:0xad7959});
-  part(firefighter,suit,0,1.15,0,.48,.68,.39);
-  part(firefighter,reflective,0,1.05,0,.5,.09,.41);
-  const head=new THREE.Mesh(new THREE.SphereGeometry(.2,10,8),skin);head.position.y=1.68;firefighter.add(head);
-  part(firefighter,helmet,0,1.89,0,.42,.13,.42);
-  const operator={root:firefighter,arms:[],legs:[]};
-  for(const side of [-1,1]){
-    const leg=makeLeg(part,firefighter,side,suit,steel,.16);
-    part(leg.getObjectByName('knee'),reflective,0,-.23,0,.19,.09,.21);
-    operator.legs.push(leg);
-    const arm=new THREE.Group();arm.position.set(side*.28,1.4,0);firefighter.add(arm);
-    part(arm,suit,0,-.26,0,.16,.56,.18);
-    part(arm,reflective,0,-.36,0,.17,.07,.19);
-    operator.arms.push(arm);
+  // Each dispatched truck has its own reusable hose team.
+  function createFireCrew(){
+    const firefighter=new THREE.Group();scene.add(firefighter);firefighter.visible=false;
+    const suit=new THREE.MeshStandardMaterial({color:0x383a32}),reflective=new THREE.MeshBasicMaterial({color:0xdde68c});
+    const helmet=new THREE.MeshStandardMaterial({color:0xe4ac3f}),skin=new THREE.MeshStandardMaterial({color:0xad7959});
+    part(firefighter,suit,0,1.15,0,.48,.68,.39);
+    part(firefighter,reflective,0,1.05,0,.5,.09,.41);
+    const head=new THREE.Mesh(new THREE.SphereGeometry(.2,10,8),skin);head.position.y=1.68;firefighter.add(head);
+    part(firefighter,helmet,0,1.89,0,.42,.13,.42);
+    const operator={root:firefighter,arms:[],legs:[]};
+    for(const side of [-1,1]){
+      const leg=makeLeg(part,firefighter,side,suit,steel,.16);
+      part(leg.getObjectByName('knee'),reflective,0,-.23,0,.19,.09,.21);
+      operator.legs.push(leg);
+      const arm=new THREE.Group();arm.position.set(side*.28,1.4,0);firefighter.add(arm);
+      part(arm,suit,0,-.26,0,.16,.56,.18);
+      part(arm,reflective,0,-.36,0,.17,.07,.19);
+      operator.arms.push(arm);
+    }
+    const nozzle=part(operator.arms[1],steel,0,-.55,.01,.12,.35,.12);
+    registerActor(scene,operator,'fire');
+    const sprayGeometry=new THREE.BufferGeometry(),sprayPositions=new Float32Array(48*6);
+    sprayGeometry.setAttribute('position',new THREE.BufferAttribute(sprayPositions,3).setUsage(THREE.DynamicDrawUsage));
+    const spray=new THREE.LineSegments(sprayGeometry,new THREE.LineBasicMaterial({color:0x9fdcff,transparent:true,opacity:.74}));
+    spray.frustumCulled=false;spray.visible=false;scene.add(spray);
+    const mistGeometry=new THREE.BufferGeometry(),mistPositions=new Float32Array(36*3);
+    mistGeometry.setAttribute('position',new THREE.BufferAttribute(mistPositions,3).setUsage(THREE.DynamicDrawUsage));
+    const mist=new THREE.Points(mistGeometry,new THREE.PointsMaterial({color:0xd0ecff,size:.22,transparent:true,opacity:.56,depthWrite:false}));
+    mist.frustumCulled=false;mist.visible=false;scene.add(mist);
+    return {firefighter,operator,nozzle,spray,sprayPositions,sprayGeometry,mist,mistPositions,mistGeometry};
   }
-  const nozzle=part(operator.arms[1],steel,0,-.55,.01,.12,.35,.12);
-  registerActor(scene,operator,'fire');
-  const sprayGeometry=new THREE.BufferGeometry(),sprayPositions=new Float32Array(48*6);
-  sprayGeometry.setAttribute('position',new THREE.BufferAttribute(sprayPositions,3).setUsage(THREE.DynamicDrawUsage));
-  const spray=new THREE.LineSegments(sprayGeometry,new THREE.LineBasicMaterial({color:0x9fdcff,transparent:true,opacity:.74}));
-  spray.frustumCulled=false;spray.visible=false;scene.add(spray);
-  const mistGeometry=new THREE.BufferGeometry(),mistPositions=new Float32Array(36*3);
-  mistGeometry.setAttribute('position',new THREE.BufferAttribute(mistPositions,3).setUsage(THREE.DynamicDrawUsage));
-  const mist=new THREE.Points(mistGeometry,new THREE.PointsMaterial({color:0xd0ecff,size:.22,transparent:true,opacity:.56,depthWrite:false}));
-  mist.frustumCulled=false;mist.visible=false;scene.add(mist);
+  function hideFireCrew(unit){
+    const crew=fireCrews.get(unit);
+    if(crew)crew.firefighter.visible=crew.spray.visible=crew.mist.visible=false;
+  }
+  function reserveTender(){
+    const unit=reserveUnit(engine);unit.serviceOnly=true;unit.district=true;
+    unit.damage=0;unit.disabled=0;unit.recoveryPending=false;unit.onFire=false;unit.towedBy=null;unit.home=engine.home.clone();
+    unit.mesh.visible=false;fleet.push(unit);tenders.push(unit);return unit;
+  }
+  for(let i=0;i<2;i++)reserveTender();
   const queue=[],priority=new Set(),playerRecoveries=new Map(),jobs=new Map(),repairBays=new Map();
-  let fireJob=null,clock=0,nextBreakdown=0;
+  let clock=0,nextBreakdown=0;
   const target=new THREE.Vector3(),hoseStart=new THREE.Vector3(),carried=new THREE.Vector3();
   function report(car,playerCrash=false,urgent=false){
     if(!car||(car.damage||0)<1)return false;
@@ -183,11 +197,14 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
       nextBreakdown=clock+8;
     }
     queue.sort((a,b)=>Number(priority.has(b))-Number(priority.has(a))||Number(Boolean(b.playerRecovery))-Number(Boolean(a.playerRecovery)));
-    if(!fireJob){
-      const index=queue.findIndex(car=>car!==tender&&(car.onFire||car.needsFireResponse));
-      if(index>=0&&!tender.recoveryPending&&activate(tender,queue[index].mesh.position)){
-        fireJob=newJob(queue.splice(index,1)[0],'fire');
-      }
+    if(queue.some(car=>car.onFire||car.needsFireResponse)&&tenders.every(unit=>unit.recoveryPending||unit.claimed))reserveTender();
+    for(const unit of tenders){
+      if(fireJobs.has(unit)||unit.recoveryPending||unit.claimed||(unit.retryAfter||0)>clock)continue;
+      const index=queue.findIndex(car=>car!==unit&&(car.onFire||car.needsFireResponse));
+      if(index<0)break;
+      if(!activate(unit,queue[index].mesh.position))continue;
+      fireJobs.set(unit,newJob(queue.splice(index,1)[0],'fire'));
+      if(!fireCrews.has(unit))fireCrews.set(unit,createFireCrew());
     }
     // Assign each queued wreck the closest available crew, preferring a
     // different approach after an unsuccessful route.
@@ -213,7 +230,8 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
       jobs.set(unit,newJob(car,'tow'));
     }
   }
-  function extinguish(dt,p){
+  function extinguish(dt,p,tender,fireJob){
+    const {firefighter,operator,nozzle,spray,sprayPositions,sprayGeometry,mist,mistPositions,mistGeometry}=fireCrews.get(tender);
     const q=tender.mesh.position;
     firefighter.visible=spray.visible=mist.visible=true;
     const progress=THREE.MathUtils.smoothstep(fireJob.work,0,1.15);
@@ -349,30 +367,29 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
     return false;
   }
   function updateFire(dt){
-    if(tender.recoveryPending){
-      if(fireJob){queue.unshift(fireJob.car);fireJob=null;}
-      deactivate(tender);
-      let spare=tenders.find(unit=>!unit.recoveryPending&&!unit.claimed&&unit!==tender);
-      if(!spare){
-        spare=reserveUnit(engine);spare.serviceOnly=true;spare.district=true;spare.damage=0;spare.disabled=0;
-        spare.recoveryPending=false;spare.onFire=false;spare.towedBy=null;spare.home=engine.home.clone();
-        fleet.push(spare);tenders.push(spare);
+    for(const [tender,fireJob] of fireJobs){
+      const car=fireJob.car,p=car.mesh.position;
+      if(tender.recoveryPending||tender.claimed){
+        queue.unshift(car);fireJobs.delete(tender);hideFireCrew(tender);deactivate(tender);continue;
       }
-      tender=spare;
-      firefighter.visible=spray.visible=mist.visible=false;
+      fireJob.age+=dt;
+      if(car.onFire||car.needsFireResponse){
+        const distance=tender.mesh.position.distanceTo(p);
+        if(distance>(tender.parkedForResponse?32:28)){
+          tender.parkedForResponse=false;drive(tender,p,dt,23);
+          if(tender.trafficWait>12||tender.signalWait>30||fireJob.age>90){
+            tender.retryAfter=clock+10;queue.unshift(car);fireJobs.delete(tender);hideFireCrew(tender);deactivate(tender);
+          }
+          continue;
+        }
+        parkResponder(tender,dt);fireJob.work+=dt;
+        if(car.onFire)extinguish(dt,target.copy(p).add(new THREE.Vector3(0,car.height*.5,0)),tender,fireJob);
+        car.fireIntensity=Math.max(.08,1-fireJob.work/8);
+        if(fireJob.work<8)continue;
+        car.onFire=false;car.fireIntensity=0;car.needsFireResponse=false;
+      }
+      deactivate(tender);hideFireCrew(tender);queue.push(car);fireJobs.delete(tender);
     }
-    if(!fireJob)return;
-    const car=fireJob.car,p=car.mesh.position;
-    if(car.onFire||car.needsFireResponse){
-      if(tender.mesh.position.distanceTo(p)>(tender.parkedForResponse?32:28)){tender.parkedForResponse=false;drive(tender,p,dt,23);return;}
-      parkResponder(tender,dt);fireJob.work+=dt;
-      if(car.onFire)extinguish(dt,target.copy(p).add(new THREE.Vector3(0,car.height*.5,0)));
-      car.fireIntensity=Math.max(.08,1-fireJob.work/8);
-      if(fireJob.work<8)return;
-      car.onFire=false;car.fireIntensity=0;car.needsFireResponse=false;
-    }
-    deactivate(tender);firefighter.visible=spray.visible=mist.visible=false;
-    queue.push(car);fireJob=null;
   }
   function updateTow(dt,unit,job,driven){
     const manual=driven===unit,car=job.car,p=car.mesh.position,mesh=unit.mesh;
@@ -524,7 +541,7 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
     start(driven);
   }
   function reset(){
-    const all=new Set([...queue,...[...jobs.values()].map(job=>job.car),...(fireJob?[fireJob.car]:[])]);
+    const all=new Set([...queue,...[...jobs.values()].map(job=>job.car),...[...fireJobs.values()].map(job=>job.car)]);
     for(const car of all){
       car.recoveryPending=false;car.playerRecovery=false;car.towWaiting=false;car.towedBy=null;
       car.onFire=false;car.fireIntensity=0;car.accidentHold=0;car.recoveryRetryAt=0;car.recoveryBlockedOrigin=null;
@@ -532,10 +549,10 @@ export function createVehicleRescue(world,{drive,nearest,reserveUnit,engine,canT
     }
     for(const unit of towUnits){unit.towing=null;unit.retryAfter=0;deactivate(unit,true);}
     for(const unit of tenders)deactivate(unit,true);
-    queue.length=0;jobs.clear();priority.clear();playerRecoveries.clear();repairBays.clear();fireJob=null;nextBreakdown=0;
-    firefighter.visible=spray.visible=mist.visible=false;
+    queue.length=0;jobs.clear();priority.clear();playerRecoveries.clear();repairBays.clear();fireJobs.clear();nextBreakdown=0;
+    for(const unit of tenders)hideFireCrew(unit);
   }
   return {report,prioritize,update,serviceTask,serviceInteract,reset,playerRecoveries,
-    get job(){return jobs.get(tow)||jobs.values().next().value||fireJob;},
+    get job(){return jobs.get(tow)||jobs.values().next().value||fireJobs.values().next().value;},
     get jobs(){return jobs;},get units(){return [tender,...towUnits,...tenders.filter(unit=>unit!==tender)];}};
 }
